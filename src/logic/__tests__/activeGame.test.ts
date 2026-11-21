@@ -257,7 +257,8 @@ describe('the wiring', () => {
     expect(app).toContain('bughouseResume && authSession?.token === bughouseResume.token');
     // leaving is a decision: the seat is not kept - except a seat taken over by another tab / device (command #68, seatTakeover.ts)
     expect(app).toContain("if (reason !== 'seatTakenOver') void clearActiveGame();");
-    expect(app).toContain('if (!resumable) void clearActiveGame();');
+    // a Bughouse and a 4 Player exit without a live seat clears it - unless taken over (command #69 added Bughouse to the takeover rule)
+    expect(app.match(/if \(!resumable && reason !== 'seatTakenOver'\) void clearActiveGame\(\);/g)?.length).toBe(2);
     expect(app).toContain('void clearActiveGame();\n          setFourResume(null);');
     expect(app).toContain('const handleLogout = () => {\n    void clearActiveGame();');
   });

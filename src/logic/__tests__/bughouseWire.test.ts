@@ -42,7 +42,7 @@ describe('limits and names', () => {
 
   it('eleven client events and seven server events, all bug_*, none shared with the 4-seat protocol', () => {
     expect([...BUG_CLIENT_EVENT_NAMES]).toEqual(['bug_join_queue', 'bug_leave_queue', 'bug_move', 'bug_drop', 'bug_resign', 'bug_rejoin', 'bug_chat', 'bug_quick', 'bug_list_active_games', 'bug_spectate_game', 'bug_stop_spectating']);
-    expect([...BUG_SERVER_EVENT_NAMES]).toEqual(['bug_queue_update', 'bug_match_found', 'bug_state', 'bug_seat_update', 'bug_game_over', 'bug_chat_from', 'bug_quick_from']);
+    expect([...BUG_SERVER_EVENT_NAMES]).toEqual(['bug_queue_update', 'bug_match_found', 'bug_state', 'bug_seat_update', 'bug_game_over', 'bug_chat_from', 'bug_quick_from', 'bug_seat_taken_over']);
     const four = new Set<string>([...FOUR_CLIENT_EVENT_NAMES, ...FOUR_SERVER_EVENT_NAMES]);
     for (const name of [...BUG_CLIENT_EVENT_NAMES, ...BUG_SERVER_EVENT_NAMES]) expect(four.has(name)).toBe(false);
   });

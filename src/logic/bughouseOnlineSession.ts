@@ -28,6 +28,7 @@ import {
   type BughouseOnlineView,
 } from './bughouseOnline';
 import { appendTeamChat, quickNotice, type QuickNotice, type TeamChatEntry } from './bughouseOnlineUi';
+import { SEAT_TAKEN_OVER_MESSAGE, isSeatTakeoverFor } from './seatTakeover';
 import { classifyBugRejoinAck, type BugAck, type BugGameOverPayload, type BugMatchFoundPayload, type BugRejoinAck, type BugSeatUpdatePayload, type BugSpectateState, type BugStatePayload } from './bughouse/wire';
 
 export type BughouseConnection = 'connected' | 'reconnecting' | 'unavailable';
@@ -67,13 +68,16 @@ export interface BughouseSessionState {
   chat: readonly TeamChatEntry[];
   /** The newest quick message my partner sent (the toast and the clock icon show it; `id` changes with every one). */
   quick: QuickNotice | null;
+  /** `bug_seat_taken_over` (seatTakeover.ts, command #69): the same account rejoined this seat on another tab / device. No view, `problem` says why,
+   * and this session never rejoins again; the screen leaves WITHOUT clearing the shared rejoin record. */
+  seatTakenOver: boolean;
 }
 
 export const CANT_REACH = "Can't reach the server.";
 const UNEXPECTED_REPLY = 'Unexpected reply from the server.';
 
 export function initialSessionState(role: BughouseOnlineRole, now: number): BughouseSessionState {
-  if ('spectate' in role) return { view: null, connection: 'reconnecting', problem: null, boardKey: 0, chat: [], quick: null };
+  if ('spectate' in role) return { view: null, connection: 'reconnecting', problem: null, boardKey: 0, chat: [], quick: null, seatTakenOver: false };
   const view = viewFromMatchFound(role.match, now);
   return {
     view,
@@ -82,6 +86,7 @@ export function initialSessionState(role: BughouseOnlineRole, now: number): Bugh
     boardKey: 0,
     chat: [],
     quick: null,
+    seatTakenOver: false,
   };
 }
 
@@ -130,6 +135,7 @@ export class BughouseOnlineSession {
     listen('bug_game_over', (payload: BugGameOverPayload) => this.onGameOver(payload));
     listen('bug_chat_from', (payload: unknown) => this.onChatFrom(payload));
     listen('bug_quick_from', (payload: unknown) => this.onQuickFrom(payload));
+    listen('bug_seat_taken_over', (payload: unknown) => this.onSeatTakenOver(payload));
     listen('disconnect', () => this.onDisconnect());
     this.reconnectHandler = () => this.guard('reconnect', () => this.onReconnect());
     this.socket.io.on('reconnect', this.reconnectHandler);
@@ -180,6 +186,16 @@ export class BughouseOnlineSession {
   }
 
   // --- Server events -------------------------------------------------------------------------------------------------------------
+
+  /** Another connection of this account rejoined the seat (seatTakeover.ts): drop the game, say why, and stay out of it. A spectator has no seat to
+   * lose; a finished game keeps its result on screen (nothing left to own); a payload about another room is dropped. */
+  private onSeatTakenOver(payload: unknown): void {
+    if ('spectate' in this.role || this.current.seatTakenOver || !isSeatTakeoverFor(payload, this.roomId)) return;
+    const view = this.current.view;
+    if (view && isOver(view)) return;
+    this.effects.log(`[BughouseOnline] seat taken over by another connection of this account (room ${this.roomId})`);
+    this.patch({ view: null, connection: 'unavailable', problem: SEAT_TAKEN_OVER_MESSAGE, seatTakenOver: true });
+  }
 
   private onState(payload: BugStatePayload): void {
     const view = this.current.view;
@@ -256,6 +272,7 @@ export class BughouseOnlineSession {
   }
 
   private onDisconnect(): void {
+    if (this.current.seatTakenOver) return;
     const view = this.current.view;
     if (view && isOver(view)) return;
     this.effects.log(`[BughouseOnline] own connection dropped (room ${this.roomId})`);
@@ -263,6 +280,7 @@ export class BughouseOnlineSession {
   }
 
   private onReconnect(): void {
+    if (this.current.seatTakenOver) return; // the seat is another connection's now: rejoining would steal it back
     const view = this.current.view;
     if (view && isOver(view)) {
       this.patch({ connection: 'connected' });
@@ -330,6 +348,7 @@ export class BughouseOnlineSession {
   }
 
   private startResync(): void {
+    if (this.current.seatTakenOver) return; // never take the seat back from here (a Retry, a reconnect, a silent ack)
     if ('spectate' in this.role) {
       const current = this.current.view;
       if (current) {

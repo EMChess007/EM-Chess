@@ -23,6 +23,12 @@ describe('seat taken over (same account, two tabs / devices)', () => {
     expect(app).toContain("if (reason !== 'seatTakenOver') void clearActiveGame();");
     expect(app).toContain("if (!resumable && reason !== 'seatTakenOver') void clearActiveGame();");
   });
+
+  it('App keeps the shared rejoin record when an online Bughouse exit is a takeover (command #69)', () => {
+    const bughouse = app.slice(app.indexOf('<BughouseOnlineGameScreen'), app.indexOf('onPlayAgain', app.indexOf('<BughouseOnlineGameScreen')));
+    expect(bughouse).toContain('onExit={(resumable, reason) => {');
+    expect(bughouse).toContain("if (!resumable && reason !== 'seatTakenOver') void clearActiveGame();");
+  });
 });
 
 describe('a resumed tournament game re-registers as the participant', () => {

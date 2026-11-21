@@ -104,7 +104,7 @@ describe('starting', () => {
     expect(h.session.state.view?.mySeat).toBe(0);
     expect(h.socket.asked).toHaveLength(0);
     expect(h.socket.plain).toHaveLength(0);
-    expect([...h.socket.handlers.keys()].sort()).toEqual(['bug_chat_from', 'bug_game_over', 'bug_quick_from', 'bug_seat_update', 'bug_state', 'disconnect']);
+    expect([...h.socket.handlers.keys()].sort()).toEqual(['bug_chat_from', 'bug_game_over', 'bug_quick_from', 'bug_seat_taken_over', 'bug_seat_update', 'bug_state', 'disconnect']);
     expect([...h.socket.managerHandlers.keys()]).toEqual(['reconnect']);
   });
 
@@ -399,5 +399,84 @@ describe('the end of the game and resigning', () => {
     const next = SEATS.map((s) => ({ ...s, connected: false, graceMsLeft: 30000 }));
     h.socket.fire('bug_seat_update', { roomId: ROOM, seats: next });
     expect(h.session.state.view?.seats).toBe(next);
+  });
+});
+
+/** Command #69: the Bughouse twin of `seat_taken_over` / `four_seat_taken_over` (seatTakeover.ts). The screen's reaction is rendered in bughouseSeatTakeover.dom.test.tsx. */
+describe('bug_seat_taken_over: the same account took this seat on another tab / device', () => {
+  const MESSAGE = 'This game was opened on another tab or device signed in to your account. It continues there.';
+
+  it('drops the game with the shared message, logs one line, and asks the server nothing', () => {
+    const h = harness();
+    h.socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    expect(h.session.state.seatTakenOver).toBe(true);
+    expect(h.session.state.view).toBeNull();
+    expect(h.session.state.connection).toBe('unavailable');
+    expect(h.session.state.problem).toBe(MESSAGE);
+    expect(h.log).toEqual([`[BughouseOnline] seat taken over by another connection of this account (room ${ROOM})`]);
+    expect(h.socket.asked).toHaveLength(0);
+    expect(h.socket.plain).toHaveLength(0);
+  });
+
+  it('never rejoins afterwards: not on a disconnect + reconnect, not on Retry', () => {
+    const h = harness();
+    h.socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    h.socket.fire('disconnect');
+    expect(h.session.state.connection).toBe('unavailable');
+    h.socket.fireManager('reconnect');
+    h.session.retry();
+    expect(h.socket.pending('bug_rejoin')).toHaveLength(0);
+    expect(h.socket.asked).toHaveLength(0);
+    expect(h.session.state.view).toBeNull();
+  });
+
+  it('a rejoin already in flight that answers after the takeover does not bring the game back', () => {
+    const h = harness();
+    h.socket.fire('disconnect');
+    h.socket.fireManager('reconnect');
+    expect(h.socket.pending('bug_rejoin')).toHaveLength(1);
+    h.socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    h.socket.answer('bug_rejoin', roomAck(first.match, 2500));
+    expect(h.session.state.view).toBeNull();
+    expect(h.session.state.problem).toBe(MESSAGE);
+  });
+
+  it('moves are not sent once taken over', () => {
+    const h = harness();
+    h.socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    h.session.sendAction(E4);
+    expect(h.socket.pending('bug_move')).toHaveLength(0);
+  });
+
+  it('a payload for another room, or junk, changes nothing', () => {
+    const h = harness();
+    for (const junk of [{ roomId: 'room-2' }, {}, null, undefined, ROOM]) h.socket.fire('bug_seat_taken_over', junk);
+    expect(h.session.state.seatTakenOver).toBe(false);
+    expect(h.session.state.view).not.toBeNull();
+    expect(h.session.state.connection).toBe('connected');
+  });
+
+  it('a finished game keeps its result on screen', () => {
+    const h = harness();
+    const ended = settle(start(), { seat: 1, action: { kind: 'resign' } }, 3000);
+    h.socket.fire('bug_game_over', { roomId: ROOM, result: ended.match.result!, state: serializeMatch(ended.match) });
+    h.socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    expect(h.session.state.seatTakenOver).toBe(false);
+    expect(isOver(h.session.state.view!)).toBe(true);
+  });
+
+  it('a spectator has no seat to lose', () => {
+    const socket = new FakeSocket();
+    const session = new BughouseOnlineSession(socket, { spectate: { roomId: ROOM } }, { now: () => 0, moveSound: () => {}, gameEnded: () => {}, log: () => {} });
+    session.start();
+    socket.fire('bug_seat_taken_over', { roomId: ROOM });
+    expect(session.state.seatTakenOver).toBe(false);
+    expect(session.state.problem).toBeNull();
+  });
+
+  it('stop() removes the listener', () => {
+    const h = harness();
+    h.session.stop();
+    expect(h.socket.handlers.get('bug_seat_taken_over')?.size ?? 0).toBe(0);
   });
 });
