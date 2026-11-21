@@ -18,8 +18,9 @@ interface BughouseOnlineGameScreenProps {
   match: BugMatchFoundPayload;
   /** The screen was reopened for a game already in progress: rejoin straight away. */
   resume: boolean;
-  /** Back to the menu. `resumable` = the player still holds a live seat (they left a running game). */
-  onExit: (resumable: boolean) => void;
+  /** Back to the menu. `resumable` = the player still holds a live seat (they left a running game). `reason` 'seatTakenOver': the same account took
+   * this seat on another tab / device (seatTakeover.ts) - the app must keep the shared rejoin record. */
+  onExit: (resumable: boolean, reason?: 'seatTakenOver') => void;
   onPlayAgain: () => void;
   /** The game is over (or the server no longer has it): the saved rejoin record is of no use any more (App.tsx forgets it). */
   onGameEnded?: () => void;
@@ -38,17 +39,20 @@ export default function BughouseOnlineGameScreen({ authToken, match, resume, onE
   const colors = useAppColors();
   const styles = createStyles(colors);
   const game = useBughouseOnlineGame(authToken, { match, resume });
-  const { view, connection, problem, now, nowSource, sendAction, resign, retry, leave, chat, quick, sendQuick, sendChat } = game;
+  const { view, connection, problem, now, nowSource, sendAction, resign, retry, leave, chat, quick, sendQuick, sendChat, seatTakenOver } = game;
   const [resignError, setResignError] = useState<string | null>(null);
   const seats = useMemo(() => (view ? onlineSeatConfig(view.mySeat) : null), [view?.mySeat]);
   const ended = view !== null && isOver(view);
   useEffect(() => {
+    // A taken-over seat is NOT a game that ended: the game goes on in the other tab, whose rejoin record this is now (seatTakeover.ts).
+    if (seatTakenOver) return;
     if (ended || connection === 'unavailable') onGameEnded?.();
-  }, [ended, connection, onGameEnded]);
+  }, [ended, connection, onGameEnded, seatTakenOver]);
 
   const leaveNow = (resumable: boolean) => {
     leave();
-    onExit(resumable);
+    if (seatTakenOver) onExit(false, 'seatTakenOver');
+    else onExit(resumable);
   };
 
   if (!view || !seats) {
@@ -56,6 +60,11 @@ export default function BughouseOnlineGameScreen({ authToken, match, resume, onE
       <View style={styles.container} testID="bughouse-online-loading">
         <ScreenHeader title="Crazy Bughouse" subtitle="Online" onBack={() => leaveNow(false)} backLabel="‹ Menu" />
         <Text style={styles.problem}>{problem ?? 'Loading…'}</Text>
+        {seatTakenOver && (
+          <Pressable accessibilityRole="button" testID="bughouse-seat-taken-over-exit" style={styles.leave} onPress={() => leaveNow(false)}>
+            <Text style={styles.leaveText}>Back to menu</Text>
+          </Pressable>
+        )}
       </View>
     );
   }

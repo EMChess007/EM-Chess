@@ -125,7 +125,7 @@ describe('it exists only in the end-to-end build', () => {
 
   it('only src/dev imports the beacon and the probe; the boards reach them through the registry', () => {
     const beaconImporters = files.filter((f) => /from\s+'[^']*e2eBeacon'/.test(code(f))).map(rel).sort();
-    expect(beaconImporters).toEqual(['src/dev/E2eStateProbe.tsx', 'src/dev/e2ePerf.ts', 'src/dev/registerE2e.ts']);
+    expect(beaconImporters).toEqual(['src/dev/E2eStateProbe.tsx', 'src/dev/e2eBughouseClocks.ts', 'src/dev/e2ePerf.ts', 'src/dev/registerE2e.ts']);
     // command #33: the performance probe is reached the same way - a call site never calls it unguarded (null in every build but the end-to-end one)
     const perfCallers = files.filter((f) => /getE2ePerf\(\)/.test(code(f)) && !rel(f).endsWith('devOverlayRegistry.ts')).map(rel).sort();
     expect(perfCallers).toEqual(['src/components/ChessBoard.tsx', 'src/dev/E2eStateProbe.tsx', 'src/screens/BotGameScreen.tsx', 'src/screens/BughouseGameScreen.tsx']);
@@ -141,7 +141,7 @@ describe('it exists only in the end-to-end build', () => {
 
   it('is registered only when EXPO_PUBLIC_E2E is on in a development build', () => {
     const registration = code(join(root, 'src/dev/registerE2e.ts'));
-    expect(registration).toMatch(/if \(isE2eBuild\(\)\) \{\s*registerE2eStateProbe\(E2eStateProbe\);\s*registerE2eGestureCounter\(e2eCount\);\s*registerE2ePerf\(createE2ePerf\(\)\);\s*let noticeReports = 0;\s*registerE2eNotice\(\(name, shown\) => e2eReport\('notice', \{ name, shown, n: \+\+noticeReports \}\)\);\s*\}/);
+    expect(registration).toMatch(/if \(isE2eBuild\(\)\) \{\s*registerE2eStateProbe\(E2eStateProbe\);\s*registerE2eGestureCounter\(e2eCount\);\s*registerE2ePerf\(createE2ePerf\(\)\);\s*let noticeReports = 0;\s*registerE2eNotice\(\(name, shown\) => e2eReport\('notice', \{ name, shown, n: \+\+noticeReports \}\)\);\s*const clocks = bughouseClockReporter\(\);\s*if \(clocks\) registerE2eBughouseClocks\(clocks\);\s*\}/);
   });
 
   it('the notice report (command #35b) is reached through the registry by ONE hook, guarded, and only the 2-player online screen calls the hook', () => {

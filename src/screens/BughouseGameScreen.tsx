@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BughouseBoard from '../components/BughouseBoard';
 import BughouseBoardBlock from '../components/BughouseBoardBlock';
 import BughouseRulesSheet from '../components/BughouseRulesSheet';
-import { getE2ePerf, getTouchDebugOverlay } from '../components/devOverlayRegistry';
+import { getE2eBughouseClocks, getE2ePerf, getTouchDebugOverlay } from '../components/devOverlayRegistry';
 import { createNowStore, NowProvider, useNowMs, type NowSource } from '../components/NowClock';
 import { useBoardMarks } from '../components/useBoardMarks';
 import { useStableCallback } from '../components/useStableCallback';
@@ -223,6 +223,16 @@ export default function BughouseGameScreen({ seats, timeControl, onExit, rng, cl
     publish();
     return onlineSource ? onlineSource.subscribe(publish) : undefined;
   }, [onlineViewForClock, onlineCoarseNow, onlineSource, clockStore]);
+
+  // END-TO-END BUILD ONLY (command #69): the clocks as the driver's evidence for a "could not get idle state" (src/dev/e2eBughouseClocks.ts). `getE2eBughouseClocks()` is null in every
+  // other build, so there is no subscription and nothing changes there; in the e2e build it follows the same clock store the clock texts read (no re-render of this screen).
+  const e2eClocks = getE2eBughouseClocks();
+  useEffect(() => {
+    if (e2eClocks === null) return;
+    const send = () => e2eClocks(match, clockStore.get());
+    send();
+    return clockStore.subscribe(send);
+  }, [e2eClocks, match, clockStore]);
 
   // The flag timer: it fires when the earliest running clock would flag; a timer that wakes a hair early is idle and re-armed. Online the SERVER settles flags and says so in a snapshot.
   useEffect(() => {

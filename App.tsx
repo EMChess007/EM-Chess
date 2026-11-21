@@ -1124,8 +1124,8 @@ export default function App() {
         match={match}
         resume={resume}
         onGameEnded={() => void clearActiveGame()}
-        onExit={(resumable) => {
-          if (!resumable) void clearActiveGame();
+        onExit={(resumable, reason) => {
+          if (!resumable && reason !== 'seatTakenOver') void clearActiveGame(); // a taken-over seat's record belongs to the other tab now
           setBughouseResume(resumable ? { token, match, timeControl } : null);
           setScreen({ name: 'playModeSelect' });
         }}

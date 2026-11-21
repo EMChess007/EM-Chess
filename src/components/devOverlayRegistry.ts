@@ -72,6 +72,21 @@ export function getE2eNotice(): E2eNoticeHook | null {
   return registeredNotice;
 }
 
+/**
+ * The end-to-end build's report of the Bughouse clocks (command #69, `src/dev/e2eBughouseClocks.ts`): which boards' clocks run and the ms left per seat, so the driver can print them next to
+ * a "could not get idle state". Null in a release build and in a development build that is not the end-to-end build; the one call site is BughouseGameScreen (`getE2eBughouseClocks()`).
+ */
+export type E2eBughouseClockHook = (match: { readonly clocks: readonly { remainingMs: number; runningSince: number | null; startSeq: number }[]; readonly result: unknown }, nowMs: number) => void;
+let registeredClocks: E2eBughouseClockHook | null = null;
+
+export function registerE2eBughouseClocks(hook: E2eBughouseClockHook): void {
+  registeredClocks = hook;
+}
+
+export function getE2eBughouseClocks(): E2eBughouseClockHook | null {
+  return registeredClocks;
+}
+
 /** The end-to-end build's counter of gesture events (a board's responder granted / released / resolved a tap): the driver compares them with what it injected. Null everywhere else. */
 export type E2eGestureCounter = (channel: string, event: string, extra?: Record<string, unknown>) => void;
 let registeredCounter: E2eGestureCounter | null = null;

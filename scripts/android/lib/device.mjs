@@ -14,6 +14,10 @@ import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarch
 import { gearIssues, PACKAGE } from './checks.mjs';
 import { IN_FRONT_PROBE, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
+import { idleStateEvidence } from './idleStateEvidence.mjs';
+
+/** How many "could not get idle state" failures print the Bughouse clock evidence next to them (command #69). */
+export const IDLE_EVIDENCE_LINES = 12;
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -174,6 +178,13 @@ export class Device {
     this.dumpFailures = this.dumpFailures ?? {};
     this.dumpFailures[message] = (this.dumpFailures[message] ?? 0) + 1;
     if (Object.values(this.dumpFailures).reduce((a, b) => a + b, 0) <= 6) this.log(`  [dump failed] ${message}`);
+    // Command #69 (TODO #66 item 1): next to "could not get idle state", the Bughouse clocks the e2e build last reported (idleStateEvidence.mjs). Counted apart from the 6 lines
+    // above, so a Bughouse failure late in the run still prints its evidence.
+    const clocks = idleStateEvidence(message, this.beacon, Date.now());
+    if (clocks !== null) {
+      this.idleEvidencePrinted = (this.idleEvidencePrinted ?? 0) + 1;
+      if (this.idleEvidencePrinted <= IDLE_EVIDENCE_LINES) this.log(`  [dump failed] ${message} | ${clocks}`);
+    }
     // the first failure of a run also says which window the phone thinks is in front (a dialog, the IME, a second window would explain a tree that cannot be read)
     if (!this.dumpDiagnosed) {
       this.dumpDiagnosed = true;
