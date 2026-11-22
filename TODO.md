@@ -3,6 +3,15 @@
 Tracked items that are real but deliberately NOT part of whatever change found them. Each entry says
 what is wrong, how it was verified, and where to start fixing. Remove an entry when it is fixed.
 
+## One account, one seat (command #70b): what is left
+- The "already playing a game on another device" refusal offers "Return to your game" / how to free the seat (`components/AccountBusyError.tsx`, `logic/accountBusy.ts`) on
+  the Challenge a Friend screen only (the screen the PR #54 run was refused on). Quick Match (`MatchmakingScreen`), the Bughouse and 4-seat queues and the two friend-room
+  screens still show the server's sentence alone: give each `AccountBusyError` + App's `findSavedGame`, with a dom test like `accountBusyError.dom.test.tsx`.
+- A 2-player game left through "‹ Menu" while its rejoin is still pending (a resumed game whose `rejoin_game` has not been answered) sends `resign` from a socket that is
+  not seated yet: the server refuses it (logged) and the seat ends by abandonment as before. Not seen in a run; noted, not fixed.
+- The 2-player "‹ Menu" gives the game up WITHOUT a confirmation (it already dropped the rejoin record before #70b, so the game was lost by abandonment anyway); a
+  "Leave the game? It ends as a loss" dialog like the 4-seat one is a UX decision for the owner.
+
 ## Engine bridge watchdog (command #51): what is proved and what is not
 
 **Proved (tests):** `initEngine` rejects after 10 s when BRIDGE_READY never comes and a failed init is not cached (`engineBridgeWatchdog.test.ts`); a lost WebView (synthetic `__EM_BRIDGE_RESTARTED__` / `__EM_BRIDGE_FAILED__:` lines from `bridgeSupervisor.ts`) fails pending waits at once, the restarted bridge re-handshakes, a second loss surfaces an error; `BotGameScreen` retries once on a fresh bridge, then shows the error + Retry (`botGameEngineWatchdog.dom.test.tsx`); the Android harness prints a filtered logcat + the app's engine Diagnostics lines when the bot does not answer (`androidEngineEvidence.test.ts`).

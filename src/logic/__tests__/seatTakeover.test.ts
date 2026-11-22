@@ -56,6 +56,8 @@ describe('a resumed tournament game re-registers as the participant', () => {
 
   it('App hands the tournament id of the resumed record to the game screen', () => {
     expect(app).toContain('keepSocketAlive={!!returnToTournamentId}\n        tournamentId={returnToTournamentId}');
-    expect(app).toContain("{ name: 'onlineGame', token: session.token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }");
+    // (command #70b: one function, resumedScreen, builds the resumed screen for a restart AND for the "already playing" refusal's "Return to your game")
+    expect(app).toContain("{ name: 'onlineGame', token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }");
+    expect(app).toContain("setScreen((current) => (current.name !== 'main' ? current : resumedScreen(game, session.token)));");
   });
 });

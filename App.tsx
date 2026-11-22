@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { AppState, Platform, View } from 'react-native';
@@ -7,6 +7,7 @@ import { setSessionExpiredHandler } from './src/api/client';
 import type { GameVariant } from './src/components/VariantSelector';
 import { notifyScreenTouch } from './src/logic/screenTouches';
 import { clearActiveGame, loadResumableGame, saveActiveGame, touchActiveGame } from './src/api/activeGameStorage';
+import type { ActiveOnlineGame } from './src/logic/activeGame';
 import { clearAuthSession, loadAuthSession, type AuthSession } from './src/api/authStorage';
 import AppAlertHost, { appAlert } from './src/components/AppAlert';
 import BottomTabBar, { type MainTab } from './src/components/BottomTabBar';
@@ -242,10 +243,25 @@ if (__DEV__) {
   require('./src/dev/registerTouchDebug');
 }
 
+/** The game screen that rejoins a saved online game (a restart, or "Return to your game" from the "already playing" refusal: logic/accountBusy.ts). */
+function resumedScreen(game: ActiveOnlineGame, token: string): Screen {
+  if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };
+  return game.kind === 'twoPlayer'
+    ? { name: 'onlineGame', token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }
+    : { name: 'fourPlayerOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: 'main' });
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  // "Already playing a game on another device" (logic/accountBusy.ts): when THIS device holds the game's rejoin record, the refusal offers to reopen it.
+  const findSavedGame = useCallback(async () => {
+    const session = authSession;
+    if (!session) return null;
+    const game = await loadResumableGame(session.user.id);
+    return game ? () => setScreen(resumedScreen(game, session.token)) : null;
+  }, [authSession]);
   // An online 4 Player game the player left while their seat was still live (a bot plays it after 45 s; they may return until it ends). Kept in
   // memory for the "Return to your game" card; the same game is ALSO persisted (activeGameStorage.ts) so an app restart or a web refresh rejoins it.
   const [fourResume, setFourResume] = useState<{ token: string; match: FourMatchFoundPayload; timeControl: TimeControl } | null>(null);
@@ -297,13 +313,7 @@ export default function App() {
         loadResumableGame(session.user.id).then((game) => {
           if (!game) return;
           logDiagnostic(`[App] Resuming a ${game.kind} online game after a restart (room ${game.match.roomId}).`);
-          setScreen((current) => {
-            if (current.name !== 'main') return current;
-            if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token: session.token, match: game.match, timeControl: game.timeControl, resume: true };
-            return game.kind === 'twoPlayer'
-              ? { name: 'onlineGame', token: session.token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }
-              : { name: 'fourPlayerOnlineGame', token: session.token, match: game.match, timeControl: game.timeControl, resume: true };
-          });
+          setScreen((current) => (current.name !== 'main' ? current : resumedScreen(game, session.token)));
         });
       }
     });
@@ -710,6 +720,7 @@ export default function App() {
     content = (
       <ChallengeScreen
         authToken={token}
+        findSavedGame={findSavedGame}
         onMatchFound={(match) => setScreen({ name: 'onlineGame', token, match })}
         onFriendRoom={(target) => {
           // Challenge a Friend (command #35): Crazy Bughouse and the 4-seat games play in friend rooms

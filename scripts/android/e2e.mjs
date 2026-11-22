@@ -38,6 +38,7 @@ import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFai
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
 import { IN_FRONT_PROBE, focusedPackage, inFrontState } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
+import { endOnlineGame } from './lib/endGame.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
@@ -1950,6 +1951,13 @@ async function premoveNotice(dev) {
       }
     }
     await dev.snapshot('premove-notice');
+    // (command #70b) the game is left through the app's real exit, "‹ Menu": leaving a live 2-player game is a decision, the app resigns it (logic/leaveSeat.ts),
+    // so the account is free for whatever runs next (one account, one seat)
+    try {
+      await dev.runSteps([{ text: '‹ Menu' }]);
+    } catch (e) {
+      issues.push(`the game could not be left through "‹ Menu": ${String(e.message).slice(0, 160)}`);
+    }
     record(name, issues, notes);
   });
 }
@@ -1986,6 +1994,12 @@ async function friendRoom(dev) {
       dev.tap(bots.bounds.cx, bots.bounds.cy);
       const game = await dev.beacon.waitFor('state-board-B', (s) => typeof s.fen === 'string', 60_000);
       if (!game) issues.push('Start with bots: the game screen did not appear (no board reported within 60 s)');
+      // (command #70b) the match this scenario started is ENDED through the app's Resign before the next scenario: one account, one seat - left running, it kept the
+      // run's account seated and "online: premove notice" was refused (lib/endGame.mjs)
+      else {
+        const notEnded = await endOnlineGame(dev, { id: 'bughouse-resign' });
+        if (notEnded) issues.push(notEnded);
+      }
     }
     record(name, issues, `the room code was read from the screen and given to the friend buddy; the match started with bots`);
   });
@@ -2046,7 +2060,12 @@ async function fourFriendRoom(dev) {
       dev.tap(start.bounds.cx, start.bounds.cy);
       const game = await dev.waitFor('the game screen', (list) => list.some((n) => n.text === 'Resign' || n.desc === 'Resign'), 60_000, 1500).catch(() => null);
       if (!game) issues.push('Start: the 4-seat game screen did not appear (no Resign control within 60 s)');
-      else await dev.snapshot('four-room-game');
+      else {
+        await dev.snapshot('four-room-game');
+        // (command #70b) the game this scenario started is given up through the app's Resign before the next scenario (one account, one seat: lib/endGame.mjs)
+        const notEnded = await endOnlineGame(dev, { text: 'Resign' });
+        if (notEnded) issues.push(notEnded);
+      }
     }
     record(name, issues, 'the room code was read from the screen and given to the 4-seat friend buddy; the game started with bots');
   });
