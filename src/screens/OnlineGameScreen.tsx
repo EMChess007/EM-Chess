@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Pressable } from '../components/AppPressable';
 import { Text, TextInput } from '../components/AppText';
-import { connectSocket, disconnectSocket } from '../api/socket';
+import { connectSocket, disconnectSocket, releaseSocket } from '../api/socket';
 import { classifyRejoinAck } from '../logic/onlineRejoin';
+import { leaveGivesSeatUp, resignOnLeave } from '../logic/leaveSeat';
 import { getTurnFromFen } from '../logic/boardEditor';
 import { appAlert } from '../components/AppAlert';
 import CapturedPieces from '../components/CapturedPieces';
@@ -828,7 +829,13 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
   }, [turn, premove]);
 
   const handleExit = (reason?: 'seatTakenOver') => {
-    if (!keepSocketAlive) disconnectSocket();
+    // Leaving a live game is a decision (App.tsx drops the rejoin record): give the seat up on the server too, or the account stays seated and can
+    // neither queue again nor rejoin (one account, one seat - logic/leaveSeat.ts). The old connection is closed only after the server answered (bounded);
+    // a disconnect alone keeps the seat.
+    if (leaveGivesSeatUp({ gameOver: gameOver !== null, seatTakenOver, reason })) {
+      const leaving = keepSocketAlive ? connectSocket(authToken) : releaseSocket();
+      if (leaving) resignOnLeave(leaving, match.roomId, logDiagnostic, keepSocketAlive ? undefined : () => leaving.disconnect());
+    } else if (!keepSocketAlive) disconnectSocket();
     onExit(reason);
   };
 

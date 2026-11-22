@@ -80,7 +80,9 @@ vi.mock('../../api/socket', () => {
       },
     }),
   };
-  return { connectSocket: () => socket, disconnectSocket: () => {} };
+  // (command #70b: a decision exit resigns on the RELEASED socket and closes it once answered - the disconnect is recorded as an emit so the order is visible)
+  Object.assign(socket, { disconnect: () => h.emits.push({ event: '(disconnect)', payload: {} }) });
+  return { connectSocket: () => socket, disconnectSocket: () => {}, releaseSocket: () => socket };
 });
 
 const serverEmit = (event: string, payload?: unknown) => {
@@ -177,6 +179,26 @@ describe('2-player online: the seat is taken over by another tab / device of the
     await flush(50);
     fireEvent.click(screen.getByText('‹ Menu'));
     expect(exits).toEqual([undefined]);
+  });
+
+  it('command #70b: "‹ Menu" out of a LIVE game gives the seat up - resign for the room, and the connection closes only after its answer', async () => {
+    render(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={() => {}} onAnalyze={() => {}} />);
+    await flush(50);
+    const before = h.emits.length;
+    fireEvent.click(screen.getByText('‹ Menu'));
+    const after = h.emits.slice(before).map((e) => e.event);
+    expect(after).toEqual(['resign', '(disconnect)']);
+    expect(sent('resign').at(-1)?.payload).toEqual({ roomId: classicMatch().roomId });
+  });
+
+  it('command #70b: a taken-over seat sends no resign (the game goes on in the other tab)', async () => {
+    render(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={() => {}} onAnalyze={() => {}} />);
+    await flush(50);
+    serverEmit('seat_taken_over', { roomId: classicMatch().roomId });
+    await flush(0);
+    const before = sent('resign').length;
+    fireEvent.click(screen.getByTestId('online-seat-taken-over-exit'));
+    expect(sent('resign')).toHaveLength(before);
   });
 });
 
