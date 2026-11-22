@@ -151,6 +151,19 @@ describe('every wait ends', () => {
     expect(vi.mocked(logDiagnostic).mock.calls.filter(([m]) => /bug_join_queue refused: noGame/.test(String(m)))).toHaveLength(1);
   });
 
+  // Command #70 (one account, one seat; backend accountSeats.ts): the same account searching or playing on another device is refused with ONE sentence each,
+  // shown on the existing error line as the server worded it (literals: the backend's test-one-seat-per-account.mjs pins the same text).
+  it.each([
+    'This account is already searching or playing on another device.',
+    'This account is already playing a game on another device. Rejoin that game or finish it first.',
+  ])('the account-already-busy refusal "%s" is shown as it is, with a way back', (sentence) => {
+    renderQueue();
+    answer('bug_join_queue', { ok: false, error: sentence, reason: 'invalidRequest' });
+    expect(text('bughouse-queue-error')).toBe(sentence);
+    expect(screen.queryByTestId('bughouse-queue-failed')).toBeNull();
+    expect(screen.getByTestId('bughouse-queue-back')).toBeTruthy();
+  });
+
   it('an answer that arrives after Cancel is ignored', () => {
     const { onCancel } = renderQueue();
     fireEvent.click(screen.getByTestId('bughouse-queue-cancel'));
