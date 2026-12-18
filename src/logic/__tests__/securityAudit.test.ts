@@ -45,8 +45,9 @@ describe('the security-audit workflow', () => {
     for (const forbidden of ['--omit', '--audit-level', '--production', '--only=prod', '|| true', 'continue-on-error', 'audit fix']) expect(text).not.toContain(forbidden);
   });
 
-  it('runs on every push, on pull requests to master, by hand, and WEEKLY (a new advisory needs no commit)', () => {
-    expect(workflow.on.push?.branches).toEqual(['**']);
+  it('runs on pushes to master, on pull requests to master (every PR commit), by hand, and WEEKLY (a new advisory needs no commit)', () => {
+    expect(workflow.on.push?.branches).toEqual(['master']); // command #71 (K14): a branch is tested by its pull request
+
     expect(workflow.on.pull_request?.branches).toEqual(['master']);
     expect(workflow.on.workflow_dispatch).toBeDefined();
     expect(workflow.on.schedule).toHaveLength(1);

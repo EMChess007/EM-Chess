@@ -10,11 +10,17 @@ name: android-e2e
 # scripts/android/run-on-emulator.sh) -> `android-e2e` (the aggregate: THE REQUIRED STATUS CHECK, its name is the check's name; it is green only when every slice is).
 # A docs-only change skips `apk` and `emulator`, and the aggregate still reports "success", so a required check never hangs on "expected" the way a path-filtered workflow does.
 # No secret is used anywhere: the APK is built with `expo prebuild` + Gradle (no EAS), the database is a throw-away service container, the backend is the public chess-app-backend checkout.
+#
+# CI ECONOMY (command #71, CHECKLIST.md K14): the eight emulators run ONCE per pull request, when it is READY, not on every push. "Ready" = the PR carries the label `e2e`
+# (the session's LAST step: `gh pr edit <n> --add-label e2e`). After that, every new commit on the PR runs them again, so the check is always about the PR's latest commit.
+# No push runs emulators (not even to master: the PR's run on the same commit already proved it). A manual run (workflow_dispatch) needs no label.
+# The required check `android-e2e` must NEVER pass without the emulators: a skipped required job counts as passing on GitHub, so the aggregate job always runs and
+# FAILS ("add the e2e label when the PR is ready") when the label is absent, and also on a run started by ANOTHER label (that run checks nothing, and being the newest
+# run of the check it must not turn it green; it has its own concurrency group so it never cancels a real run). ciEconomy.test.ts and androidRequiredSmoke.test.ts pin it.
 on:
-  push:
-    branches: [master, paired/bughouse, 'proof/**']
   pull_request:
     branches: [master, paired/bughouse]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
   workflow_dispatch:
     inputs:
       backend_ref:
@@ -37,11 +43,13 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-e2e-${{ github.ref }}
+  group: android-e2e-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'e2e' && format('-other-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
   EXPO_NO_TELEMETRY: '1'
+  # command #71: 'true' when the emulators may run: a manual run, or a pull-request event of a PR that carries the `e2e` label (a `labeled` event only when the label added IS `e2e`).
+  E2E_WANTED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e')) }}
   # command #49: the full e2e (release-mode APK) is REQUIRED again: a failure of any phase (after the RUNNER / APP retry) exits 1, so the required "android-e2e" check goes red. Smoke stays required too.
   ANDROID_E2E_STRICT: '1'
   # command #46: how the APK is built. `release` (CI) = JavaScript bundle embedded, no Metro; `debug` = the old debug APK + Metro, only on a manual run with debug_build. This names a MODE only: the build-time test
@@ -51,6 +59,9 @@ env:
 jobs:
   changes:
     name: changes
+    # command #71: no `e2e` label -> no APK, no emulator (both need this job's `code` output); the aggregate job below then FAILS on purpose.
+    # (the same expression as E2E_WANTED above, written out: a job-level `if` cannot read the `env` context)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -311,12 +322,15 @@ jobs:
 
       - name: The verdict
         env:
+          WANTED: ${{ env.E2E_WANTED }}
           CODE: ${{ needs.changes.outputs.code }}
           CHANGES: ${{ needs.changes.result }}
           APK: ${{ needs.apk.result }}
           EMULATOR: ${{ needs.emulator.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE apk=$APK emulator=$EMULATOR"
+          echo "wanted=$WANTED changes=$CHANGES code=$CODE apk=$APK emulator=$EMULATOR"
+          # command #71 (K14): never green without the emulators on this commit: no `e2e` label (or a run started by another label) is RED, never skipped.
+          if [ "$WANTED" != "true" ]; then echo "android-e2e is RED: the emulators did not run - add the e2e label when the PR is ready (gh pr edit <n> --add-label e2e); a run started by another label checks nothing, re-add e2e"; exit 1; fi
           if [ "$CHANGES" != "success" ]; then echo "the change detection failed"; exit 1; fi
           if [ "$CODE" != "true" ]; then echo "documentation only: nothing to run"; exit 0; fi
           # REQUIRED = SMOKE + FULL E2E: with ANDROID_E2E_STRICT=1 run-on-emulator.sh exits 1 when the smoke or the full e2e failed.

@@ -7,18 +7,24 @@ name: security-audit
 # Install first (`npm ci`, not only the lock): a lock that does not install cleanly, or an install-script warning, is found by the same job.
 # Fixing a red run, in this order: upgrade the direct dependency (`npx expo install` for Expo-managed ones); an `overrides` pin of the transitive package, after tests + build; remove or replace
 # the dependency; a reviewed patch. Never `npm audit fix --force`. scripts/__tests__/securityAudit.test.ts pins this file, so the guard cannot be weakened quietly.
+# CI ECONOMY (command #71, K14): pull requests + pushes to master only (a branch is tested by its PR), a new commit cancels the old run; the weekly schedule STAYS
+# (a short npm audit, the only scheduled workflow left in this repo; ciEconomy.test.ts pins that).
 on:
   push:
-    branches: ['**']
+    branches: [master]
   pull_request:
     branches: [master]
   schedule:
-    # Mondays 05:41 UTC, well clear of the nightly matrix and of the top of the hour.
+    # Mondays 05:41 UTC, clear of the top of the hour.
     - cron: '41 5 * * 1'
   workflow_dispatch: {}
 
 permissions:
   contents: read
+
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   security-audit:

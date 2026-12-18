@@ -1,6 +1,7 @@
 {
   "name": "chess-app",
   "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
   "main": "index.ts",
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -48,6 +49,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:workflows": "node scripts/check-workflows.mjs",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "notices": "node scripts/check-licenses.mjs --notices",
     "mutate": "node scripts/mutation/run.cjs",
     "prepare": "node scripts/install-hooks.mjs"
   },

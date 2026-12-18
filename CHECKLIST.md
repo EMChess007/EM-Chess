@@ -225,6 +225,26 @@ was called "done" — don't repeat that on anything else.
 - **A rename of what the user sees is a repository-wide scan**, not a search for one word: titles, rules sheet text, headers, the Spectate list, invite messages, the server's sentences (mirrored: change the app source, run the sync), accessibility labels, the matrix steps, the android-e2e steps and both repos' browser scripts all named the old words. "Bughouse" stays the internal id (wire, files, test ids).
 - **A step in the matrix or in android-e2e names a control by the label the screen gives it** (`Blitz 5 min`, `Crazy Bughouse`), so adding a control or a chip to a list never changes the index of the others; `getAllByText(/^\d/)[0]` ("the first preset") stopped being the first preset the day a chip started with a digit.
 
+## K13. Licences: nothing ships that we may not ship (command #71)
+- The app is **GPL-3.0-or-later** (`LICENSE`, `COPYING`), Copyright (c) 2026 Emmanouil Kyriakis, because it bundles Stockfish (GPL-3.0). Everything it ships must be
+  GPL-3.0-compatible; the backend is "All rights reserved" and takes **no GPL code** (permissive licences only).
+- `npm run check:licenses` (CI `test` job, both repos) fails on a package licence outside the allow-list: MIT, MIT-0, ISC, BSD-2/3, Apache-2.0, 0BSD, CC0-1.0, Unlicense,
+  Python-2.0, BlueOak-1.0.0, plus GPL-3.0-compatible ones in the app only. A package with no licence field, or a build tool outside the list, is decided by hand in
+  `scripts/check-licenses.mjs` with the reason read from the package's OWN files (`@sentry/cli` FSL-1.1-MIT: build-time only, never shipped).
+- Every third-party thing that ships is in `THIRD_PARTY_NOTICES.md` (name, version, licence, source, required notice) and in the app (More -> About -> Open-source
+  licenses). npm list: `npm run notices` after any dependency change (`licenseNotices.test.ts` / backend `npm run test:licenses` fail until you do). Art, fonts,
+  sounds, engines, data: `src/data/thirdPartyAssets.ts`, with where the licence was READ. A source that cannot be proven says UNPROVEN - never assumed from memory.
+- Never add art or data from a site without its licence (Lichess's own piece sets are mostly CC BY-NC-SA: NOT usable). Platform terms count too (GitHub: K14).
+
+## K14. CI economy: everything tested before merge, far fewer times (command #71)
+- Why: the GitHub account was suspended for three weeks over the volume of Actions runs (eight emulators on every push, nightly runs that failed every night, reruns).
+- Order of a task: ALL related tests locally -> push -> open the PR -> LAST step `gh pr edit <n> --add-label e2e`. The eight emulators (`android-e2e`) run only on a PR
+  carrying that label (once, then on every new commit of that PR); without it the required check is RED with "add the e2e label when the PR is ready" - never skipped
+  (a skipped required job counts as passing). No push runs emulators.
+- A branch runs CI only through its PR (`push` runs only on master / main); every push / PR workflow cancels its previous run (`concurrency`).
+- No schedule except the weekly `security-audit`; the full device matrix and the backend fuzz are `workflow_dispatch` only, started only when the user asks.
+- Never rerun a job; a red run is read, fixed and pushed once. `ciEconomy.test.ts` (app) and `npm run test:ciEconomy` (backend) pin all of this.
+
 ## 23. A picker is one scrolling page, and a red slice is read from its own log (command #35b): what the red android-e2e taught
 - **A screen with a chip row above a long list scrolls as ONE page.** The Online, Challenge and Tournament pickers kept the game chips above their `ScrollView`; with 17 chips on a 360 x 640 phone at font scale 1.3 the list had a sliver and a swipe that began on the chips moved nothing, so "Blitz 5 min" could not be reached by a finger. A control above a list is inside the scroll view unless it is one line; `pickerScrollWiring.test.ts` pins the three screens; the matrix and android-e2e steps reach a control by scrolling the whole page.
 - **The aggregate job names the LAST failures, not the cause.** The report said "offline: Leaderboard / Spectate list"; the slice's own log had seven failures, the first of them four steps earlier. Read the slice's log from its first FAIL.

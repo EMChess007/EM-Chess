@@ -27,6 +27,8 @@ interface MoreScreenProps {
   onOpenLeaderboard: () => void;
   onOpenRatingHistory: () => void;
   onOpenDiagnosticLogs: () => void;
+  /** More -> About -> Open-source licenses (command #71). */
+  onOpenLicenses: () => void;
 }
 
 export default function MoreScreen({
@@ -39,6 +41,7 @@ export default function MoreScreen({
   onOpenLeaderboard,
   onOpenRatingHistory,
   onOpenDiagnosticLogs,
+  onOpenLicenses,
 }: MoreScreenProps) {
   // react-native's own <SafeAreaView> only actually applies an inset on iOS — see ScreenHeader
   // for the shared version of this fix used by every sub-screen; this tab-root screen has a
@@ -152,6 +155,13 @@ export default function MoreScreen({
           <Text style={styles.switchLabel}>Move sounds</Text>
           <Switch value={soundOn} onValueChange={(value) => setSoundEnabled(value)} />
         </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>About</Text>
+        <Pressable style={styles.rowButton} onPress={onOpenLicenses}>
+          <Text style={styles.rowButtonText}>Open-source licenses</Text>
+        </Pressable>
       </View>
 
       <Pressable style={styles.diagnosticsLink} onPress={onOpenDiagnosticLogs}>

@@ -47,6 +47,7 @@ export const SCREENS = [
   { id: 'more-achievements', title: 'Achievements', steps: [{ text: 'More' }, { text: 'View Achievements' }] },
   { id: 'more-engines', title: 'Custom engines', steps: [{ text: 'More' }, { text: 'Manage Custom Engines' }] },
   { id: 'more-themes', title: 'Board & piece themes', steps: [{ text: 'More' }, { text: 'Manage Board & Piece Themes' }] },
+  { id: 'more-licenses', title: 'About: Open-source licenses (command #71)', steps: [{ text: 'More' }, { text: 'Open-source licenses' }] },
   { id: 'more-diagnostics', title: 'Diagnostics', steps: [{ text: 'More' }, { text: 'Diagnostics' }] },
   { id: 'piece-gallery', title: 'Diagnostics: Piece gallery (every theme x 12 pieces x large and game size x every board theme)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-piece-gallery' }] },
 ];
