@@ -41,6 +41,7 @@ import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
+import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -2059,7 +2060,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     dev.beacon.forgetAll(); // (the spectated game above also had boards: what arrives from here on is this game's)
     execFileSync('bash', ['scripts/android/backend.sh', 'buddy'], { stdio: 'inherit' }); // the phone's own opponent: one human + one buddy
     // (command #35: Quick Match's chip row - Crazy Bughouse, then a control)
-    await dev.runSteps([{ text: 'Play' }, { text: 'Quick Match' }, { label: 'Crazy Bughouse' }, { label: 'Blitz 5 min' }]);
+    await dev.runSteps([{ text: 'Play' }, { text: 'Quick Match' }, { label: 'Crazy Bughouse' }, { label: ONLINE_BUGHOUSE_CONTROL.chip }]); // (command #71c: the longest control - lib/bughouseGameOver.mjs)
     // (the buddy is already waiting: the match can start before the first tree after the tap is read, so a game screen is as good an answer as the queue screen)
     const queued = await dev.waitFor('the queue screen or the game', (list) => list.some((n) => n.id === 'bughouse-queue' || n.id.startsWith('bughouse-queue-') || n.id === 'board-A' || n.id === 'bughouse-online-intro'), 30_000);
     const onQueue = queued.some((n) => n.id === 'bughouse-queue' || n.id.startsWith('bughouse-queue-'));
@@ -2080,6 +2081,27 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
       return record('online: Bughouse game', issues);
     }
     const [, board, colour] = seat;
+    // NEVER ACT ON A GAME THAT MAY HAVE ENDED (command #71c, lib/bughouseGameOver.mjs): before every action the app's own clock report says whether the match is over, or a running clock may
+    // run out before the action is done (an action costs tens of seconds here: every tree of this screen waits for an idle state it never gets). Then the scenario stops acting and finishes on
+    // the result, with an EVIDENCE line naming who flagged.
+    const mySeat = (board === 'A' ? 0 : 2) + (colour === 'White' ? 0 : 1);
+    let endedBy = null;
+    const gameEnded = async (before) => {
+      if (endedBy !== null) return true;
+      const entry = dev.beacon.channels.get('bughouse-clocks');
+      let verdict = gameOverVerdict(entry?.state, entry ? Date.now() - entry.at : 0, ACTION_MARGIN_MS, mySeat);
+      if (verdict.state === 'ending') {
+        log(`  EVIDENCE before ${before}: ${verdict.evidence}`);
+        const waitMs = verdict.waitMs ?? 15_000;
+        const over = await dev.beacon.waitFor('bughouse-clocks', (s) => s.over === true, waitMs);
+        verdict = over ? { state: 'over', evidence: overEvidence(over, mySeat) } : { state: 'live' };
+        if (!over) log(`  EVIDENCE before ${before}: the app did not report the end within ${Math.round(waitMs / 1000)} s: acting anyway`);
+      }
+      if (verdict.state !== 'over') return false;
+      endedBy = verdict.evidence;
+      log(`  EVIDENCE before ${before}: ${verdict.evidence}; the scenario stops acting on the game and finishes on its result`);
+      return true;
+    };
     // the boards' rectangles and positions come from the app (the beacon); the tree is the fallback
     const myChannel = `state-board-${board}`;
     const mine = await dev.beacon.waitFor(myChannel, (s) => s.rect && s.rect.w > 50, 30_000);
@@ -2097,6 +2119,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     for (const [index, [from, to]] of plan.entries()) {
       // the SECOND move is made as a PREMOVE: right after the first one, while the opponent is to move (W5). If the opponent has already answered, it is just an ordinary move.
       const premoving = index === 1;
+      if (await gameEnded(`my move ${from}-${to}`)) break;
       if (!premoving) {
         // the app's own position says whose move it is (the side to move of the FEN of my board)
         const turn = await dev.beacon.waitFor(myChannel, (s) => s.fen.split(' ')[1] === myTurn, 90_000);
@@ -2129,7 +2152,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
       else issues.push(`my move ${from}-${to} never showed: the app's position is "${dev.beacon.get(myChannel)?.fen}"`);
     }
     await dev.snapshot('online-game');
-    if (moves === 0) issues.push('no move of mine reached the server and back');
+    if (moves === 0 && endedBy === null) issues.push('no move of mine reached the server and back');
     log(`premove drawn while waiting: ${premoveSeen} (false only if the opponent had already answered)`);
 
     // the Resign control opens its dialog (appAlert: a native dialog with Cancel / Resign), Cancel keeps the game. Checked HERE, while the game is certainly running: a 5 minute game can end
@@ -2142,7 +2165,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
       const message = list.find((n) => n.text === RESIGN_MESSAGE && n.bounds);
       return message ? findNodes(list, { text: word }).filter((n) => n.bounds.y1 >= message.bounds.y2 - 2).sort((a, b) => a.bounds.y1 - b.bounds.y1)[0] ?? null : null;
     };
-    try {
+    if (!(await gameEnded('the Resign / Cancel check'))) try {
       await dev.runSteps([{ id: 'bughouse-resign' }]);
       const early = await dev.waitFor('the Resign dialog', isResignDialog, 40_000);
       const cancel = dialogButton(early, 'Cancel');
@@ -2158,6 +2181,8 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
 
     // the team bar: the Quick grid (ten buttons) and the team-chat panel with its "only your partner sees this" header
     // (the bar sits under the boards: on the cramped phone it is below the fold, so the finder scrolls to it)
+    // (command #71c: only on a game that is still on - a finished game's bar is not what this checks)
+    if (!(await gameEnded('the team bar'))) {
     await dev.find({ id: 'bughouse-quick' });
     const bar = await dev.dump();
     issues.push(...textIssues(bar, dev.display).map((i) => `team bar ${i.kind}: "${i.text}" - ${i.detail}`));
@@ -2190,8 +2215,10 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     issues.push(...textIssues(chat, dev.display).map((i) => `team chat ${i.kind}: "${i.text}" - ${i.detail}`));
     await dev.snapshot('online-team-chat');
     await dev.runSteps([{ id: 'bughouse-chat' }]).catch(() => {}); // (closes the panel; the restart below does not need it)
+    }
 
-    // an app restart in the middle of the game: the app walks back into the seat by itself (the persisted rejoin)
+    // an app restart in the middle of the game: the app walks back into the seat by itself (the persisted rejoin) - and the lost connection below; both only IN the middle of a game (#71c)
+    if (!(await gameEnded('the app restart'))) {
     dev.stop();
     await sleep(800);
     dev.launch();
@@ -2228,13 +2255,16 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
         /* the phone is gone: the run reports it */
       }
     }
+    }
     // resign: the control asks "Resign?" (appAlert: a native dialog with Cancel / Resign), the dialog's button sends it, the server's snapshot ends the match. The result is any sign of a finished game:
     // a node whose id starts with game-over, or words like won / lost / resigned (the card sits UNDER the boards, below the fold on the small phone: the finder scrolls to it).
     // (a 5 minute game can END ON TIME before this point - the human's clock runs while the run is busy elsewhere: then the control is disabled and the result is already on the screen)
     const finished = (list) => list.find((n) => /^game-over/.test(n.id) || /\b(won|wins|lost|resigned|game over)\b/i.test(n.text));
     let confirmed = false;
     let lastError = '';
-    const alreadyOver = (await dev.dump().catch(() => [])).find((n) => /^game-over/.test(n.id));
+    // (the app's report first (command #71c): a dump of a live game costs over a minute, and the game can end meanwhile)
+    const overByBeacon = await gameEnded('the final Resign');
+    const alreadyOver = overByBeacon ? { id: 'game-over (the app reported the end)', text: endedBy } : (await dev.dump().catch(() => [])).find((n) => /^game-over/.test(n.id));
     if (alreadyOver) log('the game had already ended before the final Resign step (' + (alreadyOver.text || alreadyOver.id) + '): the Resign dialog was checked earlier, with Cancel');
     // (right after the restart the screen is up but the game may not be "live" yet - the app ignores the control until its first snapshot is back - so the tap is repeated until the dialog opens)
     for (let attempt = 1; attempt <= 4 && !confirmed && !alreadyOver; attempt++) {

@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useNowMs } from './NowClock';
+import { useNowValue } from './NowClock';
 import { Pressable } from './AppPressable';
 import Text from './BughouseText';
 import { remainingAt, type BughouseMatch, type PromotionPiece } from '../logic/bughouse';
@@ -296,7 +296,9 @@ function SeatBar({ seat, match, nowMs = 0, seatName, actor: moveActor, premoveSe
  * screen (command #33; renderBudget.dom.test.tsx counts it). `fallbackNow` is the instant for a block drawn without the screen's provider (a test).
  */
 function SeatClock({ clock, unlimited, running, fallbackNow, minWidth, board, word, styles }: { clock: BughouseMatch['clocks'][BughouseSeat]; unlimited: boolean; running: boolean; fallbackNow: number; minWidth: number; board: BoardId; word: string; styles: ReturnType<typeof createStyles> }) {
-  const remaining = remainingAt(clock, useNowMs(fallbackNow));
+  // Command #71c: the text and the "low" colour are SELECTED from the instant, so this Text re-renders only when what it shows changes (once a second above 10 s), not on every 250 ms tick
+  const shown = useNowValue((now) => formatBughouseClock(remainingAt(clock, now)), fallbackNow);
+  const low = useNowValue((now) => remainingAt(clock, now) < 10000, fallbackNow);
   // "No time limit" (command #35): no clock runs, so the strip says so instead of a red "0:00.0"
   if (unlimited) {
     return (
@@ -306,8 +308,8 @@ function SeatClock({ clock, unlimited, running, fallbackNow, minWidth, board, wo
     );
   }
   return (
-    <Text maxFontSizeMultiplier={1} style={[styles.clock, { minWidth }, running && styles.clockRunning, remaining < 10000 && styles.clockLow]} testID={`clock-${board}-${word}`} accessibilityLabel={`Board ${board} ${word} clock`}>
-      {formatBughouseClock(remaining)}
+    <Text maxFontSizeMultiplier={1} style={[styles.clock, { minWidth }, running && styles.clockRunning, low && styles.clockLow]} testID={`clock-${board}-${word}`} accessibilityLabel={`Board ${board} ${word} clock`}>
+      {shown}
     </Text>
   );
 }
