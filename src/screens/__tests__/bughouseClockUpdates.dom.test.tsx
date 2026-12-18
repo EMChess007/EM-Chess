@@ -18,6 +18,7 @@ import BughouseOnlineGameScreen from '../BughouseOnlineGameScreen';
  * stopped clocks included, re-rendered on every 250 ms tick); after it 1 commit a second. The TEXT changes were 2 a second both times (React writes an identical string to no node), so the
  * wasted renders cost JavaScript time only. What remains is by design: each running clock changes its text once a second (2 running clocks = 2 changes a second, at different phases in a real
  * game), so a screen with a running clock never stays still for the ~1 s that `uiautomator dump` waits for - the Android run reads that screen from the beacon instead (TODO.md, #71c).
+ * Command #71d: above 10 s every clock is now drawn at ONE shared whole-second tick (bughouseClockText), so the texts change in one batch a second, ~1 s apart (bughouseClockTick.dom.test.tsx).
  */
 const fake = vi.hoisted(() => ({ socket: null as unknown, disconnect: null as unknown }));
 vi.mock('../../api/socket', () => ({ connectSocket: () => fake.socket, disconnectSocket: () => (fake.disconnect as () => void)() }));

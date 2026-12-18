@@ -14,7 +14,7 @@ import { pieceInk } from '../components/pieceArt';
 import PieceIcon from '../components/PieceIcon';
 import PromotionPicker from '../components/PromotionPicker';
 import ScreenHeader from '../components/ScreenHeader';
-import { firstLegalAction, legalMovesOn, remainingAt, type BughouseMatch, type BughouseTimeControl, type PromotionPiece } from '../logic/bughouse';
+import { firstLegalAction, legalMovesOn, type BughouseMatch, type BughouseTimeControl, type PromotionPiece } from '../logic/bughouse';
 import { BOARD_IDS, BUGHOUSE_SEATS, otherBoard, seatAt, seatPlace, type BoardId, type BughouseColor, type BughouseSeat } from '../logic/bughouse/types';
 import {
   BUGHOUSE_DUAL_GUTTER,
@@ -37,7 +37,7 @@ import {
 import { BUGHOUSE_FIXTURE_GLOBAL, fixtureMatch, readBughouseFixture } from '../logic/bughouseFixture';
 import { bughouseBotThinkMs, dueBotSeats, localBotAction, localStep, nextDeadline, startLocalGame, type LocalGameState } from '../logic/bughouseLocal';
 import { liveSelection, type BoardPosition, type SelectionInput } from '../logic/bughouseSelection';
-import { boardOrientation, boardStatusLine, dropSquares, dualBoardOrientation, formatBughouseClock, gameOverSummary, kingBadge, mainBoardOf, pocketChips, touchSeat } from '../logic/bughouseView';
+import { boardOrientation, boardStatusLine, bughouseClockText, dropSquares, dualBoardOrientation, gameOverSummary, kingBadge, mainBoardOf, pocketChips, touchSeat } from '../logic/bughouseView';
 import { useBoardSelection } from '../components/useBoardSelection';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import type { ReservePieceType } from '../logic/crazyhouse';
@@ -100,8 +100,9 @@ const RESULT_SCROLL_RETRY_MS: readonly number[] = [50, 250, 700, 1500];
 
 /** A thumbnail line: the seat, its clock and its pocket. Only the clock moves with the tick, so this is the one part of the thumbnail that subscribes to it (NowClock.tsx). */
 function ThumbLine({ clock, testID, style, lead, tail }: { clock: BughouseMatch['clocks'][BughouseSeat]; testID: string; style: object; lead: string; tail: string }) {
-  // the clock's TEXT is selected from the instant (command #71c): this line re-renders when the shown time changes, not on every 250 ms tick
-  const shown = useNowValue((now) => formatBughouseClock(remainingAt(clock, now)));
+  // the clock's TEXT is selected from the instant (command #71c): this line re-renders when the shown time changes, not on every 250 ms tick; above 10 s it is drawn at the shared
+  // whole-second tick (command #71d, bughouseClockText), in the same batch as the board's clocks
+  const shown = useNowValue((now) => bughouseClockText(clock, now));
   return (
     <Text style={style} testID={testID}>
       {`${lead}  ${shown}${tail}`}

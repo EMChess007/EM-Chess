@@ -9,7 +9,7 @@ import type { ReservePieceType } from '../logic/crazyhouse';
 import { seatPlace, type BoardId, type BughouseColor, type BughouseSeat } from '../logic/bughouse/types';
 import { bughouseTeamShape } from '../logic/bughouseLayout';
 import type { BankFlash, LastMove } from '../logic/bughouseLocal';
-import { boardCellToSquare, boardSeatsTopFirst, boardStatusLine, checkedKingSquare, formatBughouseClock, pocketChips, type KingBadge } from '../logic/bughouseView';
+import { boardCellToSquare, boardSeatsTopFirst, boardStatusLine, bughouseClockText, checkedKingSquare, pocketChips, type KingBadge } from '../logic/bughouseView';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import {
   pocketChipHeight,
@@ -296,8 +296,9 @@ function SeatBar({ seat, match, nowMs = 0, seatName, actor: moveActor, premoveSe
  * screen (command #33; renderBudget.dom.test.tsx counts it). `fallbackNow` is the instant for a block drawn without the screen's provider (a test).
  */
 function SeatClock({ clock, unlimited, running, fallbackNow, minWidth, board, word, styles }: { clock: BughouseMatch['clocks'][BughouseSeat]; unlimited: boolean; running: boolean; fallbackNow: number; minWidth: number; board: BoardId; word: string; styles: ReturnType<typeof createStyles> }) {
-  // Command #71c: the text and the "low" colour are SELECTED from the instant, so this Text re-renders only when what it shows changes (once a second above 10 s), not on every 250 ms tick
-  const shown = useNowValue((now) => formatBughouseClock(remainingAt(clock, now)), fallbackNow);
+  // Command #71c: the text and the "low" colour are SELECTED from the instant, so this Text re-renders only when what it shows changes (once a second above 10 s), not on every 250 ms tick.
+  // Command #71d: above 10 s the text is drawn at the SHARED whole-second tick (bughouseClockText), so every running clock changes in one batch a second.
+  const shown = useNowValue((now) => bughouseClockText(clock, now), fallbackNow);
   const low = useNowValue((now) => remainingAt(clock, now) < 10000, fallbackNow);
   // "No time limit" (command #35): no clock runs, so the strip says so instead of a red "0:00.0"
   if (unlimited) {
