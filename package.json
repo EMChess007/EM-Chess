@@ -55,8 +55,9 @@
     "prepare": "node scripts/install-hooks.mjs"
   },
   "overrides": {
-    "glob": "^14.0.3",
-    "minimatch": "^11.0.3",
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "css-what": "^8.1.0",
     "@sentry/cli": "3.8.0"
   },
   "allowScripts": {

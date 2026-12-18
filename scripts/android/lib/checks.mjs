@@ -54,12 +54,33 @@ export const STATUS_BAR_DP = 24;
 export const GEAR_MAX_COVERED = 0.25;
 /** A node shorter than this (dp) is the clipped edge of a scrolling control, not a control (the smallest real control is a 20 dp chip; AppPressable's floor is 44 dp). */
 export const GEAR_SLIVER_DP = 8;
-export function gearIssues(nodes, screen) {
+/** A swipe of the run that moves this share of the window's height or more is a SCROLL (the driver's scrolls move 0.30 - 0.60 of it; a press is a swipe of 0). */
+export const SCROLL_SWIPE_SHARE = 0.25;
+/**
+ * Is node `n` inside a scroll view of the app (an ancestor with scrollable="true")? `nodes` is the whole tree in document order (`parseHierarchy`: `parent` is an index into it).
+ */
+export function insideAppScrollView(nodes, n) {
+  for (let p = n.parent; p !== undefined && p >= 0; p = nodes[p]?.parent) {
+    const a = nodes[p];
+    if (a === undefined) return false;
+    if (a.scrollable && a.pkg === PACKAGE) return true;
+  }
+  return false;
+}
+/**
+ * `scrolledByRun` (command #71b): the RUN itself has swiped the screen this tree shows since it arrived there (Device `scrolledByRun`). A control is judged where it stands AT REST, as the web
+ * matrix does since command #35b (scrolled ancestors added back): content that the run scrolled under the host's button is how every long page behaves, and its at-rest place was judged in the
+ * trees read before the first swipe. PR #56: "Diagnostics" is the last row of More; the swipe that reaches it rests More at its END, and the "About" section #71 added below "Sound" lifted the
+ * "Dark mode" switch from about 204 px to 0..44 px (signed in: 59..113 px), into the zone. The nodes OUTSIDE every scroll view (a header, a bar, a tab bar) stay at rest when a list scrolls:
+ * they are judged in every tree, scrolled or not.
+ */
+export function gearIssues(nodes, screen, { scrolledByRun = false } = {}) {
   const scale = screen.scale ?? 1;
   const zone = { x1: screen.w - GEAR_ZONE.width * scale, y1: 0, x2: screen.w, y2: (STATUS_BAR_DP + GEAR_ZONE.below) * scale };
   const issues = [];
   for (const n of nodes) {
     if (n.pkg !== PACKAGE || !n.clickable || !n.enabled || n.bounds === null) continue;
+    if (scrolledByRun && insideAppScrollView(nodes, n)) continue;
     const { x1, y1, x2, y2, w, h } = n.bounds;
     if (w <= 0 || h <= 0) continue;
     if (w >= screen.w * 0.9 && h >= screen.h * 0.9) continue;

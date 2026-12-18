@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePng } from './png.mjs';
 import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, visibleWords } from './hierarchy.mjs';
-import { gearIssues, PACKAGE } from './checks.mjs';
+import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
 import { IN_FRONT_PROBE, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
 import { idleStateEvidence } from './idleStateEvidence.mjs';
@@ -89,6 +89,7 @@ export class Device {
   /** `timeoutMs`: the adb limit of `am start -W` (a retried setup step passes a shorter one: command #67d's hung launch of a cleared app waited the whole 90 s). */
   launch({ timeoutMs = 90_000 } = {}) {
     this.sh(`am start -W -n ${PACKAGE}/.MainActivity`, { timeout: timeoutMs });
+    this.screenChanged(); // a started app shows its first screen unscrolled
     // every process the HARNESS starts is remembered, so the failure evidence never calls it "the app restarted or crashed" (command #62c: freshSignedIn's pm clear + launch did)
     try {
       const pid = Number(/\d+/.exec(String(this.sh(`pidof ${PACKAGE} || echo none`, { timeout: 10_000 })))?.[0]);
@@ -162,7 +163,9 @@ export class Device {
   noteGear(nodes) {
     if (!this.display) return;
     this.gearDumps = (this.gearDumps ?? 0) + 1;
-    const found = gearIssues(nodes, this.display);
+    // (command #71b) a tree of a screen the run has swiped: the controls inside its scroll views are judged where they stand at rest, i.e. in the trees read before the swipe (checks.mjs)
+    if (this.scrolledByRun) this.gearScrolledDumps = (this.gearScrolledDumps ?? 0) + 1;
+    const found = gearIssues(nodes, this.display, { scrolledByRun: this.scrolledByRun === true });
     if (found.length === 0) return;
     this.gearFindings = this.gearFindings ?? new Map();
     const screenWords = visibleWords(nodes, 6).join(' / ');
@@ -285,6 +288,8 @@ export class Device {
 
   swipe(x1, y1, x2, y2, ms = 300) {
     this.fresh = false;
+    // a vertical swipe scrolls the screen: until the screen changes, its scrolled content is judged at rest by the gear check (`noteGear`, `scrolledByRun`, command #71b)
+    if (this.display && Math.abs(y2 - y1) >= this.display.h * SCROLL_SWIPE_SHARE) this.scrolledByRun = true;
     this.sh(`input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${ms}`);
   }
 
@@ -475,12 +480,21 @@ export class Device {
       log: (m) => this.log(m),
       retap: !step.noRetap,
     });
+    if (result.changed) this.screenChanged();
     if (result.lost) {
       this.tapsLost = this.tapsLost ?? [];
       this.tapsLost.push({ step: JSON.stringify(step), settled: waited.settled, retapped: result.retapped });
       // what the app's JS thread and the system's windows did around the lost touch (the driver sets `onLostTap`; it never throws)
       if (this.onLostTap) await Promise.resolve(this.onLostTap({ step, node, tapAt, perfBefore })).catch(() => {});
     }
+  }
+
+  /**
+   * The run is on a NEW screen (a tap changed the screen's words, the app was started, Home was reached): what it shows is at rest until the run swipes it again (`scrolledByRun`, command #71b).
+   * A tap that changes words without leaving the screen (a toggle) also ends the mark: the next trees are judged whole, i.e. as strictly as before #71b.
+   */
+  screenChanged() {
+    this.scrolledByRun = false;
   }
 
   async runSteps(steps) {

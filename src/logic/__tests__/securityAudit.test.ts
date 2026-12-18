@@ -79,14 +79,52 @@ describe('Dependabot', () => {
 });
 
 describe('what the zero depends on', () => {
-  it('pins the transitive packages whose fixed versions the parents do not ask for yet (glob, minimatch), at a fixed major', () => {
-    expect(pkg.overrides?.glob).toBe('^14.0.3');
-    expect(pkg.overrides?.minimatch).toBe('^11.0.3');
-    // the lock really holds them, and no vulnerable copy of either remains next to them
+  it('pins the transitive packages whose fixed versions the parents do not ask for yet (glob, minimatch, css-what), at a fixed major', () => {
+    // command #71b: the floors are the first versions the advisories published during the suspension call fixed (glob <= 14.0.5, minimatch 7.4.0 - 11.0.7, css-what 2.0.0 - 8.0.0)
+    expect(pkg.overrides?.glob).toBe('^14.0.6');
+    expect(pkg.overrides?.minimatch).toBe('^11.0.8');
+    expect(pkg.overrides?.['css-what']).toBe('^8.1.0');
+    // the lock really holds them, and no vulnerable copy of any of them remains next to them
+    let cssWhat = 0;
     for (const [path, entry] of Object.entries(lock.packages)) {
-      if (/(^|\/)node_modules\/glob$/.test(path)) expect(entry.version, path).toMatch(/^14\.(0\.[3-9]|0\.\d\d+|[1-9]\d*\.\d+)/);
-      if (/(^|\/)node_modules\/minimatch$/.test(path)) expect(entry.version, path).toMatch(/^11\.(0\.[3-9]|0\.\d\d+|[1-9]\d*\.\d+)/);
+      if (/(^|\/)node_modules\/glob$/.test(path)) expect(entry.version, path).toMatch(/^14\.(0\.[6-9]|0\.\d\d+|[1-9]\d*\.\d+)/);
+      if (/(^|\/)node_modules\/minimatch$/.test(path)) expect(entry.version, path).toMatch(/^11\.(0\.[89]|0\.\d\d+|[1-9]\d*\.\d+)/);
+      if (/(^|\/)node_modules\/css-what$/.test(path)) {
+        cssWhat += 1;
+        expect(entry.version, path).toMatch(/^8\.([1-9]\d*)\.\d+/);
+      }
     }
+    expect(cssWhat).toBe(1);
+  });
+
+  it('css-select 5 (react-native-svg 15, its "react-native-svg/css" entry) still selects with the overridden css-what 8 (an ESM-only major), and the app never imports that entry', async () => {
+    const { selectAll, is } = await import('css-select');
+    const { Document, Element } = await import('domhandler');
+    const a = new Element('rect', { class: 'a' });
+    const b = new Element('rect', {});
+    const svg = new Element('svg', {}, [a, b]);
+    const doc = new Document([svg]);
+    svg.parent = doc;
+    a.parent = svg;
+    b.parent = svg;
+    a.next = b;
+    b.prev = a;
+    expect(selectAll('svg > rect.a', doc)).toEqual([a]);
+    expect(selectAll('[class=a], svg rect + rect', doc)).toEqual([a, b]);
+    expect(is(b, 'rect:not(.a)')).toBe(true);
+    // the css entry (the only code that loads css-select) is not part of the app: no source file imports it
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(join(root, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${name.name}`;
+        if (name.isDirectory()) walk(rel);
+        else if (/\.(ts|tsx|js|mjs)$/.test(name.name)) sources.push(rel);
+      }
+    };
+    walk('src');
+    sources.push('App.tsx');
+    const importers = sources.filter((file) => /react-native-svg\/css|\bSvgCss|\bSvgCssUri|\bWithLocalSvg|\bLocalSvg\b/.test(read(file)) && !file.endsWith('securityAudit.test.ts'));
+    expect(importers).toEqual([]);
   });
 
   it('has ONE @sentry/cli in the lock, and its install script is denied on purpose (the binary comes from the platform package)', () => {

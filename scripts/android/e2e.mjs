@@ -375,6 +375,7 @@ async function toHome(dev) {
     log,
   });
   if (out.tabTaps > 1) log(`  toHome: Home reached after ${out.tabTaps} tab taps (a lost tab tap, see the evidence above)`);
+  dev.screenChanged(); // (command #71b) Home, verified: its trees are judged whole by the gear check until the run swipes it
   return out;
 }
 
@@ -2430,7 +2431,7 @@ try {
 }
 dev.beacon.stop();
 // The floating gear button (command #34): every tree the run read, on every screen it visited, was judged for a tappable node inside the gear zone (device.mjs `noteGear`).
-record('gear zone: no tappable element reaches the floating gear button', [...(dev.gearFindings?.values() ?? [])], `${dev.gearDumps ?? 0} screens read`);
+record('gear zone: no tappable element reaches the floating gear button', [...(dev.gearFindings?.values() ?? [])], `${dev.gearDumps ?? 0} screens read, ${dev.gearScrolledDumps ?? 0} of them after the run's own swipe: their scroll views judged at rest`);
 // ... and at the end (the input path only: a dump of a live game screen is slow by nature)
 try {
   health.end = { inputMs: measureInput(dev) };
