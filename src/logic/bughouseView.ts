@@ -9,6 +9,7 @@ import { legalDropsOn, openBoard, pocketOfSeat, remainingAt, type BughouseMatch,
 import { seatAt, seatPlace, type BoardId, type BughouseColor, type BughouseSeat, type BughouseTeam } from './bughouse/types';
 import { bughouseTeamShape, deriveBughouseLayout, dualBoardPlan, humanBughouseSeats, type BughouseLayout } from './bughouseLayout';
 import type { SeatConfig } from './fourPlayer/setup';
+import { CLOCK_DISPLAY_TICK_MS, formatClock, shownClockMs } from './time';
 
 const otherColor = (color: BughouseColor): BughouseColor => (color === 'w' ? 'b' : 'w');
 
@@ -167,34 +168,18 @@ export function kingBadge(layout: BughouseLayout, board: BoardId, color: Bughous
 
 // --- Clocks -----------------------------------------------------------------------------------------------------------------------------------
 
-/** "3:00", "0:42", and tenths under ten seconds ("0:07.4"). Never negative. */
-export function formatBughouseClock(ms: number): string {
-  const clamped = Math.max(0, Math.floor(ms));
-  const totalSeconds = Math.floor(clamped / 1000);
-  // a Daily clock (command #35): days and hours, then h:mm:ss from an hour down (the old "1440:00" for a day was unreadable)
-  if (totalSeconds >= 86400) return `${Math.floor(totalSeconds / 86400)}d ${Math.floor((totalSeconds % 86400) / 3600)}h`;
-  if (totalSeconds >= 3600) return `${Math.floor(totalSeconds / 3600)}:${String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0')}:${String(totalSeconds % 60).padStart(2, '0')}`;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  const base = `${minutes}:${String(seconds).padStart(2, '0')}`;
-  return clamped < 10000 ? `${base}.${Math.floor((clamped % 1000) / 100)}` : base;
-}
+/** The Bughouse clock format IS the app-wide one (command #73, moved to time.ts): "3:00", "0:42", tenths under ten seconds ("0:07.4"). Never negative. */
+export const formatBughouseClock = formatClock;
 
-/** The shared display tick of every Bughouse clock (command #71d): whole seconds of the clock instant. */
-export const BUGHOUSE_DISPLAY_TICK_MS = 1000;
+/** The shared display tick of every clock (command #71d, moved to time.ts by #73): whole seconds of the clock instant. */
+export const BUGHOUSE_DISPLAY_TICK_MS = CLOCK_DISPLAY_TICK_MS;
 
 /**
- * What a clock SHOWS at the instant `nowMs` (command #71d). At >= 10 s every running clock is drawn at the same whole second of the clock instant (the last shared tick), not at `nowMs`: each
- * clock's own whole seconds fall at its own phase (the instant its owner's turn began), so two running clocks drawn exactly changed their text at two different moments a second and the
- * screen was never quiet for the ~1 s an Android `uiautomator dump` waits for ("could not get idle state", PR #56). Drawn at the shared tick, every clock changes in ONE batch a second.
- * The clock itself stays exact (`remainingAt`, the server's instant; flags are settled from it, never from this text): the shown time is the true time at the last tick, at most 1 s above the
- * true time at the instant the screen last read (every 250 ms), never below it. A clock that started after the last tick shows its full remaining time. Under 10 s the tenths show at the exact instant, as before.
+ * What a Bughouse clock SHOWS at the instant `nowMs`: the app-wide rule `shownClockMs` of time.ts (command #71d: whole seconds on the shared tick from 10 s up, so every running clock changes in
+ * ONE batch a second; tenths at the exact instant under 10 s) applied to this clock's `remainingAt`. The clock itself stays exact; flags are settled from it, never from this text.
  */
 export function bughouseClockText(clock: SeatClock, nowMs: number): string {
-  const exact = remainingAt(clock, nowMs);
-  if (clock.runningSince === null || exact < 10000) return formatBughouseClock(exact);
-  const tick = Math.max(clock.runningSince, Math.floor(nowMs / BUGHOUSE_DISPLAY_TICK_MS) * BUGHOUSE_DISPLAY_TICK_MS);
-  return formatBughouseClock(remainingAt(clock, tick));
+  return formatClock(shownClockMs((instant) => remainingAt(clock, instant), clock.runningSince, nowMs));
 }
 
 /** The two seats of `board`, top of the screen first: the side at the bottom is `orientation`. */

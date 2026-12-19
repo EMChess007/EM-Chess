@@ -325,7 +325,7 @@ describe('what a spectator sees', () => {
     render(<FourPlayerSpectatorScreen authToken={null} roomId="r" onExit={() => {}} />);
     expect(seatCard(0).textContent).toContain('1:00:00');
     expect(seatCard(1).textContent).toContain('1:01');
-    expect(seatCard(2).textContent).toContain('0:10'); // rounded UP: never 0:00 while time is left
-    expect(within(seatCard(3)).getByText('0:00')).toBeTruthy();
+    expect(seatCard(2).textContent).toContain('0:09.2'); // command #73: tenths under 10 s (it was "0:10", rounded up, before)
+    expect(within(seatCard(3)).getByText('0:00.0')).toBeTruthy();
   });
 });

@@ -9,7 +9,6 @@ import {
   describeController,
   describeEvents,
   describeResultReason,
-  formatSeatClock,
   getFourPlayerCellSize,
   humanSeats,
   isStartable,
@@ -21,6 +20,7 @@ import {
 } from '../fourPlayer';
 import { AVAILABLE_PIECE_THEMES } from '../pieceThemes';
 import { botDisplayName, controllerForBot, controllerName, rosterBotForElo } from '../fourPlayerBots';
+import { formatClockSeconds } from '../time';
 
 const SRC = join(__dirname, '../..');
 const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -144,15 +144,15 @@ describe('presentation helpers', () => {
     ]);
   });
 
-  it('the seat clock reads m:ss (h:mm:ss past an hour) and rounds UP, so a seat with any time left never shows 0:00', () => {
-    expect(formatSeatClock(600)).toBe('10:00');
-    expect(formatSeatClock(125)).toBe('2:05');
-    expect(formatSeatClock(59.2)).toBe('1:00');
-    expect(formatSeatClock(0.2)).toBe('0:01');
-    expect(formatSeatClock(0)).toBe('0:00');
-    expect(formatSeatClock(-3)).toBe('0:00');
-    expect(formatSeatClock(3600)).toBe('1:00:00');
-    expect(formatSeatClock(3725)).toBe('1:02:05');
+  it('the seat clock is the app-wide clock (command #73): m:ss from 10 s up (floored), tenths under it, h:mm:ss past an hour', () => {
+    expect(formatClockSeconds(600)).toBe('10:00');
+    expect(formatClockSeconds(125)).toBe('2:05');
+    expect(formatClockSeconds(59.2)).toBe('0:59');
+    expect(formatClockSeconds(0.2)).toBe('0:00.2');
+    expect(formatClockSeconds(0)).toBe('0:00.0');
+    expect(formatClockSeconds(-3)).toBe('0:00.0');
+    expect(formatClockSeconds(3600)).toBe('1:00:00');
+    expect(formatClockSeconds(3725)).toBe('1:02:05');
   });
 
   it('the square size fills the width on a phone, shrinks for short screens, and never exceeds 34', () => {
@@ -168,8 +168,9 @@ describe('the seat cards and the game screen (no React Native renderer available
     const strip = read('components/FourPlayerSeatStrip.tsx');
     expect(strip).toContain('{SEAT_NAMES[seat]}');
     expect(strip).toContain('<Text style={styles.score}>{seatMetric(state, seat)}</Text>'); // the score in Chess, the pieces left in Giveaway
-    expect(strip).toContain('{clock.enabled && <Text style={[styles.time');
-    expect(strip).toContain('formatSeatClock(seconds)');
+    expect(strip).toContain('{clock.enabled &&');
+    expect(strip).toContain('<Text style={[styles.time');
+    expect(strip).toContain('formatClockSeconds(seconds)'); // command #73: the one clock formatter (time.ts)
     // Online (W5) gave the strip optional `labels`; the local game still passes `seats` and gets exactly the roster-bot / "Human" text it always did.
     expect(strip).toContain("const playerName = label ? label.name : seats ? controllerName(seats[seat]) : '';");
     expect(strip).toContain("{out ? outWord : playerName}");

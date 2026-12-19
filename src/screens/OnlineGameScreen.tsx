@@ -59,9 +59,10 @@ import { toRatingCategory } from '../logic/rating';
 import { getRatings, recordRatedGame } from '../logic/ratingStorage';
 import { categoryForInitialSeconds } from '../logic/timeControls';
 import { THREE_CHECK_TARGET, getThreeCheckCounts } from '../logic/threeCheck';
-import { isUnlimitedClock } from '../logic/time';
+import { CLOCK_TENTHS_TICK_ONLINE_MS, isUnlimitedClock } from '../logic/time';
 import ClockText from '../components/ClockText';
 import { createClockStore } from '../logic/clockStore';
+import { runClockTicker } from '../logic/clockTicker';
 import { reattachTournamentParticipant } from '../logic/tournamentReattach';
 import { SEAT_TAKEN_OVER_EVENT, SEAT_TAKEN_OVER_MESSAGE, type SeatTakenOverPayload, isSeatTakeoverFor } from '../logic/seatTakeover';
 import { useE2eNoticeReport } from '../logic/useE2eNoticeReport';
@@ -243,10 +244,8 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
   // clock would otherwise sit frozen between moves instead of counting down live.
   useEffect(() => {
     if (gameOver || connectionState !== 'connected' || isUnlimitedClock(match.timeControl.initialSeconds)) return;
-    const interval = setInterval(() => {
-      clockStore.setSeconds(turn, Math.max(0, clockStore.getSeconds(turn) - 1));
-    }, 1000);
-    return () => clearInterval(interval);
+    // once a second from 10 s up, every CLOCK_TENTHS_TICK_ONLINE_MS under it (command #73, clockTicker.ts); the server stays the source of truth (the effects above resync the store)
+    return runClockTicker(clockStore, turn, CLOCK_TENTHS_TICK_ONLINE_MS);
   }, [turn, gameOver, connectionState, clockStore]);
 
   // Lets the socket-event effect below (stable deps, set up once) read the *current* fen when an

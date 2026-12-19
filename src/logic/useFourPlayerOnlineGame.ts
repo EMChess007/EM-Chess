@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectSocket, disconnectSocket } from '../api/socket';
+import { createNowStore } from '../components/NowClock';
 import { type Move } from './fourPlayer';
 import { logDiagnostic } from './diagnosticLog';
 import { FourOnlineSession, initialSessionState, type FourOnlineRole, type FourSessionEffects, type FourSessionState, type FourSocket } from './fourPlayerOnlineSession';
@@ -48,6 +49,9 @@ export function useFourPlayerOnlineGame(authToken: string | null, role: FourOnli
   const roomId = role.kind === 'player' ? role.match.roomId : role.roomId;
   const [state, setState] = useState<FourSessionState>(() => initialSessionState(role, Date.now()));
   const [now, setNow] = useState(() => displayTickOf(Date.now()));
+  // The clock instant OUTSIDE React state (command #73, the Bughouse pattern of #33): the seat times subscribe to it (FourPlayerSeatStrip `live`), so a tenth turning under 10 s re-renders that one
+  // text and never the screen. `now` above stays the whole-second tick the screen itself reads (grace countdowns, labels).
+  const [nowSource] = useState(() => createNowStore(Date.now()));
   const sessionRef = useRef<FourOnlineSession | null>(null);
 
   useEffect(() => {
@@ -72,14 +76,17 @@ export function useFourPlayerOnlineGame(authToken: string | null, role: FourOnli
     // the local time is read every 250 ms, but `now` changes only when the whole second turns (command #71d): the screen renders once a second, every text on the same tick
     let shown = displayTickOf(Date.now());
     setNow(shown);
+    nowSource.set(Date.now());
     const timer = setInterval(() => {
-      const tick = displayTickOf(Date.now());
+      const instant = Date.now();
+      nowSource.set(instant); // the seat times read the exact instant (tenths under 10 s) and draw it themselves on the shared tick above 10 s
+      const tick = displayTickOf(instant);
       if (tick === shown) return;
       shown = tick;
       setNow(tick);
     }, READ_EVERY_MS);
     return () => clearInterval(timer);
-  }, [live]);
+  }, [live, nowSource]);
 
   const sendMove = useCallback((move: Move) => sessionRef.current?.sendMove(move), []);
   const resign = useCallback((onError: (message: string) => void) => sessionRef.current?.resign(onError), []);
@@ -87,5 +94,5 @@ export function useFourPlayerOnlineGame(authToken: string | null, role: FourOnli
   const markChatRead = useCallback(() => sessionRef.current?.markChatRead(), []);
   const leave = useCallback(() => disconnectSocket(), []);
 
-  return { ...state, now, sendMove, resign, sendChat, markChatRead, leave };
+  return { ...state, now, nowSource, sendMove, resign, sendChat, markChatRead, leave };
 }

@@ -1,14 +1,14 @@
 import { memo } from 'react';
 import type { StyleProp, TextStyle } from 'react-native';
 import type { ClockStore } from '../logic/clockStore';
-import { formatTime } from '../logic/time';
+import { formatClockSeconds } from '../logic/time';
 import type { PieceColor } from '../types/chess';
 import { Text } from './AppText';
 import { NowProvider, useNowValue } from './NowClock';
 
 /**
  * One 2-player clock line ("White: 4:59", with the active styling the screen passes), drawn from the clock store (logic/clockStore.ts, command #72). It subscribes through the SAME
- * `NowProvider` + `useNowValue` as the Bughouse clocks (#71c), so it re-renders only when the TEXT it draws changes (whole seconds: at most once a second) and never because its
+ * `NowProvider` + `useNowValue` as the Bughouse clocks (#71c), so it re-renders only when the TEXT it draws changes (whole seconds from 10 s up: at most once a second; tenths under 10 s, at the tick of logic/clockTicker.ts) and never because its
  * screen did.
  */
 interface ClockTextProps {
@@ -24,7 +24,8 @@ interface ClockTextProps {
 }
 
 function ClockLine({ store, color, label, showTime, style, suffix }: ClockTextProps) {
-  const time = useNowValue((): string => (showTime ? `: ${formatTime(store.getSeconds(color))}` : ''));
+  // the app-wide clock format (time.ts, command #73): whole seconds from 10 s up, tenths under it
+  const time = useNowValue((): string => (showTime ? `: ${formatClockSeconds(store.getSeconds(color))}` : ''));
   return (
     <Text style={style}>
       {label}

@@ -27,7 +27,10 @@ vi.mock('../../api/socket', () => ({
 vi.mock('../../logic/moveSounds', () => ({ playMoveSound: vi.fn() }));
 vi.mock('../../logic/haptics', () => ({ triggerMoveHaptics: vi.fn(), triggerGameEndHaptics: vi.fn() }));
 vi.mock('../../logic/diagnosticLog', () => ({ logDiagnostic: vi.fn() }));
+// the screen's own renders (command #73): the header is drawn again exactly when the screen is (the Profiler below also counts a re-render of one clock text inside it)
+vi.mock('../../components/ScreenHeader', async (importOriginal) => (await import('../../test/renderCounter')).countModule('ScreenHeader', await importOriginal()));
 
+import { renderCount, resetRenderCounts } from '../../test/renderCounter';
 import FourPlayerOnlineGameScreen from '../FourPlayerOnlineGameScreen';
 
 const RED = 0 as Seat;
@@ -68,6 +71,37 @@ const mount = () => {
   return sim;
 };
 
+describe('the online 4-seat clocks show tenths under 10 s (command #73)', () => {
+  it('a seat with 12 s left: whole seconds on the shared tick down to 10 s, then tenths every 250 ms - and the screen still commits only once a second', () => {
+    const sim = new ChaturajiSim();
+    // Red (to move) has 12 s, the others 5:00; the match arrives 370 ms into a second, the hook reads the time every 250 ms
+    render(
+      <Profiler id="screen" onRender={() => void commits.n++}>
+        <FourPlayerOnlineGameScreen authToken="t" match={{ ...sim.match(RED), clocksMs: [12_000, 300_000, 300_000, 300_000] }} resume={false} onExit={() => {}} onPlayAgain={() => {}} />
+      </Profiler>
+    );
+    const red = () => screen.getByTestId('seat-0').textContent ?? '';
+    expect(red()).toContain('0:12');
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(red()).toMatch(/0:1[01]$|0:1[01]Ana/); // still whole seconds above 10 s
+    expect(red()).not.toMatch(/0:\d\d\.\d/);
+    resetRenderCounts();
+    const seen: string[] = [];
+    for (let step = 0; step < 4 * 4; step++) {
+      act(() => void vi.advanceTimersByTime(250));
+      seen.push(red());
+    }
+    // 4 s later (5 s since the match): 7.0 s left, drawn at the exact instant with its tenth; the other seats are untouched
+    expect(red()).toContain('0:07.0');
+    expect(screen.getByTestId('seat-1').textContent).toContain('5:00');
+    // tenths came through at every 250 ms reading below 10 s: seven different texts with a tenth in these 4 s, not one a second
+    const tenths = new Set(seen.filter((t) => /0:\d\d\.\d/.test(t)));
+    expect(tenths.size).toBeGreaterThanOrEqual(6);
+    // the SCREEN is rendered only on the shared whole second (the grace and label reads): at most 4 times in 4 s, never once per tenth (16 readings)
+    expect(renderCount('ScreenHeader')).toBeLessThanOrEqual(4);
+  });
+});
+
 describe('the online 4-seat clocks change their text on ONE shared tick a second', () => {
   it('the running clock and a grace countdown on another phase: one batch a second, ~1 s apart', () => {
     mount();
@@ -95,14 +129,14 @@ describe('the online 4-seat clocks change their text on ONE shared tick a second
   it('the running clock alone: one batch a second, and it never shows less than the true time', () => {
     mount();
     // 5:00 at receipt (local .370; the hook reads the time at .370 / .620 / .870 / .120). The whole second 2.63 s after receipt is seen at the next reading (.120): drawn at that second,
-    // the clock had 4:57.37, shown rounded up as always: 4:58
+    // the clock had 4:57.37, shown as the app-wide clock shows it (command #73: whole seconds floored, no longer rounded up): 4:57
     act(() => void vi.advanceTimersByTime(2750));
-    expect(screen.getByTestId('seat-0').textContent).toContain('4:58');
-    // 999 ms later the true time is 4:56.25 (would show 4:57) but the next whole second has not been read yet: still 4:58
-    act(() => void vi.advanceTimersByTime(999));
-    expect(screen.getByTestId('seat-0').textContent).toContain('4:58');
-    act(() => void vi.advanceTimersByTime(1));
     expect(screen.getByTestId('seat-0').textContent).toContain('4:57');
+    // 999 ms later the true time is 4:56.25 (would show 4:56) but the next whole second has not been read yet: still 4:57, never below the true time
+    act(() => void vi.advanceTimersByTime(999));
+    expect(screen.getByTestId('seat-0').textContent).toContain('4:57');
+    act(() => void vi.advanceTimersByTime(1));
+    expect(screen.getByTestId('seat-0').textContent).toContain('4:56');
     const at = batches(10);
     expect(at.length).toBeGreaterThanOrEqual(9);
     expect(at.length).toBeLessThanOrEqual(10);

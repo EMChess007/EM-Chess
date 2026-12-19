@@ -1,8 +1,11 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
 // The strip is dense (four cards side by side): its text may grow only 1.2 x with the system font scale (DenseText), and it wraps rather than being cut.
 import { DenseText as Text } from './AppText';
+import { NowProvider, useNowValue, type NowSource } from './NowClock';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
-import { SEAT_COLORS, SEAT_NAMES, formatSeatClock, variantOfRules, type FourPlayerClock, type FourPlayerState, type Seat, type SeatConfig } from '../logic/fourPlayer';
+import { SEAT_COLORS, SEAT_NAMES, variantOfRules, type FourPlayerClock, type FourPlayerState, type Seat, type SeatConfig } from '../logic/fourPlayer';
+import { displayClocksMs, type FourOnlineView } from '../logic/fourPlayerOnline';
+import { formatClock, formatClockSeconds, shownClockMs } from '../logic/time';
 import { controllerName } from '../logic/fourPlayerBots';
 import { describeGain, formatGain, seatStatusOf, type ScoreGain } from '../logic/chaturajiUi';
 import { seatMetric, seatMetricText } from '../logic/fourPlayerVariant';
@@ -20,6 +23,34 @@ interface FourPlayerSeatStripProps {
   labels?: readonly FourSeatLabel[];
   /** Chaturaji: the points each seat just scored, shown as a "+N" on its card for a moment (from the engine's / server's score, see `useScoreGains`). */
   gains?: readonly ScoreGain[];
+  /** Online games (command #73): the clock instant (`useFourPlayerOnlineGame().nowSource`) and the authority view. Each seat's time is then drawn by `LiveSeatTime`, which subscribes to the
+   * instant itself, so a tenth turning re-renders that one text and never the screen. Omitted for a local game, whose `clock` prop already changes every 200 ms. */
+  live?: { source: NowSource; view: FourOnlineView };
+}
+
+interface LiveSeatTimeProps {
+  view: FourOnlineView;
+  source: NowSource;
+  seat: Seat;
+  style: StyleProp<TextStyle>;
+}
+
+/**
+ * One seat's remaining time, online (command #73): the app-wide rule of time.ts `shownClockMs` (whole seconds on the shared tick from 10 s up, so the running clock and the grace countdowns change
+ * in one batch a second, #71d; tenths under 10 s at the exact instant) over the authority's clock (`displayClocksMs`). It re-renders only when its TEXT changes.
+ */
+function LiveSeatTime({ view, source, seat, style }: LiveSeatTimeProps) {
+  return (
+    <NowProvider value={source}>
+      <LiveSeatTimeText view={view} seat={seat} style={style} />
+    </NowProvider>
+  );
+}
+
+function LiveSeatTimeText({ view, seat, style }: Omit<LiveSeatTimeProps, 'source'>) {
+  const running = !view.gameOver && !view.state.result && view.state.status[view.state.turn] === 'active' && view.state.turn === seat;
+  const text = useNowValue((now) => formatClock(shownClockMs((instant) => displayClocksMs(view, instant)[seat], running ? view.clocksAt : null, now)));
+  return <Text style={style}>{text}</Text>;
 }
 
 /**
@@ -28,7 +59,7 @@ interface FourPlayerSeatStripProps {
  * name) — or "out" once the seat is eliminated, when its clock is frozen and greyed. The seat to move gets a border in its colour. An
  * online seat can also carry a small badge line (a bot that took over, a player inside the disconnect grace period).
  */
-export default function FourPlayerSeatStrip({ state, seats, clock, labels, gains }: FourPlayerSeatStripProps) {
+export default function FourPlayerSeatStrip({ state, seats, clock, labels, gains, live }: FourPlayerSeatStripProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const chaturaji = variantOfRules(state.rules) === 'chaturaji';
@@ -51,7 +82,7 @@ export default function FourPlayerSeatStrip({ state, seats, clock, labels, gains
           <View
             key={seat}
             testID={`seat-${seat}`}
-            accessibilityLabel={`${SEAT_NAMES[seat]}, ${playerName}${badge ? `, ${badge}` : ''}, ${seatMetricText(state, seat)}${clock.enabled ? `, ${formatSeatClock(seconds)} left` : ''}${out ? (status?.kind === 'walking' ? ', out of the game, its king keeps walking' : ', out of the game') : ''}${attacked ? ', king attacked' : ''}${gain ? `, ${describeGain(gain)}` : ''}`}
+            accessibilityLabel={`${SEAT_NAMES[seat]}, ${playerName}${badge ? `, ${badge}` : ''}, ${seatMetricText(state, seat)}${clock.enabled ? `, ${formatClockSeconds(seconds)} left` : ''}${out ? (status?.kind === 'walking' ? ', out of the game, its king keeps walking' : ', out of the game') : ''}${attacked ? ', king attacked' : ''}${gain ? `, ${describeGain(gain)}` : ''}`}
             style={[styles.card, current && { borderColor: SEAT_COLORS[seat], borderWidth: 2, backgroundColor: colors.background }, out && styles.out]}
           >
             <View style={styles.topRow}>
@@ -61,7 +92,12 @@ export default function FourPlayerSeatStrip({ state, seats, clock, labels, gains
               </Text>
               <Text style={styles.score}>{seatMetric(state, seat)}</Text>
             </View>
-            {clock.enabled && <Text style={[styles.time, low && current && styles.timeLow, out && styles.timeOut]}>{formatSeatClock(seconds)}</Text>}
+            {clock.enabled &&
+              (live ? (
+                <LiveSeatTime view={live.view} source={live.source} seat={seat} style={[styles.time, low && current && styles.timeLow, out && styles.timeOut]} />
+              ) : (
+                <Text style={[styles.time, low && current && styles.timeLow, out && styles.timeOut]}>{formatClockSeconds(seconds)}</Text>
+              ))}
             <Text style={styles.player}>
               {out ? outWord : playerName}
             </Text>

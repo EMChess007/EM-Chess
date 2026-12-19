@@ -62,7 +62,7 @@ export default function FourPlayerOnlineGameScreen({ authToken, match, resume, o
   const colors = useAppColors();
   const styles = createStyles(colors);
   const game = useFourPlayerOnlineGame(authToken, { kind: 'player', match, resume });
-  const { view, connection, problem, chat, chatUnread, boardKey, now, sendMove, resign, sendChat, markChatRead, leave, seatTakenOver } = game;
+  const { view, connection, problem, chat, chatUnread, boardKey, now, nowSource, sendMove, resign, sendChat, markChatRead, leave, seatTakenOver } = game;
 
   const ended = !!view && (!!view.gameOver || !!view.state.result);
   useEffect(() => {
@@ -191,7 +191,7 @@ export default function FourPlayerOnlineGameScreen({ authToken, match, resume, o
           </>
         }
       >
-        <FourPlayerSeatStrip state={shown} clock={displayClock(view, now)} labels={seatLabels(view, now)} gains={gains} />
+        <FourPlayerSeatStrip state={shown} clock={displayClock(view, now)} labels={seatLabels(view, now)} gains={gains} live={{ source: nowSource, view }} />
 
         {canMove(view, connected) && !view.gameOver && fourPlayerCapturingSquares(shown, shown.turn).length > 0 ? (
           <MandatoryCaptureBanner lead="Your move" nudged={captureNudged} />
