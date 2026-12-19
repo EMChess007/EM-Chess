@@ -165,6 +165,32 @@ describe('every wait ends', () => {
     expect(text('bughouse-room-code')).toBe('K7M2PQ');
   });
 
+  // Command #70c: the "already playing" refusal offers the rejoin on the friend-room screen too (create and join by code)
+  it('"already playing" on create and on a code join: "Return to your game" reopens this device\'s game', async () => {
+    const PLAYING = 'This account is already playing a game on another device. Rejoin that game or finish it first.';
+    const settle = () =>
+      act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    const rejoin = vi.fn();
+    const first = render(<BughouseRoomScreen authToken="t" mode={{ kind: 'create', timeControl: TC }} onMatchFound={vi.fn()} onExit={vi.fn()} findSavedGame={async () => rejoin} />);
+    answer('bug_room_create', { ok: false, error: PLAYING, reason: 'invalidRequest' });
+    await settle();
+    expect(text('bughouse-room-error')).toBe(PLAYING);
+    fireEvent.click(screen.getByText('Return to your game'));
+    expect(rejoin).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    render(<BughouseRoomScreen authToken="t" mode={{ kind: 'join', code: 'K7M2PQ' }} onMatchFound={vi.fn()} onExit={vi.fn()} findSavedGame={async () => rejoin} />);
+    click('join-code-submit');
+    answer('bug_room_join', { ok: false, error: PLAYING, reason: 'invalidRequest' });
+    await settle();
+    expect(text('join-code-error')).toBe(PLAYING);
+    fireEvent.click(screen.getByText('Return to your game'));
+    expect(rejoin).toHaveBeenCalledTimes(2);
+  });
+
   it('a refused create (already in a room) shows the sentence and a way back', () => {
     const { onExit } = hostScreen();
     answer('bug_room_create', { ok: false, error: 'You already have an open room. Leave it first.', reason: 'invalidRequest' });

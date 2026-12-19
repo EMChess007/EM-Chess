@@ -8,6 +8,8 @@ import { checkMatchVariant, describeQueue, fillSecondsLeft, joinQueueRequest } f
 import { CHATURAJI_RULE_HINT, GIVEAWAY_RULE_HINT, variantTitle } from '../logic/fourPlayerVariant';
 import { validateFourJoinQueue, type FourAck, type FourMatchFoundPayload, type FourQueueUpdatePayload, type FourVariant } from '../logic/fourPlayerWire';
 import type { TimeControl } from '../types/timeControl';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 
 interface FourPlayerMatchmakingScreenProps {
   /** The game to queue for; omitted = 4 Player Chess. Only a Giveaway request carries the field on the wire (see `joinQueueRequest`). */
@@ -16,6 +18,8 @@ interface FourPlayerMatchmakingScreenProps {
   timeControl: TimeControl;
   onMatchFound: (match: FourMatchFoundPayload) => void;
   onCancel: () => void;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
+  findSavedGame?: FindSavedGame;
 }
 
 /** A server that has never heard of `four_join_queue` (an older backend) never answers; after this the screen says so instead of spinning. */
@@ -31,7 +35,7 @@ const JOIN_ACK_TIMEOUT_MS = 10_000;
  * only when `four_match_found` names the game that was asked for. Otherwise the player is told, and the seat they were just given is resigned so the
  * table is not left waiting on someone who will not play.
  */
-export default function FourPlayerMatchmakingScreen({ variant = 'ffa', authToken, timeControl, onMatchFound, onCancel }: FourPlayerMatchmakingScreenProps) {
+export default function FourPlayerMatchmakingScreen({ variant = 'ffa', authToken, timeControl, onMatchFound, onCancel, findSavedGame }: FourPlayerMatchmakingScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export default function FourPlayerMatchmakingScreen({ variant = 'ffa', authToken
       {variant === 'chaturaji' && !error && <Text style={styles.queueDetail}>{CHATURAJI_RULE_HINT}</Text>}
       {error ? (
         <>
-          <Text style={styles.errorText}>{error}</Text>
+          <AccountBusyError error={error} style={styles.errorText} findSavedGame={findSavedGame} />
           <Pressable style={styles.button} onPress={handleCancel}>
             <Text style={styles.buttonText}>Back to menu</Text>
           </Pressable>

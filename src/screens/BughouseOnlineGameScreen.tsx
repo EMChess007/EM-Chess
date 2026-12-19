@@ -12,6 +12,7 @@ import { useBughouseOnlineGame } from '../logic/useBughouseOnlineGame';
 import BughouseGameScreen from './BughouseGameScreen';
 import BughouseTeamBar from '../components/BughouseTeamBar';
 import { partnerOf } from '../logic/bughouse/types';
+import { keepsRecordOnLoadingExit } from '../logic/leaveSeat';
 
 interface BughouseOnlineGameScreenProps {
   authToken: string;
@@ -58,7 +59,8 @@ export default function BughouseOnlineGameScreen({ authToken, match, resume, onE
   if (!view || !seats) {
     return (
       <View style={styles.container} testID="bughouse-online-loading">
-        <ScreenHeader title="Crazy Bughouse" subtitle="Online" onBack={() => leaveNow(false)} backLabel="‹ Menu" />
+        {/* nothing was shown, so nothing was decided: keep the rejoin record unless the game is gone (logic/leaveSeat.ts) */}
+        <ScreenHeader title="Crazy Bughouse" subtitle="Online" onBack={() => leaveNow(keepsRecordOnLoadingExit(connection, problem))} backLabel="‹ Menu" />
         <Text style={styles.problem}>{problem ?? 'Loading…'}</Text>
         {seatTakenOver && (
           <Pressable accessibilityRole="button" testID="bughouse-seat-taken-over-exit" style={styles.leave} onPress={() => leaveNow(false)}>

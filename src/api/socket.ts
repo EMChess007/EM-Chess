@@ -31,6 +31,14 @@ export function getSocket(): Socket {
 
 /** Fully tears down the connection — call when leaving the online flow back to the menu
  * (cancelling matchmaking, or after a finished game), not between its own screens. */
+/** Hands the current connection over to the caller and forgets it here: the next `connectSocket` opens a NEW one. Used to let a last message (the resign of a
+ * game left as a decision, logic/leaveSeat.ts) finish on the old connection while the menu's next screen gets its own - the caller disconnects it. */
+export function releaseSocket(): Socket | null {
+  const released = socket;
+  socket = null;
+  return released;
+}
+
 export function disconnectSocket(): void {
   socket?.disconnect();
   socket = null;

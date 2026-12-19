@@ -37,6 +37,7 @@ import { usePremove } from '../logic/usePremove';
 import { useExpiringNotice, useTransientNotice } from '../logic/useTransientNotice';
 import { positionEpoch } from '../logic/fourPlayer/annotations';
 import { useScoreGains } from '../logic/useScoreGains';
+import { keepsRecordOnLoadingExit } from '../logic/leaveSeat';
 
 interface FourPlayerOnlineGameScreenProps {
   authToken: string;
@@ -111,7 +112,12 @@ export default function FourPlayerOnlineGameScreen({ authToken, match, resume, o
   };
   const handleBack = () => {
     // Nothing to protect when there is no live seat: no view, the game is over, or the server says the game no longer exists.
-    if (!view || !isLiveSeat(view) || connection === 'unavailable') {
+    if (!view) {
+      // nothing was shown, so nothing was decided: keep the rejoin record unless the game is gone (logic/leaveSeat.ts)
+      leaveNow(keepsRecordOnLoadingExit(connection, problem));
+      return;
+    }
+    if (!isLiveSeat(view) || connection === 'unavailable') {
       leaveNow(false);
       return;
     }
@@ -144,7 +150,7 @@ export default function FourPlayerOnlineGameScreen({ authToken, match, resume, o
   if (!view) {
     return (
       <View style={styles.container}>
-        <ScreenHeader title={variantTitle(fourVariantOf(match))} subtitle="Online" onBack={() => leaveNow(false)} backLabel="‹ Menu" />
+        <ScreenHeader title={variantTitle(fourVariantOf(match))} subtitle="Online" onBack={handleBack} backLabel="‹ Menu" />
         <Text style={styles.problem}>{problem ?? 'Loading…'}</Text>
       </View>
     );

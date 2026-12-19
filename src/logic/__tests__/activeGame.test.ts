@@ -241,16 +241,17 @@ describe('the wiring', () => {
     const app = read('App.tsx');
     expect(app).toContain("import { clearActiveGame, loadResumableGame, saveActiveGame, touchActiveGame } from './src/api/activeGameStorage';");
     expect(app).toContain('loadResumableGame(session.user.id)');
-    expect(app).toContain("if (current.name !== 'main') return current;");
-    expect(app).toContain("{ name: 'onlineGame', token: session.token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }");
-    expect(app).toContain("{ name: 'fourPlayerOnlineGame', token: session.token, match: game.match, timeControl: game.timeControl, resume: true }");
+    // (command #70b: the resumed screen is built by ONE function, resumedScreen - also used by the "already playing" refusal's "Return to your game")
+    expect(app).toContain("setScreen((current) => (current.name !== 'main' ? current : resumedScreen(game, session.token)));");
+    expect(app).toContain("{ name: 'onlineGame', token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }");
+    expect(app).toContain("{ name: 'fourPlayerOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true }");
     expect(app).toContain("void saveActiveGame({ kind: 'twoPlayer', userId: authSession.user.id, match: screen.match, returnToTournamentId: screen.returnToTournamentId });");
     expect(app).toContain("void saveActiveGame({ kind: 'fourPlayer', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });");
     expect(app).toContain('setInterval(() => void touchActiveGame(liveGameRoomId), 20_000)');
     // cleared: game over (both kinds), leaving a 2-player game, a 4 Player exit without a live seat, playing again, logout
     expect(app.match(/onGameEnded=\{\(\) => void clearActiveGame\(\)\}/g)?.length).toBe(3);
     // Bughouse (W4b): restored, saved, offered as "Return to your game" and forgotten like the other two
-    expect(app).toContain("if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token: session.token, match: game.match, timeControl: game.timeControl, resume: true };");
+    expect(app).toContain("if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };");
     expect(app).toContain("void saveActiveGame({ kind: 'bughouse', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });");
     expect(app).toContain('void clearActiveGame();\n          setBughouseResume(null);');
     expect(app).toContain('setBughouseResume(resumable ? { token, match, timeControl } : null);');

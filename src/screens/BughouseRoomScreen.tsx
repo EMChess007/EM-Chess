@@ -23,6 +23,8 @@ import {
 import type { BugMatchFoundPayload, BugQueueUpdatePayload } from '../logic/bughouse/wire';
 import { viewFromMatchFound } from '../logic/bughouseOnline';
 import { describeQueue, fillSecondsLeft } from '../logic/bughouseOnlineUi';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 import { canFindOpponents, canStartWithBots, closedText, formatRoomCountdown, inviteMessage, ROOM_BUTTONS, roomHeadline, roomSecondsLeft, roomSlots } from '../logic/bughouseFriendRoomUi';
 
 /** `joined`: the player is ALREADY in the room (Challenge a Friend's "Join by Code" found it - command #35); the screen starts from the view the join answered with. */
@@ -34,6 +36,8 @@ interface BughouseRoomScreenProps {
   onMatchFound: (match: BugMatchFoundPayload, timeControlLabel: string) => void;
   /** Back to the Play menu (after leaving or closing the room). */
   onExit: () => void;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
+  findSavedGame?: FindSavedGame;
 }
 
 type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; text: string };
@@ -49,7 +53,7 @@ type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; t
  * line under the buttons (start), with ONE `[BughouseRoom]` line in the Diagnostic Log. A refusal is shown as the server worded it - for a wrong code that is one sentence for every reason.
  * A lost connection ends the room (the server drops a disconnected member), and the screen says so.
  */
-export default function BughouseRoomScreen({ authToken, mode, onMatchFound, onExit }: BughouseRoomScreenProps) {
+export default function BughouseRoomScreen({ authToken, mode, onMatchFound, onExit, findSavedGame }: BughouseRoomScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [view, setView] = useState<{ room: BugFriendRoomView; receivedAt: number } | null>(() => (mode.kind === 'joined' ? { room: mode.room, receivedAt: Date.now() } : null));
@@ -266,9 +270,7 @@ export default function BughouseRoomScreen({ authToken, mode, onMatchFound, onEx
   } else if (failure?.kind === 'refused') {
     body = (
       <>
-        <Text style={styles.errorText} testID="bughouse-room-error">
-          {failure.text}
-        </Text>
+        <AccountBusyError error={failure.text} style={styles.errorText} findSavedGame={findSavedGame} testID="bughouse-room-error" />
         <Pressable style={styles.button} onPress={onExit} testID="bughouse-room-back">
           <Text style={styles.buttonText}>Back to menu</Text>
         </Pressable>
@@ -310,9 +312,7 @@ export default function BughouseRoomScreen({ authToken, mode, onMatchFound, onEx
           onSubmitEditing={() => join(codeText)}
         />
         {notice !== null && (
-          <Text style={styles.errorText} testID="join-code-error">
-            {notice}
-          </Text>
+          <AccountBusyError error={notice} style={styles.errorText} findSavedGame={findSavedGame} testID="join-code-error" />
         )}
         <Pressable style={[styles.button, (busy || codeText.length < 6) && styles.buttonDisabled]} disabled={busy || codeText.length < 6} onPress={() => join(codeText)} testID="join-code-submit">
           <Text style={styles.buttonText}>{busy ? 'Joining…' : 'Join'}</Text>

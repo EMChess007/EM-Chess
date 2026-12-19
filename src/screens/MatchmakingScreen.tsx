@@ -8,6 +8,8 @@ import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { variantTitlePrefix, variantWireFlags } from '../logic/onlineVariants';
 import type { Ack, MatchFoundPayload, SetupChessPairedPayload } from '../types/multiplayer';
 import type { TimeControl } from '../types/timeControl';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 
 interface MatchmakingScreenProps {
   authToken: string;
@@ -19,6 +21,8 @@ interface MatchmakingScreenProps {
    * rather than straight into OnlineGameScreen. */
   onSetupChessPaired: (paired: SetupChessPairedPayload) => void;
   onCancel: () => void;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
+  findSavedGame?: FindSavedGame;
 }
 
 export default function MatchmakingScreen({
@@ -28,6 +32,7 @@ export default function MatchmakingScreen({
   onMatchFound,
   onSetupChessPaired,
   onCancel,
+  findSavedGame,
 }: MatchmakingScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
@@ -115,7 +120,7 @@ export default function MatchmakingScreen({
 
       {error ? (
         <>
-          <Text style={styles.errorText}>{error}</Text>
+          <AccountBusyError error={error} style={styles.errorText} findSavedGame={findSavedGame} />
           <Pressable style={styles.cancelButton} onPress={handleCancel}>
             <Text style={styles.cancelButtonText}>Back to menu</Text>
           </Pressable>

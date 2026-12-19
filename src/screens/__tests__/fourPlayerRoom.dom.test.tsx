@@ -130,6 +130,31 @@ describe('the host', () => {
     expect(socket.pending('four_room_create')).toHaveLength(1);
   });
 
+  // Command #70c: the "already playing" refusal offers the rejoin on the 4-seat friend room too
+  it('"already playing" on create: "Return to your game" when this device has the record, else how to free it', async () => {
+    const PLAYING = 'This account is already playing a game on another device. Rejoin that game or finish it first.';
+    const settle = () =>
+      act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    const rejoin = vi.fn();
+    const first = render(
+      <FourPlayerRoomScreen authToken="t" mode={{ kind: 'create', variant: 'chaturaji', timeControl: TC }} onMatchFound={vi.fn()} onExit={vi.fn()} findSavedGame={async () => rejoin} />
+    );
+    answer('four_room_create', { ok: false, error: PLAYING });
+    await settle();
+    expect(text('four-room-error')).toBe(PLAYING);
+    fireEvent.click(screen.getByText('Return to your game'));
+    expect(rejoin).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    render(<FourPlayerRoomScreen authToken="t" mode={{ kind: 'create', variant: 'chaturaji', timeControl: TC }} onMatchFound={vi.fn()} onExit={vi.fn()} findSavedGame={async () => null} />);
+    answer('four_room_create', { ok: false, error: PLAYING });
+    await settle();
+    expect(text('account-busy-help')).toMatch(/resign that game on the device that plays it/);
+  });
+
   it('a refused create shows the server\'s sentence and a way back', () => {
     const { onExit } = host();
     answer('four_room_create', { ok: false, error: 'You already have an open room. Leave it first.' });

@@ -38,10 +38,12 @@ import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFai
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
 import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
+import { endOnlineGame } from './lib/endGame.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
+import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -1958,6 +1960,13 @@ async function premoveNotice(dev) {
       }
     }
     await dev.snapshot('premove-notice');
+    // (command #70b) the game is left through the app's real exit, "‹ Menu": leaving a live 2-player game is a decision, the app resigns it (logic/leaveSeat.ts),
+    // so the account is free for whatever runs next (one account, one seat). (command #70c) "‹ Menu" out of a live game asks "Resign and leave?" first: Resign.
+    try {
+      await dev.runSteps([{ text: '‹ Menu' }, { text: 'Resign' }]);
+    } catch (e) {
+      issues.push(`the game could not be left through "‹ Menu": ${String(e.message).slice(0, 160)}`);
+    }
     record(name, issues, notes);
   });
 }
@@ -1994,6 +2003,12 @@ async function friendRoom(dev) {
       dev.tap(bots.bounds.cx, bots.bounds.cy);
       const game = await dev.beacon.waitFor('state-board-B', (s) => typeof s.fen === 'string', 60_000);
       if (!game) issues.push('Start with bots: the game screen did not appear (no board reported within 60 s)');
+      // (command #70b) the match this scenario started is ENDED through the app's Resign before the next scenario: one account, one seat - left running, it kept the
+      // run's account seated and "online: premove notice" was refused (lib/endGame.mjs)
+      else {
+        const notEnded = await endOnlineGame(dev, { id: 'bughouse-resign' });
+        if (notEnded) issues.push(notEnded);
+      }
     }
     record(name, issues, `the room code was read from the screen and given to the friend buddy; the match started with bots`);
   });
@@ -2054,7 +2069,12 @@ async function fourFriendRoom(dev) {
       dev.tap(start.bounds.cx, start.bounds.cy);
       const game = await dev.waitFor('the game screen', (list) => list.some((n) => n.text === 'Resign' || n.desc === 'Resign'), 60_000, 1500).catch(() => null);
       if (!game) issues.push('Start: the 4-seat game screen did not appear (no Resign control within 60 s)');
-      else await dev.snapshot('four-room-game');
+      else {
+        await dev.snapshot('four-room-game');
+        // (command #70b) the game this scenario started is given up through the app's Resign before the next scenario (one account, one seat: lib/endGame.mjs)
+        const notEnded = await endOnlineGame(dev, { text: 'Resign' });
+        if (notEnded) issues.push(notEnded);
+      }
     }
     record(name, issues, 'the room code was read from the screen and given to the 4-seat friend buddy; the game started with bots');
   });
@@ -2122,10 +2142,11 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     const plan = colour === 'White' ? [['e2', 'e4'], ['d2', 'd4'], ['g1', 'f3']] : [['e7', 'e5'], ['d7', 'd5'], ['g8', 'f6']];
     let moves = 0;
     let premoveSeen = false;
-    for (const [index, [from, to]] of plan.entries()) {
+    const chosen = []; // (command #70d: every move with the position it was chosen from, for the scenario line)
+    for (const [index, plannedMove] of plan.entries()) {
       // the SECOND move is made as a PREMOVE: right after the first one, while the opponent is to move (W5). If the opponent has already answered, it is just an ordinary move.
       const premoving = index === 1;
-      if (await gameEnded(`my move ${from}-${to}`)) break;
+      if (await gameEnded(`my move ${index + 1}`)) break;
       if (!premoving) {
         // the app's own position says whose move it is (the side to move of the FEN of my board)
         const turn = await dev.beacon.waitFor(myChannel, (s) => s.fen.split(' ')[1] === myTurn, 90_000);
@@ -2135,6 +2156,20 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
           break;
         }
       }
+      // (command #70d) A LEGAL MOVE FROM THE POSITION THE APP SHOWS NOW (PR #54: g1-f3 with the king in check from a bishop on b4 - the app rightly selected nothing). The scenario's own list
+      // is only the first preference; lib/bughouseMove.mjs picks deterministically among the legal moves of this position (a premove: as if it were my turn).
+      const pick = pickBughouseMove(dev.beacon.get(myChannel)?.fen, colour, plan.slice(index));
+      if (pick.state === 'none') {
+        log(`  online game: ${moveWords(pick)} (board ${board}, "${dev.beacon.get(myChannel)?.fen}"): the scenario finishes on the game's result`);
+        chosen.push(moveWords(pick));
+        const over = await dev.beacon.waitFor('bughouse-clocks', (s) => s.over === true, 20_000);
+        if (over) await gameEnded(`my move ${index + 1} (no legal move)`);
+        break;
+      }
+      const [from, to] = pick.state === 'move' ? [pick.from, pick.to] : plannedMove;
+      const expected = pick.state === 'move' ? pick.piece : null; // (null: the position could not be read: the old check, a pawn or a knight on the square)
+      chosen.push(pick.state === 'move' ? moveWords(pick) : `${from}-${to} (fixed move: ${pick.reason})`);
+      log(`  online game: my move ${index + 1} on board ${board}: ${chosen[chosen.length - 1]}`);
       const f = squareRect(boards[board], orientation, from);
       const t = squareRect(boards[board], orientation, to);
       dev.press(f.cx, f.cy, 90);
@@ -2152,7 +2187,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
         premoveSeen = marked.includes('premove to');
       }
       // the server decides: the piece appears on `to` when its snapshot arrives (the app's position shows it)
-      const shown = await dev.beacon.waitFor(myChannel, (s) => ['P', 'N', 'p', 'n'].includes(pieceOnSquare(s.fen, to) ?? ''), 12_000);
+      const shown = await dev.beacon.waitFor(myChannel, (s) => (expected === null ? ['P', 'N', 'p', 'n'].includes(pieceOnSquare(s.fen, to) ?? '') : pieceOnSquare(s.fen, to) === expected), 12_000);
       if (shown) moves++;
       else if (premoving) log(`the premove ${from}-${to} did not execute (the opponent's move may have made it illegal or cancelled it): not a failure`);
       else issues.push(`my move ${from}-${to} never showed: the app's position is "${dev.beacon.get(myChannel)?.fen}"`);
@@ -2342,7 +2377,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
       }
     }
     await dev.snapshot('online-result');
-    record('online: Bughouse game', issues, `${moves} moves played as ${colour} on board ${board}`);
+    record('online: Bughouse game', issues, `${moves} moves played as ${colour} on board ${board}; chosen: ${chosen.join(' | ') || 'none'}`);
   }
 }
 

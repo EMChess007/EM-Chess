@@ -18,6 +18,8 @@ import { variantWireFlags } from '../logic/onlineVariants';
 import { ONLINE_DAILY_NOTE } from '../logic/timeControls';
 import type { Ack, MatchFoundPayload, SetupChessPairedPayload } from '../types/multiplayer';
 import type { TimeControl } from '../types/timeControl';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 
 /** Where Challenge a Friend sends the player for the 4 Player Variations (command #35): a room to OPEN for a game, or one the code just put them in. */
 export type FriendRoomTarget =
@@ -39,11 +41,13 @@ interface ChallengeScreenProps {
    * The screen opens straight on the time-control picker (no Join, no game chips: it is a direct challenge, never a queue or a tournament) and
    * the create_challenge payload carries `initialFen` and no variant flag. */
   fromPositionFen?: string;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it. */
+  findSavedGame?: FindSavedGame;
 }
 
 type Phase = 'menu' | 'setup' | 'waiting' | 'join';
 
-export default function ChallengeScreen({ authToken, onMatchFound, onFriendRoom, onSetupChessPaired, onBack, fromPositionFen }: ChallengeScreenProps) {
+export default function ChallengeScreen({ authToken, onMatchFound, onFriendRoom, onSetupChessPaired, onBack, fromPositionFen, findSavedGame }: ChallengeScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const startPhase: Phase = fromPositionFen ? 'setup' : 'menu';
@@ -179,7 +183,7 @@ export default function ChallengeScreen({ authToken, onMatchFound, onFriendRoom,
             ) : (
               <VariantSelector<GameVariant | FourSeatGame> value={variant} onChange={setVariant} includeFourSeat />
             )}
-            {error && <Text style={styles.errorText}>{error}</Text>}
+            {error && <AccountBusyError error={error} style={styles.errorText} findSavedGame={findSavedGame} />}
             <TimeControlSections onSelect={handleCreate} dailyNote={ONLINE_DAILY_NOTE} />
           </ScrollView>
         </View>
@@ -211,7 +215,7 @@ export default function ChallengeScreen({ authToken, onMatchFound, onFriendRoom,
             autoCorrect={false}
             maxLength={6}
           />
-          {error && <Text style={styles.errorText}>{error}</Text>}
+          {error && <AccountBusyError error={error} style={styles.errorText} findSavedGame={findSavedGame} />}
           <Pressable style={styles.bigButton} onPress={handleJoin}>
             <Text style={styles.bigButtonText}>Join</Text>
           </Pressable>

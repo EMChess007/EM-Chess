@@ -15,6 +15,8 @@ import { canStartRoom, closedText, inviteText, roomHeadline, roomLines, startTex
 import { variantTitle } from '../logic/fourPlayerVariant';
 import { checkMatchVariant } from '../logic/fourPlayerOnlineUi';
 import type { FourMatchFoundPayload, FourTimeControl, FourVariant } from '../logic/fourPlayerWire';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 
 /** `joined`: the player is ALREADY in the room (Challenge a Friend's "Join by Code" found it); the screen starts from the view the join answered with. */
 export type FourPlayerRoomMode = { kind: 'create'; variant: FourVariant; timeControl: FourTimeControl } | { kind: 'joined'; room: FourFriendRoomView };
@@ -26,6 +28,8 @@ interface FourPlayerRoomScreenProps {
   onMatchFound: (match: FourMatchFoundPayload) => void;
   /** Back to the Play menu (after leaving or closing the room). */
   onExit: () => void;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
+  findSavedGame?: FindSavedGame;
 }
 
 type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; text: string };
@@ -39,7 +43,7 @@ type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; t
  * EVERY NETWORK WAIT HAS A HARD LIMIT (CHECKLIST 6b): create and start go through `emitWithin` (6 s); an answer that does not come is "Can't reach the server" + Retry (create) or a line under the
  * buttons (start), with ONE `[FourRoom]` line in the Diagnostic Log. A lost connection ends the room (the server drops a disconnected member), and the screen says so.
  */
-export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, onExit }: FourPlayerRoomScreenProps) {
+export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, onExit, findSavedGame }: FourPlayerRoomScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [view, setView] = useState<{ room: FourFriendRoomView; receivedAt: number } | null>(() => (mode.kind === 'joined' ? { room: mode.room, receivedAt: Date.now() } : null));
@@ -189,9 +193,7 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
   } else if (failure?.kind === 'refused') {
     body = (
       <>
-        <Text style={styles.errorText} testID="four-room-error">
-          {failure.text}
-        </Text>
+        <AccountBusyError error={failure.text} style={styles.errorText} findSavedGame={findSavedGame} testID="four-room-error" />
         <Pressable style={styles.button} onPress={onExit} testID="four-room-back">
           <Text style={styles.buttonText}>Back to menu</Text>
         </Pressable>
