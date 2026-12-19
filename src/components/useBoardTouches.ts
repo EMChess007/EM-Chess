@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Platform, type GestureResponderEvent, type PointerEvent as RNPointerEvent, type ViewInstance } from 'react-native';
 import { EMPTY_ARROW_BOOK, stepArrowTouches, type ArrowBook, type ArrowEvent } from '../logic/boardArrows';
 import { LONG_PRESS_MS, pixelToCell, type Cell } from '../logic/boardGestures';
+import { STANDARD_BOARD, type BoardGeometry } from '../logic/boardGeometry';
 import { EMPTY_TOUCH_BOOK, fingerCell as fingerCellOf, gridTapCell, localOfTouch, originSource, stepTouches, type Point, type Tap, type TouchBook, type TouchEventIn, type TouchTarget } from '../logic/boardTouches';
 import type { PromotionPiece } from '../logic/bughouse';
 import type { ReservePieceType } from '../logic/crazyhouse';
@@ -43,6 +44,8 @@ export interface BoardTouchOptions {
   board: BoardId;
   /** Side of one square in px. */
   cell: number;
+  /** The grid's files x ranks (logic/boardGeometry.ts; command #74). Absent: STANDARD_BOARD, 8 x 8 (every Bughouse board). */
+  geometry?: BoardGeometry;
   /** A tap inside this board's grid, as the display cell (row 0 = top as drawn). */
   onTapCell: (board: BoardId, cell: Cell) => void;
   /** A tap on one of this board's pocket chips. */
@@ -164,7 +167,8 @@ export function useBoardTouches(options: BoardTouchOptions): BoardTouches {
     }
     const resolve = () => {
       const { board, cell, onTapCell } = optionsRef.current;
-      const hit = gridTapCell(tap, originRef.current, cell, 8, 8);
+      const { ranks, files } = optionsRef.current.geometry ?? STANDARD_BOARD;
+      const hit = gridTapCell(tap, originRef.current, cell, ranks, files);
       // DEV ONLY (the Android end-to-end build): what the tap resolved to, so a run can tell "the touch never arrived" from "it arrived and landed in another cell"
       getE2eGestureCounter()?.(`touch-${board}`, hit === null ? 'tapDead' : 'tapCell', { lastTap: { cell: hit ? [hit.row, hit.col] : null, origin: [Math.round(originRef.current.x), Math.round(originRef.current.y)] } });
       if (hit !== null) onTapCell(board, hit);
@@ -187,7 +191,8 @@ export function useBoardTouches(options: BoardTouchOptions): BoardTouches {
         refreshOrigin();
         local = { x: event.at.x - originRef.current.x, y: event.at.y - originRef.current.y };
       }
-      fingersRef.current[event.id] = { id: event.id, local, cell: fingerCellOf(local, optionsRef.current.cell, 8, 8) };
+      const { ranks, files } = optionsRef.current.geometry ?? STANDARD_BOARD;
+      fingersRef.current[event.id] = { id: event.id, local, cell: fingerCellOf(local, optionsRef.current.cell, ranks, files) };
     }
     report(Object.values(fingersRef.current));
   };
@@ -212,6 +217,7 @@ export function useBoardTouches(options: BoardTouchOptions): BoardTouches {
    */
   const annotate = (event: TouchEventIn): void => {
     const { onArrow, onHighlight, cell, board } = optionsRef.current;
+    const { ranks, files } = optionsRef.current.geometry ?? STANDARD_BOARD;
     if (!onArrow && !onHighlight) return;
     const step = (arrowEvent: ArrowEvent) => {
       const result = stepArrowTouches(arrowBookRef.current, arrowEvent);
@@ -220,7 +226,7 @@ export function useBoardTouches(options: BoardTouchOptions): BoardTouches {
     };
     if (event.kind === 'start') {
       const at = localOf(event);
-      const start = fingerCellOf(at, cell, 8, 8);
+      const start = fingerCellOf(at, cell, ranks, files);
       if (start === null) return; // began in the margin: nothing to draw from
       step({ kind: 'start', id: event.id, at, cell: start });
       stopHold(event.id);
@@ -249,7 +255,7 @@ export function useBoardTouches(options: BoardTouchOptions): BoardTouches {
       return;
     }
     stopHold(event.id);
-    const outcome = step({ kind: 'end', id: event.id, at, cell: pixelToCell(at.x, at.y, cell, 8, 8) });
+    const outcome = step({ kind: 'end', id: event.id, at, cell: pixelToCell(at.x, at.y, cell, ranks, files) });
     if (Object.values(arrowBookRef.current).every((t) => !t.armed)) setLiveArrow(null);
     if (outcome?.kind === 'arrow') onArrow?.(board, outcome.from, outcome.to);
     else if (outcome?.kind === 'highlight') onHighlight?.(board, outcome.cell);

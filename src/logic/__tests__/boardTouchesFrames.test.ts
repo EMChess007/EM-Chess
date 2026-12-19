@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boardCellToSquare } from '../bughouseView';
+import { boardGeometry, cellToSquare, displayGrid, squareToCell } from '../boardGeometry';
 import type { BoardId, BughouseColor } from '../bughouse/types';
 import { EMPTY_TOUCH_BOOK, fingerCell, gridTapCell, localOfTouch, originSource, stepTouches, type Point, type Tap, type TouchEventIn } from '../boardTouches';
 
@@ -254,5 +255,41 @@ describe('fingerCell (the dev overlay\'s cell under a finger)', () => {
     expect(fingerCell({ x: 319.9, y: 40 }, 40, 8, 8)).toEqual({ row: 1, col: 7 });
     expect(fingerCell({ x: 320, y: 40 }, 40, 8, 8)).toBeNull();
     expect(fingerCell({ x: 40, y: -1 }, 40, 8, 8)).toBeNull();
+  });
+
+  it('on 10 x 8 (command #74) the grid is 400 px wide: column 9 exists, and 8 x 8 still ends at 320 px', () => {
+    expect(fingerCell({ x: 399.9, y: 40 }, 40, 8, 10)).toEqual({ row: 1, col: 9 });
+    expect(fingerCell({ x: 400, y: 40 }, 40, 8, 10)).toBeNull();
+    expect(fingerCell({ x: 40, y: 320 }, 40, 8, 10)).toBeNull();
+    expect(fingerCell({ x: 330, y: 40 }, 40, 8, 8)).toBeNull();
+  });
+});
+
+describe('Capablanca C0 (command #74): the grid\'s own frame on a 10 x 8 board', () => {
+  const CAPA = boardGeometry(10, 8);
+  it('every one of the 80 squares, either colour at the bottom, maps to itself whatever origin is passed', () => {
+    for (const cell of [28, 38, 40]) {
+      for (const orientation of ['w', 'b'] as const) {
+        for (const square of displayGrid(CAPA, 'w').flat()) {
+          const target = squareToCell(CAPA, square, orientation)!;
+          const local = { x: (target.col + 0.5) * cell, y: (target.row + 0.5) * cell };
+          for (const origin of [{ x: 0, y: 0 }, { x: 16, y: -48 }, { x: 9999, y: -77 }]) {
+            const hit = gridTapCell(tapAt(local, { x: 500 + local.x, y: 900 + local.y }), origin, cell, 8, 10);
+            expect(hit).toEqual(target);
+            expect(cellToSquare(CAPA, hit!, orientation)).toBe(square);
+          }
+        }
+      }
+    }
+  });
+
+  it('the corners in the local frame (38 px squares): a1 / j8 for White, j8 / a1 for Black; x = 380 is outside', () => {
+    const tapLocal = (x: number, y: number) => gridTapCell(tapAt({ x, y }, { x, y }), { x: 0, y: 0 }, 38, 8, 10);
+    expect(cellToSquare(CAPA, tapLocal(1, 303)!, 'w')).toBe('a1');
+    expect(cellToSquare(CAPA, tapLocal(379, 1)!, 'w')).toBe('j8');
+    expect(cellToSquare(CAPA, tapLocal(1, 303)!, 'b')).toBe('j8');
+    expect(cellToSquare(CAPA, tapLocal(379, 1)!, 'b')).toBe('a1');
+    expect(tapLocal(380, 1)).toBeNull();
+    expect(tapLocal(1, 304)).toBeNull();
   });
 });

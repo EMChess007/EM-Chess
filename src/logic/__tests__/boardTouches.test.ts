@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from './bughouseTestKit';
+import { boardGeometry, cellToSquare, STANDARD_BOARD } from '../boardGeometry';
 import { EMPTY_TOUCH_BOOK, gridTapCell, insideGrid, stepTouches, type Tap, type TouchBook, type TouchEventIn, type TouchTarget } from '../boardTouches';
 
 /**
@@ -187,5 +188,47 @@ describe('the dead zone: only a touch that starts AND ends inside the grid is a 
     expect(gridTapCell(tapOf([185, 200], [185, 200]), origin, 20, 2, 4)).toBeNull(); // 4 cols of 20 px: x < 180
     expect(gridTapCell(tapOf([100, 235], [100, 235]), origin, 20, 2, 4)).toEqual({ row: 1, col: 0 }); // 2 rows of 20 px: y < 240
     expect(gridTapCell(tapOf([100, 245], [100, 245]), origin, 20, 2, 4)).toBeNull();
+  });
+});
+
+describe('Capablanca C0 (command #74): a 10 x 8 grid of 38 px (380 x 304 px), and 8 x 8 unchanged', () => {
+  const origin = { x: 100, y: 200 };
+  const tapOf = (s: [number, number], e: [number, number]): Tap => ({ target: GRID, start: { x: s[0], y: s[1] }, end: { x: e[0], y: e[1] } });
+  const CAPA = boardGeometry(10, 8);
+  const squareOf = (tap: Tap, orientation: 'w' | 'b'): string | null => {
+    const hit = gridTapCell(tap, origin, 38, CAPA.ranks, CAPA.files);
+    return hit === null ? null : cellToSquare(CAPA, hit, orientation);
+  };
+
+  it('the corners: a1 bottom-left and j8 top-right for White, the other way round for Black', () => {
+    expect(gridTapCell(tapOf([105, 471], [105, 471]), origin, 38, 8, 10)).toEqual({ row: 7, col: 0 });
+    expect(gridTapCell(tapOf([447, 205], [447, 205]), origin, 38, 8, 10)).toEqual({ row: 0, col: 9 });
+    expect(squareOf(tapOf([105, 471], [105, 471]), 'w')).toBe('a1');
+    expect(squareOf(tapOf([447, 205], [447, 205]), 'w')).toBe('j8');
+    expect(squareOf(tapOf([447, 471], [447, 471]), 'w')).toBe('j1');
+    expect(squareOf(tapOf([105, 471], [105, 471]), 'b')).toBe('j8');
+    expect(squareOf(tapOf([447, 205], [447, 205]), 'b')).toBe('a1');
+    expect(squareOf(tapOf([105, 205], [105, 205]), 'b')).toBe('j1');
+  });
+
+  it('the grid ends at x < 480 and y < 504: past it is the dead zone', () => {
+    expect(gridTapCell(tapOf([479, 300], [479, 300]), origin, 38, 8, 10)).toEqual({ row: 2, col: 9 });
+    expect(gridTapCell(tapOf([480, 300], [480, 300]), origin, 38, 8, 10)).toBeNull();
+    expect(gridTapCell(tapOf([300, 503], [300, 503]), origin, 38, 8, 10)).toEqual({ row: 7, col: 5 });
+    expect(gridTapCell(tapOf([300, 504], [300, 504]), origin, 38, 8, 10)).toBeNull();
+  });
+
+  it('a tap that drifts from file i into file j counts on j (the lift decides)', () => {
+    // file i is x 404..441, file j is x 442..479
+    expect(squareOf(tapOf([438, 205], [445, 205]), 'w')).toBe('j8');
+    expect(squareOf(tapOf([445, 205], [438, 205]), 'w')).toBe('i8');
+  });
+
+  it('8 x 8 with the same 38 px square: the very point that is j8 on 10 x 8 is outside an 8 x 8 grid (304 px wide), and h1 is where it was', () => {
+    expect(STANDARD_BOARD).toEqual({ files: 8, ranks: 8 });
+    expect(gridTapCell(tapOf([447, 205], [447, 205]), origin, 38, STANDARD_BOARD.ranks, STANDARD_BOARD.files)).toBeNull();
+    expect(gridTapCell(tapOf([403, 503], [403, 503]), origin, 38, STANDARD_BOARD.ranks, STANDARD_BOARD.files)).toEqual({ row: 7, col: 7 });
+    expect(cellToSquare(STANDARD_BOARD, { row: 7, col: 7 }, 'w')).toBe('h1');
+    expect(gridTapCell(tapOf([404, 300], [404, 300]), origin, 38, 8, 8)).toBeNull();
   });
 });

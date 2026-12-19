@@ -19,6 +19,14 @@ describe('pixelToCell (shared by the 8 x 8 and the 14 x 14 board)', () => {
     expect(pixelToCell(9999, 9999, 25, 14, 14)).toEqual({ row: 13, col: 13 }); // not a hard-coded 8
     expect(pixelToCell(9999, 0, 25, 14, 14)).toEqual({ row: 0, col: 13 });
   });
+
+  it('a 10 x 8 grid (Capablanca C0, command #74: 8 rows, 10 columns) reaches column 9 and clamps rows at 7; 8 x 8 clamps the same pixel at column 7', () => {
+    expect(pixelToCell(38 * 9 + 1, 38 * 7 + 1, 38, 8, 10)).toEqual({ row: 7, col: 9 });
+    expect(pixelToCell(9999, 9999, 38, 8, 10)).toEqual({ row: 7, col: 9 });
+    expect(pixelToCell(38 * 8 + 1, 0, 38, 8, 10)).toEqual({ row: 0, col: 8 });
+    expect(pixelToCell(-1, -1, 38, 8, 10)).toEqual({ row: 0, col: 0 });
+    expect(pixelToCell(38 * 9 + 1, 0, 38, 8, 8)).toEqual({ row: 0, col: 7 });
+  });
 });
 
 describe('what a finished touch means (decideRelease)', () => {

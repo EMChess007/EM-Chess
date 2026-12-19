@@ -328,3 +328,42 @@ describe('the single, long-lived PanResponder still sees the CURRENT options', (
     expect(g.calls.taps).toEqual([{ row: 4, col: 4 }]);
   });
 });
+
+describe('Capablanca C0 (command #74): a 10 x 8 board (8 rows, 10 columns), and 8 x 8 unchanged', () => {
+  it('taps the four corners of a 10 x 8 grid: column 9 exists, row 8 does not', async () => {
+    const g = mount({ rows: 8, cols: 10, squareSize: 38 });
+    for (const [row, col] of [[0, 0], [0, 9], [7, 0], [7, 9]] as const) {
+      g.down(row, col);
+      await g.up(row, col);
+    }
+    expect(g.calls.taps).toEqual([{ row: 0, col: 0 }, { row: 0, col: 9 }, { row: 7, col: 0 }, { row: 7, col: 9 }]);
+  });
+
+  it('a finger lifted past the right / bottom edge lands on column 9 / row 7 (clamped to THIS grid, not to 8 x 8)', async () => {
+    const g = mount({ rows: 8, cols: 10, squareSize: 38 });
+    g.downAt(9999, 9999);
+    await g.upAt(9999, 9999);
+    g.downAt(38 * 9 + 1, 1); // 343 px: column 9 (it would be clamped to 7 on 8 x 8)
+    await g.upAt(38 * 9 + 1, 1);
+    expect(g.calls.taps).toEqual([{ row: 7, col: 9 }, { row: 0, col: 9 }]);
+  });
+
+  it('an arrow corner to corner, (7, 0) -> (0, 9): a1 -> j8 for White', async () => {
+    const g = mount({ rows: 8, cols: 10, squareSize: 38 });
+    g.down(7, 0);
+    g.hold(450);
+    g.move(4, 4);
+    g.move(0, 9);
+    await g.up(0, 9);
+    expect(g.calls.arrows).toEqual([{ from: { row: 7, col: 0 }, to: { row: 0, col: 9 } }]);
+  });
+
+  it('8 x 8 at the same 38 px square clamps that same pixel to column 7 (the 8 x 8 numbers did not move)', async () => {
+    const g = mount({ rows: 8, cols: 8, squareSize: 38 });
+    g.downAt(38 * 9 + 1, 1);
+    await g.upAt(38 * 9 + 1, 1);
+    g.down(7, 7);
+    await g.up(7, 7);
+    expect(g.calls.taps).toEqual([{ row: 0, col: 7 }, { row: 7, col: 7 }]);
+  });
+});

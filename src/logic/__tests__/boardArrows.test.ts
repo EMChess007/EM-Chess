@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { addSquareArrow, EMPTY_ARROW_BOOK, hasMarks, NO_MARKS, stepArrowTouches, toggleSquareHighlight, type ArrowBook, type ArrowEvent } from '../boardArrows';
 import { LONG_PRESS_MS, MOVE_THRESHOLD_PX } from '../boardGestures';
+import { boardGeometry, cellToSquare, squareToCell } from '../boardGeometry';
 
 /**
  * FINGER-DRAWN ARROWS, the pure rules (command #32; logic/boardArrows.ts): the marks as squares, and the arming of each finger by identifier. The numbers the gesture is built on are written as
@@ -128,6 +129,49 @@ describe('arming a finger', () => {
     const { book, outcome } = run([{ kind: 'start', id: '1', at: at(0, 0), cell: cell(0, 0) }, { kind: 'arm', id: '1' }, { kind: 'cancel', id: '1' }, { kind: 'end', id: '1', at: at(90, 0), cell: cell(0, 3) }]);
     expect(book).toEqual({});
     expect(outcome).toBeNull();
+  });
+});
+
+describe('Capablanca C0 (command #74): arrows on a 10 x 8 board end on the right squares', () => {
+  const CAPA = boardGeometry(10, 8);
+  // 38 px squares: the centre of display cell (row, col) is (col * 38 + 19, row * 38 + 19)
+  const centre = (row: number, col: number) => at(col * 38 + 19, row * 38 + 19);
+  const drawn = (from: [number, number], to: [number, number]) =>
+    run([
+      { kind: 'start', id: '1', at: centre(...from), cell: cell(...from) },
+      { kind: 'arm', id: '1' },
+      { kind: 'move', id: '1', at: centre(...to) },
+      { kind: 'end', id: '1', at: centre(...to), cell: cell(...to) },
+    ]).outcome;
+
+  it('corner to corner (7, 0) -> (0, 9) is a1 -> j8 for White and j8 -> a1 for Black, stored as squares', () => {
+    const outcome = drawn([7, 0], [0, 9]);
+    expect(outcome).toEqual({ kind: 'arrow', from: cell(7, 0), to: cell(0, 9) });
+    if (outcome?.kind !== 'arrow') throw new Error('no arrow');
+    const white = addSquareArrow(NO_MARKS, cellToSquare(CAPA, outcome.from, 'w'), cellToSquare(CAPA, outcome.to, 'w'));
+    expect(white.arrows).toEqual([{ from: 'a1', to: 'j8' }]);
+    const black = addSquareArrow(NO_MARKS, cellToSquare(CAPA, outcome.from, 'b'), cellToSquare(CAPA, outcome.to, 'b'));
+    expect(black.arrows).toEqual([{ from: 'j8', to: 'a1' }]);
+  });
+
+  it('a stored arrow is drawn back between the same cells after the board is turned over (squares, not cells, are kept)', () => {
+    expect(squareToCell(CAPA, 'a1', 'b')).toEqual(cell(0, 9));
+    expect(squareToCell(CAPA, 'j8', 'b')).toEqual(cell(7, 0));
+    expect(squareToCell(CAPA, 'i2', 'w')).toEqual(cell(6, 8));
+  });
+
+  it('a highlight of the j1 corner', () => {
+    const outcome = drawn([7, 9], [7, 9]);
+    // the finger never moved: that is the ordinary tap, never a mark
+    expect(outcome).toBeNull();
+    const held = run([
+      { kind: 'start', id: '1', at: centre(7, 9), cell: cell(7, 9) },
+      { kind: 'arm', id: '1' },
+      { kind: 'move', id: '1', at: at(9 * 38 + 19 - 30, 7 * 38 + 19) },
+      { kind: 'end', id: '1', at: at(9 * 38 + 19 - 15, 7 * 38 + 19), cell: cell(7, 9) }, // 15 px from the start (past the 10 px), still inside j1
+    ]).outcome;
+    expect(held).toEqual({ kind: 'highlight', cell: cell(7, 9) });
+    expect(toggleSquareHighlight(NO_MARKS, cellToSquare(CAPA, cell(7, 9), 'w')).highlights).toEqual(['j1']);
   });
 });
 
