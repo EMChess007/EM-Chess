@@ -5,7 +5,7 @@
  * `bughouseUiBoardArgument.test.ts` scans this file).
  */
 import { RESERVE_PIECE_TYPES, type ReservePieceType } from './crazyhouse';
-import { legalDropsOn, openBoard, pocketOfSeat, type BughouseMatch, type BoardVerdict } from './bughouse';
+import { legalDropsOn, openBoard, pocketOfSeat, remainingAt, type BughouseMatch, type BoardVerdict, type SeatClock } from './bughouse';
 import { seatAt, seatPlace, type BoardId, type BughouseColor, type BughouseSeat, type BughouseTeam } from './bughouse/types';
 import { bughouseTeamShape, deriveBughouseLayout, dualBoardPlan, humanBughouseSeats, type BughouseLayout } from './bughouseLayout';
 import type { SeatConfig } from './fourPlayer/setup';
@@ -178,6 +178,23 @@ export function formatBughouseClock(ms: number): string {
   const seconds = totalSeconds % 60;
   const base = `${minutes}:${String(seconds).padStart(2, '0')}`;
   return clamped < 10000 ? `${base}.${Math.floor((clamped % 1000) / 100)}` : base;
+}
+
+/** The shared display tick of every Bughouse clock (command #71d): whole seconds of the clock instant. */
+export const BUGHOUSE_DISPLAY_TICK_MS = 1000;
+
+/**
+ * What a clock SHOWS at the instant `nowMs` (command #71d). At >= 10 s every running clock is drawn at the same whole second of the clock instant (the last shared tick), not at `nowMs`: each
+ * clock's own whole seconds fall at its own phase (the instant its owner's turn began), so two running clocks drawn exactly changed their text at two different moments a second and the
+ * screen was never quiet for the ~1 s an Android `uiautomator dump` waits for ("could not get idle state", PR #56). Drawn at the shared tick, every clock changes in ONE batch a second.
+ * The clock itself stays exact (`remainingAt`, the server's instant; flags are settled from it, never from this text): the shown time is the true time at the last tick, at most 1 s above the
+ * true time at the instant the screen last read (every 250 ms), never below it. A clock that started after the last tick shows its full remaining time. Under 10 s the tenths show at the exact instant, as before.
+ */
+export function bughouseClockText(clock: SeatClock, nowMs: number): string {
+  const exact = remainingAt(clock, nowMs);
+  if (clock.runningSince === null || exact < 10000) return formatBughouseClock(exact);
+  const tick = Math.max(clock.runningSince, Math.floor(nowMs / BUGHOUSE_DISPLAY_TICK_MS) * BUGHOUSE_DISPLAY_TICK_MS);
+  return formatBughouseClock(remainingAt(clock, tick));
 }
 
 /** The two seats of `board`, top of the screen first: the side at the bottom is `orientation`. */

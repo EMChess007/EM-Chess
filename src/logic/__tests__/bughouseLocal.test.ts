@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, chooseBughouseAction, type BughouseMatch } from '../bughouse';
-import { bughouseBotThinkMs, dueBotSeats, localBotAction, localStep, nextDeadline, startLocalGame } from '../bughouseLocal';
+import { BOT_THINK_MAX_MS, BOT_THINK_MIN_MS, BOT_THINK_SAFETY_MS, BOT_THINK_UNLIMITED_MS, bughouseBotPauseMs, bughouseBotThinkMs, dueBotSeats, localBotAction, localStep, nextDeadline, startLocalGame } from '../bughouseLocal';
 import { gameOverSummary } from '../bughouseView';
 import type { SeatConfig, SeatController } from '../fourPlayer/setup';
 import { mulberry32 } from './bughouseTestKit';
@@ -96,8 +96,40 @@ describe('a local game through the engine\'s funnel', () => {
 });
 
 describe('the bots', () => {
-  it('think 200 ms in bullet (up to 2 | 1) and 450 ms above, like the server\'s', () => {
-    expect([60000, 120000, 120001, 180000, 300000].map(bughouseBotThinkMs)).toEqual([200, 200, 450, 450, 450]);
+  // Command #71e: a human-like pace, the server's function and numbers (the backend's test-bughouse-rooms.mjs proves the two agree on every control). LITERALS (mutation rule).
+  const at = (initialMs: number, incrementMs: number) => [0, 1, 2, 3, 4, 5, 6, 7].map((salt) => bughouseBotThinkMs({ initialMs, incrementMs }, initialMs, salt));
+  it('think about initial / 60 + increment / 2 a move, inside 1 s .. 8 s, with a seeded +-20 % spread and never under 1 s at a full clock', () => {
+    expect(BOT_THINK_MIN_MS).toBe(1000);
+    expect(BOT_THINK_MAX_MS).toBe(8000);
+    expect(BOT_THINK_UNLIMITED_MS).toBe(5000);
+    expect(BOT_THINK_SAFETY_MS).toBe(1000);
+    expect(at(60000, 0)).toEqual([1000, 1050, 1093, 1088, 1169, 1075, 1010, 1000]);
+    expect(at(120000, 1000)).toEqual([2266, 2627, 2734, 2720, 2923, 2689, 2525, 2011]);
+    expect(at(180000, 0)).toEqual([2719, 3152, 3281, 3264, 3508, 3227, 3030, 2414]);
+    expect(at(300000, 0)).toEqual([4532, 5254, 5468, 5440, 5847, 5379, 5051, 4023]);
+    expect(at(3600000, 0)).toEqual([7252, 8406, 8749, 8704, 9355, 8607, 8082, 6437]);
+    expect(at(0, 0)).toEqual([4533, 5254, 5469, 5440, 5847, 5380, 5051, 4023]);
+  });
+
+  it('a bot low on its own clock is much faster, and its pause always ends at least 1 s before its flag', () => {
+    const low = (initialMs: number, incrementMs: number, remainingMs: number) => bughouseBotThinkMs({ initialMs, incrementMs }, remainingMs, 0);
+    expect([30000, 10000, 2000, 1000, 500, 0].map((r) => low(180000, 0, r))).toEqual([966, 300, 33, 0, 0, 0]);
+    expect([low(60000, 0, 25000), low(300000, 5000, 3000), low(300000, 5000, 1500)]).toEqual([800, 2000, 500]);
+    for (const [initialMs, incrementMs] of [[60000, 0], [180000, 2000], [300000, 5000], [900000, 10000]]) {
+      for (let remainingMs = 0; remainingMs <= initialMs; remainingMs += 997) {
+        const ms = bughouseBotThinkMs({ initialMs, incrementMs }, remainingMs, remainingMs);
+        expect(ms).toBe(Math.floor(ms));
+        expect(ms).toBeLessThanOrEqual(Math.max(0, remainingMs - 1000));
+      }
+    }
+  });
+
+  it('the pause of a seat reads its own clock at the instant and is seeded by the commit sequence and the seat', () => {
+    const m = startLocalGame({ initialMs: 180000, incrementMs: 0 }, 0, 1).match;
+    expect(bughouseBotPauseMs(m, 0, 0)).toBe(2719);
+    expect(bughouseBotPauseMs(m, 2, 0)).toBe(3281);
+    expect(bughouseBotPauseMs(m, 0, 170000)).toBe(300); // 10 s left on seat 0's running clock
+    expect(bughouseBotPauseMs(m, 1, 170000)).toBe(3152); // seat 1's clock has not started: still 3 minutes
   });
 
   it('the due seats are the bot seats on move, at most one per board, none when stuck or over', () => {

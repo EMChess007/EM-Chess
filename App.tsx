@@ -34,6 +34,7 @@ import LocalSetupChessFlowScreen from './src/screens/LocalSetupChessFlowScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import MatchmakingScreen from './src/screens/MatchmakingScreen';
 import MoreScreen from './src/screens/MoreScreen';
+import OpenSourceLicensesScreen from './src/screens/OpenSourceLicensesScreen';
 import OnlineGameScreen from './src/screens/OnlineGameScreen';
 import OnlineTimeControlSelectScreen from './src/screens/OnlineTimeControlSelectScreen';
 import PgnImportScreen from './src/screens/PgnImportScreen';
@@ -200,6 +201,7 @@ type Screen =
   | { name: 'puzzleTraining' }
   | { name: 'achievements' }
   | { name: 'diagnosticLogs' }
+  | { name: 'openSourceLicenses' }
   | { name: 'pieceGallery' }
   | { name: 'leaderboard'; token: string }
   | { name: 'ratingHistory' }
@@ -440,6 +442,7 @@ export default function App() {
           onOpenLeaderboard={() => authSession && setScreen({ name: 'leaderboard', token: authSession.token })}
           onOpenRatingHistory={() => setScreen({ name: 'ratingHistory' })}
           onOpenDiagnosticLogs={() => setScreen({ name: 'diagnosticLogs' })}
+          onOpenLicenses={() => setScreen({ name: 'openSourceLicenses' })}
         />
       );
     }
@@ -1224,6 +1227,8 @@ export default function App() {
     content = <RatingHistoryScreen onBack={() => setScreen({ name: 'main' })} />;
   } else if (screen.name === 'diagnosticLogs') {
     content = <DiagnosticLogsScreen onBack={() => setScreen({ name: 'main' })} onOpenPieceGallery={() => setScreen({ name: 'pieceGallery' })} />;
+  } else if (screen.name === 'openSourceLicenses') {
+    content = <OpenSourceLicensesScreen onBack={() => setScreen({ name: 'main' })} />;
   } else if (screen.name === 'pieceGallery') {
     content = <PieceGalleryScreen onBack={() => setScreen({ name: 'diagnosticLogs' })} />;
   } else if (screen.name === 'engineVsEngineSetup') {

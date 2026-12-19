@@ -1,7 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { IN_FRONT_PROBE, bringToFrontCommand, focusedPackage, foregroundState, inFrontState, resumedPackages, waitInFront } from '../../../scripts/android/lib/foreground.mjs';
+import {
+  FOCUS_PROBE,
+  FOCUS_UNFIXED_LIMIT,
+  FocusNeverFixedError,
+  IN_FRONT_PROBE,
+  bringToFrontCommand,
+  focusSignature,
+  focusedPackage,
+  foregroundState,
+  inFrontState,
+  nextFocusState,
+  resumedPackages,
+  waitInFront,
+  withoutLastAnr,
+} from '../../../scripts/android/lib/foreground.mjs';
 import { goHome, isHome } from '../../../scripts/android/lib/goHome.mjs';
 import { gameOverShown } from '../../../scripts/android/lib/checks.mjs';
 
@@ -72,10 +86,61 @@ describe('inFrontState: resumed AND focused (command #68b)', () => {
   });
 });
 
-/** A fake phone for waitInFront: `focusFixedBy` = how the launcher's focus is cleared ('intent' = the launcher intent alone, 'home' = only HOME then the intent, 'never'). */
-function fakePhone(focusFixedBy: 'intent' | 'home' | 'never') {
+/**
+ * Command #71f (PR #56 head c98177d, every slice, 16 - 84 times each): the launcher "held the focus" from the first check of the slice to the last and no bring-to-front ever moved it, because
+ * the probe read the "WINDOW MANAGER LAST ANR" copy that a plain `dumpsys window` prints FIRST (AOSP android14 WindowManagerService.doDump -> dumpLastANRLocked; saveANRStateLocked keeps a
+ * dumpDisplayContents copy for 2 hours). The lines below are the run's own (large-touch 07:07:33 / online 07:07:07): the stale launcher pair, then the CURRENT app pair.
+ */
+const RUN_OLD_PROBE_FOCUS =
+  '  mCurrentFocus=Window{d5fbd98 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}\n  mFocusedApp=ActivityRecord{a9c195 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}\n  mCurrentFocus=Window{3b599ad u0 com.emchess.app/com.emchess.app.MainActivity}\n  mFocusedApp=ActivityRecord{c66ed82 u0 com.emchess.app/.MainActivity t10}';
+/** The same state as a full `dumpsys window` prints it (headers as in AOSP android14): the LAST ANR section with its own DISPLAY CONTENTS copy, then the real sections. */
+const FULL_DUMP_WITH_ANR = [
+  'WINDOW MANAGER LAST ANR (dumpsys window lastanr)',
+  '  ANR time: Dec 19, 2026 6:41:02 AM',
+  '  Application at fault: com.google.android.apps.nexuslauncher',
+  'Last ANR continued',
+  'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)',
+  '  mCurrentFocus=Window{d5fbd98 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}',
+  '  mFocusedApp=ActivityRecord{a9c195 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}',
+  '',
+  'WINDOW MANAGER POLICY STATE (dumpsys window policy)',
+  'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)',
+  '  mCurrentFocus=Window{3b599ad u0 com.emchess.app/com.emchess.app.MainActivity}',
+  '  mFocusedApp=ActivityRecord{c66ed82 u0 com.emchess.app/.MainActivity t10}',
+].join('\n');
+const RUN_APP_RESUMED = '  topResumedActivity=ActivityRecord{c66ed82 u0 com.emchess.app/.MainActivity t10}';
+
+describe('the focus is read from the CURRENT display contents, never the LAST ANR copy (command #71f)', () => {
+  it('the probe asks `dumpsys window displays` (no LAST ANR section); no plain `dumpsys window |` is left in the harness', () => {
+    expect(FOCUS_PROBE).toBe('dumpsys window displays | grep -E "mCurrentFocus|mFocusedApp" | head -4');
+    expect(IN_FRONT_PROBE.endsWith(FOCUS_PROBE)).toBe(true);
+    for (const file of ['e2e.mjs', 'lib/device.mjs', 'lib/foreground.mjs']) {
+      const src = readFileSync(join(__dirname, '../../../scripts/android', file), 'utf8');
+      expect(src, file).not.toMatch(/dumpsys window \|/);
+    }
+  });
+  it('the proof pair: the old probe\'s text reads the stale launcher (the run\'s verdict), the current section alone reads the app', () => {
+    expect(inFrontState(`${RUN_APP_RESUMED}\n${RUN_OLD_PROBE_FOCUS}`, PKG).state).toBe('background');
+    const current = RUN_OLD_PROBE_FOCUS.split('\n').slice(2).join('\n'); // what `dumpsys window displays` prints: the current pair only
+    expect(inFrontState(`${RUN_APP_RESUMED}\n${current}`, PKG)).toMatchObject({ state: 'front', focused: PKG });
+  });
+  it('a full dump with a LAST ANR section: the section (and the DISPLAY CONTENTS copy inside it) is skipped', () => {
+    expect(focusedPackage(FULL_DUMP_WITH_ANR)).toBe(PKG);
+    expect(withoutLastAnr(FULL_DUMP_WITH_ANR)).not.toContain('d5fbd98');
+    expect(withoutLastAnr(APP_FOCUS)).toBe(APP_FOCUS);
+    expect(inFrontState(`${RUN_APP_RESUMED}\n${FULL_DUMP_WITH_ANR}`, PKG).state).toBe('front');
+  });
+  it('the signature names the resumed record and the focused window token, from the current state', () => {
+    expect(focusSignature(`${RUN_APP_RESUMED}\n${FULL_DUMP_WITH_ANR}`)).toBe('ActivityRecord{c66ed82 u0 com.emchess.app/.MainActivity t10} | Window{3b599ad');
+    expect(focusSignature('')).toBe('? | ?');
+  });
+});
+
+/** A fake phone for waitInFront: `focusFixedBy` = what the launcher intent does ('intent' = it moves the focus to the app, 'nothing' = the phone answers exactly the same, 'elsewhere' = the
+ * focus moves to a browser and the second intent fixes it). Any HOME key is recorded as 'home' (it must never be sent: HOME itself sends the app to the background). */
+function fakePhone(focusFixedBy: 'intent' | 'nothing' | 'elsewhere') {
   let focus = LAUNCHER_FOCUS;
-  let homePressed = false;
+  let brings = 0;
   const events: string[] = [];
   return {
     events,
@@ -85,8 +150,10 @@ function fakePhone(focusFixedBy: 'intent' | 'home' | 'never') {
     },
     run: (cmd: string) => {
       events.push(cmd.startsWith('input keyevent') ? 'home' : 'bring');
-      if (cmd.startsWith('input keyevent KEYCODE_HOME')) homePressed = true;
-      else if (focusFixedBy === 'intent' || (focusFixedBy === 'home' && homePressed)) focus = APP_FOCUS;
+      if (cmd.startsWith('input keyevent')) return;
+      brings++;
+      if (focusFixedBy === 'intent') focus = APP_FOCUS;
+      if (focusFixedBy === 'elsewhere') focus = brings === 1 ? '  mCurrentFocus=Window{77 u0 com.android.chrome/x.Main}' : APP_FOCUS;
     },
     tap: () => {
       events.push(focus === APP_FOCUS ? 'tap reached the app' : 'tap LOST on the launcher');
@@ -107,19 +174,54 @@ describe('waitInFront: the focus is fixed before the first tap (command #68b)', 
     expect(logs[0]).toContain('EVIDENCE in front before the slice start: yes');
     expect(logs[0]).toContain('at first: com.google.android.apps.nexuslauncher holds the input focus while com.emchess.app is resumed');
   });
-  it('a launcher intent that leaves the focus where it was is followed by HOME + the intent (a real switch)', async () => {
-    const phone = fakePhone('home');
-    const out = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'x', sleep: async () => {}, settleMs: 1000, pollMs: 500 });
-    expect(out).toMatchObject({ ok: true, fixes: 2 });
-    expect(phone.events.filter((e) => e !== 'probe')).toEqual(['bring', 'home', 'bring']);
-  });
-  it('bounded: a focus that never comes back ends after `tries` with ok false and says NO (never an endless loop)', async () => {
-    const phone = fakePhone('never');
+  it('(command #71f) a bring-to-front that changed NOTHING is not repeated, and no HOME key is ever sent; the line says the focus did NOT move', async () => {
+    const phone = fakePhone('nothing');
     const logs: string[] = [];
     const out = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'x', log: (m: string) => void logs.push(m), sleep: async () => {}, tries: 3, settleMs: 1000, pollMs: 500 });
-    expect(out).toMatchObject({ ok: false, fixes: 3 });
-    expect(phone.events.filter((e) => e === 'bring')).toHaveLength(3);
+    expect(out).toMatchObject({ ok: false, fixes: 1, moved: false, skipped: false });
+    expect(phone.events.filter((e) => e !== 'probe')).toEqual(['bring']);
+    expect(phone.events).toHaveLength(4); // the first read + one bring + two polls of the settle wait: ~1 s here, not 3 x (bring + 6 s)
+    expect(logs).toHaveLength(1);
     expect(logs[0]).toContain(': NO (');
+    expect(logs[0]).toContain('1 bring-to-front(s); the focus did NOT move (the phone answered exactly the same: not tried again)');
+  });
+  it('a focus that MOVED but not to the app gets one more bring-to-front (bounded by `tries`); still never HOME', async () => {
+    const phone = fakePhone('elsewhere');
+    const logs: string[] = [];
+    const out = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'x', log: (m: string) => void logs.push(m), sleep: async () => {}, settleMs: 1000, pollMs: 500 });
+    expect(out).toMatchObject({ ok: true, fixes: 2, moved: true });
+    expect(phone.events.filter((e) => e !== 'probe')).toEqual(['bring', 'bring']);
+    expect(logs[0]).toContain('2 bring-to-front(s); the focus MOVED');
+  });
+  it('the same answer as the last unfixed check (`stuck`): reported at once with ONE probe, no bring-to-front, no wait', async () => {
+    const phone = fakePhone('nothing');
+    const first = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'a', sleep: async () => {}, settleMs: 1000, pollMs: 500 });
+    phone.events.length = 0;
+    const logs: string[] = [];
+    let slept = 0;
+    const again = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'b', log: (m: string) => void logs.push(m), sleep: async () => void slept++, stuck: first.signature });
+    expect(again).toMatchObject({ ok: false, fixes: 0, skipped: true });
+    expect(phone.events).toEqual(['probe']);
+    expect(slept).toBe(0);
+    expect(logs[0]).toContain('no bring-to-front this time');
+    // a DIFFERENT answer is tried again
+    const other = await waitInFront({ probe: phone.probe, run: phone.run, pkg: PKG, why: 'c', sleep: async () => {}, settleMs: 1000, pollMs: 500, stuck: 'something else' });
+    expect(other.fixes).toBe(1);
+  });
+  it('a slice whose focus is never fixed stops LOUDLY at the third check in a row; a fixed or front check resets the count', () => {
+    const bad = { ok: false, signature: 's', verdict: { state: 'background', resumed: PKG, focused: 'com.google.android.apps.nexuslauncher', why: 'launcher focused' } } as const;
+    const good = { ok: true, signature: 't', verdict: { state: 'front', resumed: PKG, focused: PKG, why: 'resumed and focused' } } as const;
+    let s = nextFocusState({ unfixed: 0, stuck: null }, bad, 'a');
+    expect(s).toEqual({ unfixed: 1, stuck: 's', stop: null });
+    s = nextFocusState(s, bad, 'b');
+    expect(s.stop).toBe(null);
+    const third = nextFocusState(s, bad, 'scenario "x"');
+    expect(third.stop).toBeInstanceOf(FocusNeverFixedError);
+    expect(third.stop?.name).toBe('FocusNeverFixedError');
+    expect(third.stop?.message).toContain('FOCUS NEVER FIXED: 3 checks in a row');
+    expect(third.stop?.message).toContain('before scenario "x": launcher focused');
+    expect(FOCUS_UNFIXED_LIMIT).toBe(3);
+    expect(nextFocusState(s, good, 'c')).toEqual({ unfixed: 0, stuck: null, stop: null });
   });
   it('already in front: nothing is run; the EVIDENCE line is printed only when asked (slice start / scenario), silent for a plain tap', async () => {
     const logs: string[] = [];
@@ -172,6 +274,20 @@ describe('goHome with the app in the background (the launcher focused)', () => {
     expect(out).toEqual({ how: 'front', tabTaps: 0, backTaps: 0, broughtBack: 1 });
     expect(taps).toEqual([]);
     expect(logs.some((l) => l.includes('the app was in the background'))).toBe(true);
+  });
+  it('(command #71f) a FocusNeverFixedError from the check stops goHome (never swallowed); any other failure of the check is still ignored', async () => {
+    const verbs = (ensureApp: () => Promise<boolean>) => ({
+      current: async () => HOME,
+      read: async () => HOME,
+      tap: () => {},
+      ensureApp,
+      relaunch: async () => {},
+      waitHome: async () => {},
+      sleep: async () => {},
+    });
+    const stop = new FocusNeverFixedError(3, 'toHome', { state: 'background', resumed: PKG, focused: 'com.google.android.apps.nexuslauncher', why: 'launcher focused' });
+    await expect(goHome(verbs(async () => { throw stop; }))).rejects.toBe(stop);
+    await expect(goHome(verbs(async () => { throw new Error('adb gone'); }))).resolves.toMatchObject({ how: 'already' });
   });
   it('brought back onto More, it then taps the Home tab ONCE (the tap reaches the app, not the launcher)', async () => {
     let t = 0;
@@ -300,6 +416,13 @@ describe('wiring (source scans)', () => {
     expect(e2e).toMatch(/EVIDENCE touch: 2-player board: after the touches: \$\{focusNow\(dev\)\}/);
     expect(e2e).toMatch(/EVIDENCE \$\{name\}: after the drawings: \$\{focusNow\(dev\)\}/);
     expect(e2e).toMatch(/EVIDENCE \$\{name\}: focus: /);
+  });
+  it('(command #71f) a focus never fixed stops the slice: the device throws at the limit, `scenario` re-throws, goHome never swallows it; each drawing of the arrows check is counted', () => {
+    expect(device).toMatch(/const next = nextFocusState\(this\.focusState, out, why\);\n {4}this\.focusState = \{ unfixed: next\.unfixed, stuck: next\.stuck \};\n {4}if \(next\.stop\) throw next\.stop;/);
+    expect(device).toMatch(/stuck: this\.focusState\.stuck,/);
+    // (command #71g) the re-throw now covers every slice-stopping error (isSliceStop: FocusNeverFixedError included, androidAnrDialog.test.ts)
+    expect(e2e).toMatch(/record\(name, \[`exception: \$\{e\.message\}`\]\);\n[^\n]*\n[^\n]*\n {4}if \(isSliceStop\(e\)\) throw e;/);
+    expect(e2e).toMatch(/EVIDENCE \$\{name\}: after the first drawing \(b8-c6\) the app counts/);
   });
   it('the screen check never judges a finished game and reads a live-bots tree once per try', () => {
     // (command #67e) a game judged at its start (`verdict.early`) was judged before it could end; any other screen still never judges a finished game

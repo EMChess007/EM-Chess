@@ -76,7 +76,7 @@ describe('the local Bughouse screen', () => {
     const before = clockText('clock-A-white');
     resetRenderCounts();
     advance(200);
-    advance(200); // (the bots think for 450 ms: still nothing but the clocks moves)
+    advance(200); // (the bots think at least 1 s: still nothing but the clocks moves)
     console.log(`bughouse ${seats}: renders over two 200 ms ticks`, JSON.stringify(allRenderCounts()));
     expect(renderCount('BughouseBoard')).toBe(0);
     expect(renderCount('BughouseBoardBlock')).toBe(0);

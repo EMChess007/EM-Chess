@@ -30,6 +30,18 @@ export interface BughouseClockState {
   /** The match's own clock when this was read (ms). */
   matchNowMs: number;
   over: boolean;
+  /**
+   * How the match ended (command #71c), null while it runs: the driver must never act on a finished game (PR #56: a Resign tap 70 s after a bot had flagged), and it names who flagged from
+   * this. `loserSeat` is null for a result without one (a voided match).
+   */
+  result: { reason: string; loserSeat: number | null } | null;
+}
+
+/** The result's reason and loser seat, whatever shape the result has (a voided match has a reason and no seat). */
+function resultSummary(result: unknown): BughouseClockState['result'] {
+  if (result === null || typeof result !== 'object') return null;
+  const r = result as { reason?: unknown; loserSeat?: unknown };
+  return { reason: typeof r.reason === 'string' ? r.reason : 'unknown', loserSeat: typeof r.loserSeat === 'number' ? r.loserSeat : null };
 }
 
 export function bughouseClockState(match: BughouseClockSource, nowMs: number): BughouseClockState {
@@ -41,6 +53,7 @@ export function bughouseClockState(match: BughouseClockSource, nowMs: number): B
     msLeft: BUGHOUSE_SEATS.map((seat) => (match.clocks[seat] ? remainingAt(match.clocks[seat], nowMs) : -1)),
     matchNowMs: nowMs,
     over: match.result !== null,
+    result: resultSummary(match.result),
   };
 }
 

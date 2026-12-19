@@ -100,7 +100,7 @@ describe('run-on-emulator.sh: required = smoke, the full e2e is informational', 
 });
 
 /** The workflow's "The verdict" step, run for real with fake job results. */
-function verdict(env: { CODE: string; CHANGES: string; APK: string; EMULATOR: string }) {
+function verdict(env: { WANTED: string; CODE: string; CHANGES: string; APK: string; EMULATOR: string }) {
   const wf = read('.github/workflows/android-e2e.yml');
   const start = wf.indexOf('- name: The verdict');
   const body = wf.slice(start).split('run: |\n')[1]!;
@@ -113,7 +113,7 @@ function verdict(env: { CODE: string; CHANGES: string; APK: string; EMULATOR: st
 }
 
 describe('the aggregate job: red only when the smoke failed or a slice did not run', () => {
-  const ok = { CODE: 'true', CHANGES: 'success', APK: 'success', EMULATOR: 'success' };
+  const ok = { WANTED: 'true', CODE: 'true', CHANGES: 'success', APK: 'success', EMULATOR: 'success' };
   it('is green when every slice passed its smoke (a failed full e2e does not reach the verdict at all: the emulator job succeeded)', () => {
     const r = verdict(ok);
     expect(r.status).toBe(0);
@@ -125,7 +125,14 @@ describe('the aggregate job: red only when the smoke failed or a slice did not r
   it('is red when the APK build failed or the change detection failed, and green for documentation only', () => {
     expect(verdict({ ...ok, APK: 'failure' }).status).toBe(1);
     expect(verdict({ ...ok, CHANGES: 'failure' }).status).toBe(1);
-    expect(verdict({ CODE: 'false', CHANGES: 'success', APK: 'skipped', EMULATOR: 'skipped' }).status).toBe(0);
+    expect(verdict({ WANTED: 'true', CODE: 'false', CHANGES: 'success', APK: 'skipped', EMULATOR: 'skipped' }).status).toBe(0);
+  });
+  it('command #71 (K14): is RED without the e2e label - every job skipped, or even a stale "success" - with the message that says what to do', () => {
+    const r = verdict({ WANTED: 'false', CODE: '', CHANGES: 'skipped', APK: 'skipped', EMULATOR: 'skipped' });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain('add the e2e label when the PR is ready');
+    expect(verdict({ ...ok, WANTED: 'false' }).status).toBe(1);
+    expect(verdict({ ...ok, WANTED: '' }).status).toBe(1);
   });
   it('sets ANDROID_E2E_STRICT=1 for every CI run (command #49: the full e2e is required again)', () => {
     const wf = read('.github/workflows/android-e2e.yml');

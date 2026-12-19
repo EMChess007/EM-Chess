@@ -11,8 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePng } from './png.mjs';
 import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, visibleWords } from './hierarchy.mjs';
-import { gearIssues, PACKAGE } from './checks.mjs';
-import { IN_FRONT_PROBE, waitInFront } from './foreground.mjs';
+import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
+import { ANR_CLOSE_BUTTON, IN_FRONT_PROBE, applyNoErrorDialogs, nextFocusState, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
 import { idleStateEvidence } from './idleStateEvidence.mjs';
 
@@ -89,6 +89,7 @@ export class Device {
   /** `timeoutMs`: the adb limit of `am start -W` (a retried setup step passes a shorter one: command #67d's hung launch of a cleared app waited the whole 90 s). */
   launch({ timeoutMs = 90_000 } = {}) {
     this.sh(`am start -W -n ${PACKAGE}/.MainActivity`, { timeout: timeoutMs });
+    this.screenChanged(); // a started app shows its first screen unscrolled
     // every process the HARNESS starts is remembered, so the failure evidence never calls it "the app restarted or crashed" (command #62c: freshSignedIn's pm clear + launch did)
     try {
       const pid = Number(/\d+/.exec(String(this.sh(`pidof ${PACKAGE} || echo none`, { timeout: 10_000 })))?.[0]);
@@ -162,7 +163,9 @@ export class Device {
   noteGear(nodes) {
     if (!this.display) return;
     this.gearDumps = (this.gearDumps ?? 0) + 1;
-    const found = gearIssues(nodes, this.display);
+    // (command #71b) a tree of a screen the run has swiped: the controls inside its scroll views are judged where they stand at rest, i.e. in the trees read before the swipe (checks.mjs)
+    if (this.scrolledByRun) this.gearScrolledDumps = (this.gearScrolledDumps ?? 0) + 1;
+    const found = gearIssues(nodes, this.display, { scrolledByRun: this.scrolledByRun === true });
     if (found.length === 0) return;
     this.gearFindings = this.gearFindings ?? new Map();
     const screenWords = visibleWords(nodes, 6).join(' / ');
@@ -189,7 +192,7 @@ export class Device {
     if (!this.dumpDiagnosed) {
       this.dumpDiagnosed = true;
       try {
-        this.log(`  [dump failed] windows: ${this.sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget' | head -5").replace(/\s+/g, ' ').slice(0, 400)}`);
+        this.log(`  [dump failed] windows: ${this.sh("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget' | head -5").replace(/\s+/g, ' ').slice(0, 400)}`);
       } catch {
         /* no diagnostics */
       }
@@ -235,8 +238,8 @@ export class Device {
 
   /**
    * Is the app the RESUMED activity? If another app is (the launcher, a browser), its existing task is brought to the front and EVIDENCE "app was in the background" is printed (command #67b,
-   * lib/foreground.mjs). Returns true when it had to bring the app back. Never throws (a failed read is 'unknown' and changes nothing). `anyWindow` (a scenario that works on the launcher
-   * itself) turns it off.
+   * lib/foreground.mjs). Returns true when it had to bring the app back. A failed read is 'unknown' and changes nothing; it throws only FocusNeverFixedError (FOCUS_UNFIXED_LIMIT checks in
+   * a row without the focus, command #71f). `anyWindow` (a scenario that works on the launcher itself) turns it off.
    */
   async ensureForeground(why) {
     if (this.anyWindow) return false;
@@ -247,9 +250,10 @@ export class Device {
 
   /**
    * Waits until the app is resumed AND holds the input focus, bringing its existing task to the front when it is not (lib/foreground.mjs `waitInFront`). `evidence` prints the EVIDENCE
-   * line even when nothing needed fixing (slice start, before each scenario). Never throws.
+   * line even when nothing needed fixing (slice start, before each scenario). Throws only FocusNeverFixedError (see ensureForeground).
    */
   async waitInFront(why, { evidence = true } = {}) {
+    this.focusState ??= { unfixed: 0, stuck: null };
     const out = await waitInFront({
       probe: () => this.sh(IN_FRONT_PROBE, { timeout: 20_000 }),
       run: (cmd) => this.sh(cmd, { timeout: 60_000 }),
@@ -258,13 +262,36 @@ export class Device {
       log: (m) => this.log(m),
       sleep,
       evidence,
+      stuck: this.focusState.stuck,
+      findAnrButton: () => this.findAnrButton(),
     });
+    // (command #71g) the APP's own ANR dialog, or another app's that 3 tries did not close: the slice stops loudly (isSliceStop, re-thrown by `scenario` and goHome)
+    if (out.stop) throw out.stop;
+    if (out.anrClosed) this.fresh = false;
     if (out.fixes > 0) {
       this.backgroundEvents = (this.backgroundEvents ?? 0) + 1;
-      this.log(`  EVIDENCE app was in the background before ${why} (${out.verdict.state === 'front' ? 'fixed' : 'NOT fixed'}): brought the app's own task to the front (no restart)`);
+      this.log(
+        `  EVIDENCE app was in the background before ${why} (${out.ok ? 'fixed' : 'NOT fixed'}; the focus ${out.moved ? 'moved' : 'did not move'}): brought the app's own task to the front (no restart)`,
+      );
       this.fresh = false;
     }
+    // (command #71f) a focus that is never fixed stops the slice loudly (FocusNeverFixedError, re-thrown by `scenario`) instead of costing ~21 s on every later check
+    const next = nextFocusState(this.focusState, out, why);
+    this.focusState = { unfixed: next.unfixed, stuck: next.stuck };
+    if (next.stop) throw next.stop;
     return out;
+  }
+
+  /** Where the system ANR dialog's "Close app" button is (a fresh dump: the dialog is the focused window), or null when no dump shows it (the caller then sends the close-dialogs broadcast). */
+  async findAnrButton() {
+    const nodes = await this.dump();
+    const n = findOne(nodes, { id: ANR_CLOSE_BUTTON.id }) ?? findOne(nodes, { text: ANR_CLOSE_BUTTON.text, ci: true });
+    return n ? { x: n.bounds.cx, y: n.bounds.cy } : null;
+  }
+
+  /** (command #71g) System error / ANR dialogs off on this phone, read back and printed (lib/foreground.mjs applyNoErrorDialogs): the launcher's ANR dialog can no longer cover the app. */
+  preventErrorDialogs() {
+    return applyNoErrorDialogs({ run: (cmd) => this.sh(cmd, { timeout: 30_000 }), log: (m) => this.log(m) });
   }
 
   /** A touch meant for the APP (a navigation step, a tab, a back link): the app is brought to the front first if it is not there (`ensureForeground`). Board touches use `tap` (no dumpsys between two fingers). */
@@ -285,6 +312,8 @@ export class Device {
 
   swipe(x1, y1, x2, y2, ms = 300) {
     this.fresh = false;
+    // a vertical swipe scrolls the screen: until the screen changes, its scrolled content is judged at rest by the gear check (`noteGear`, `scrolledByRun`, command #71b)
+    if (this.display && Math.abs(y2 - y1) >= this.display.h * SCROLL_SWIPE_SHARE) this.scrolledByRun = true;
     this.sh(`input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${ms}`);
   }
 
@@ -475,12 +504,21 @@ export class Device {
       log: (m) => this.log(m),
       retap: !step.noRetap,
     });
+    if (result.changed) this.screenChanged();
     if (result.lost) {
       this.tapsLost = this.tapsLost ?? [];
       this.tapsLost.push({ step: JSON.stringify(step), settled: waited.settled, retapped: result.retapped });
       // what the app's JS thread and the system's windows did around the lost touch (the driver sets `onLostTap`; it never throws)
       if (this.onLostTap) await Promise.resolve(this.onLostTap({ step, node, tapAt, perfBefore })).catch(() => {});
     }
+  }
+
+  /**
+   * The run is on a NEW screen (a tap changed the screen's words, the app was started, Home was reached): what it shows is at rest until the run swipes it again (`scrolledByRun`, command #71b).
+   * A tap that changes words without leaving the screen (a toggle) also ends the mark: the next trees are judged whole, i.e. as strictly as before #71b.
+   */
+  screenChanged() {
+    this.scrolledByRun = false;
   }
 
   async runSteps(steps) {

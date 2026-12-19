@@ -29,7 +29,7 @@ describe('the gate', () => {
     expect(report).not.toBeNull();
     report!(start(), 1500);
     expect(BUGHOUSE_CLOCKS_CHANNEL).toBe('bughouse-clocks');
-    expect(sent).toEqual([{ channel: 'bughouse-clocks', state: { running: ['A', 'B'], runningSeats: [0, 2], msLeft: [178500, 180000, 178500, 180000], matchNowMs: 1500, over: false } }]);
+    expect(sent).toEqual([{ channel: 'bughouse-clocks', state: { running: ['A', 'B'], runningSeats: [0, 2], msLeft: [178500, 180000, 178500, 180000], matchNowMs: 1500, over: false, result: null } }]);
   });
 
   it('only src/dev/registerE2e.ts registers it, inside the isE2eBuild() block; the screen calls it only when it is not null', () => {
@@ -48,7 +48,7 @@ describe('the payload', () => {
   it('after White moves on A: board A runs Black (seat 1), board B still runs White (seat 2); a running clock counts down from its start, a stopped one keeps its time', () => {
     const moved = settle(start(), { seat: 0, action: { kind: 'move', board: 'A', from: 'e2', to: 'e4' } }, 2000);
     if (moved.kind !== 'applied') throw new Error(moved.kind);
-    expect(bughouseClockState(moved.match, 5000)).toEqual({ running: ['A', 'B'], runningSeats: [1, 2], msLeft: [178000, 177000, 175000, 180000], matchNowMs: 5000, over: false });
+    expect(bughouseClockState(moved.match, 5000)).toEqual({ running: ['A', 'B'], runningSeats: [1, 2], msLeft: [178000, 177000, 175000, 180000], matchNowMs: 5000, over: false, result: null });
   });
 
   it('a finished match: no clock running, over', () => {
@@ -58,6 +58,8 @@ describe('the payload', () => {
     expect(state.runningSeats).toEqual([]);
     expect(state.over).toBe(true);
     expect(state.msLeft).toEqual([177000, 180000, 177000, 180000]);
+    // command #71c: the driver reads how it ended (and who) from here, never from a tree
+    expect(state.result).toEqual({ reason: 'resign', loserSeat: 1 });
   });
 
   it('throttled: the same running set reports at most once per 1000 ms of match time; a change of the running set reports at once', () => {

@@ -2,10 +2,10 @@ name: Android device matrix (nightly)
 
 # The FULL Android device matrix (TESTING.md "Android device matrix"): every screen under all 720 combinations of window size x text scale x font x display zoom x theme (a system-bar
 # profile spread over them) plus the sweep of every size under every system-bar profile. The pull-request run (ci.yml, `device-matrix`) is the quick profile; this is the one that
-# proves "works on every Android device" as far as a browser can. It takes the better part of an hour, hence the nightly slot; it can also be started by hand.
+# proves "works on every Android device" as far as a browser can. It takes the better part of an hour.
+# CI ECONOMY (command #71, CHECKLIST.md K14): NO schedule any more (the Actions volume got the GitHub account suspended for three weeks). It runs only by hand, when the
+# user asks for it; ciEconomy.test.ts fails if a schedule comes back.
 on:
-  schedule:
-    - cron: '17 2 * * *'
   workflow_dispatch:
 
 permissions:
