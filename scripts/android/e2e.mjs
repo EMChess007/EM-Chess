@@ -43,6 +43,7 @@ import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
+import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -2141,10 +2142,11 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     const plan = colour === 'White' ? [['e2', 'e4'], ['d2', 'd4'], ['g1', 'f3']] : [['e7', 'e5'], ['d7', 'd5'], ['g8', 'f6']];
     let moves = 0;
     let premoveSeen = false;
-    for (const [index, [from, to]] of plan.entries()) {
+    const chosen = []; // (command #70d: every move with the position it was chosen from, for the scenario line)
+    for (const [index, plannedMove] of plan.entries()) {
       // the SECOND move is made as a PREMOVE: right after the first one, while the opponent is to move (W5). If the opponent has already answered, it is just an ordinary move.
       const premoving = index === 1;
-      if (await gameEnded(`my move ${from}-${to}`)) break;
+      if (await gameEnded(`my move ${index + 1}`)) break;
       if (!premoving) {
         // the app's own position says whose move it is (the side to move of the FEN of my board)
         const turn = await dev.beacon.waitFor(myChannel, (s) => s.fen.split(' ')[1] === myTurn, 90_000);
@@ -2154,6 +2156,20 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
           break;
         }
       }
+      // (command #70d) A LEGAL MOVE FROM THE POSITION THE APP SHOWS NOW (PR #54: g1-f3 with the king in check from a bishop on b4 - the app rightly selected nothing). The scenario's own list
+      // is only the first preference; lib/bughouseMove.mjs picks deterministically among the legal moves of this position (a premove: as if it were my turn).
+      const pick = pickBughouseMove(dev.beacon.get(myChannel)?.fen, colour, plan.slice(index));
+      if (pick.state === 'none') {
+        log(`  online game: ${moveWords(pick)} (board ${board}, "${dev.beacon.get(myChannel)?.fen}"): the scenario finishes on the game's result`);
+        chosen.push(moveWords(pick));
+        const over = await dev.beacon.waitFor('bughouse-clocks', (s) => s.over === true, 20_000);
+        if (over) await gameEnded(`my move ${index + 1} (no legal move)`);
+        break;
+      }
+      const [from, to] = pick.state === 'move' ? [pick.from, pick.to] : plannedMove;
+      const expected = pick.state === 'move' ? pick.piece : null; // (null: the position could not be read: the old check, a pawn or a knight on the square)
+      chosen.push(pick.state === 'move' ? moveWords(pick) : `${from}-${to} (fixed move: ${pick.reason})`);
+      log(`  online game: my move ${index + 1} on board ${board}: ${chosen[chosen.length - 1]}`);
       const f = squareRect(boards[board], orientation, from);
       const t = squareRect(boards[board], orientation, to);
       dev.press(f.cx, f.cy, 90);
@@ -2171,7 +2187,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
         premoveSeen = marked.includes('premove to');
       }
       // the server decides: the piece appears on `to` when its snapshot arrives (the app's position shows it)
-      const shown = await dev.beacon.waitFor(myChannel, (s) => ['P', 'N', 'p', 'n'].includes(pieceOnSquare(s.fen, to) ?? ''), 12_000);
+      const shown = await dev.beacon.waitFor(myChannel, (s) => (expected === null ? ['P', 'N', 'p', 'n'].includes(pieceOnSquare(s.fen, to) ?? '') : pieceOnSquare(s.fen, to) === expected), 12_000);
       if (shown) moves++;
       else if (premoving) log(`the premove ${from}-${to} did not execute (the opponent's move may have made it illegal or cancelled it): not a failure`);
       else issues.push(`my move ${from}-${to} never showed: the app's position is "${dev.beacon.get(myChannel)?.fen}"`);
@@ -2361,7 +2377,7 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
       }
     }
     await dev.snapshot('online-result');
-    record('online: Bughouse game', issues, `${moves} moves played as ${colour} on board ${board}`);
+    record('online: Bughouse game', issues, `${moves} moves played as ${colour} on board ${board}; chosen: ${chosen.join(' | ') || 'none'}`);
   }
 }
 

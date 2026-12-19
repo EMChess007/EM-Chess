@@ -69,7 +69,7 @@ describe('the constants and the wiring', () => {
     const e2e = code('scripts/android/e2e.mjs');
     const scenario = e2e.slice(e2e.indexOf('async function onlineGame('));
     expect(scenario).toContain("{ label: 'Crazy Bughouse' }, { label: ONLINE_BUGHOUSE_CONTROL.chip }]);");
-    for (const before of ['await gameEnded(`my move ${from}-${to}`)', "await gameEnded('the Resign / Cancel check')", "await gameEnded('the team bar')", "await gameEnded('the app restart')", "await gameEnded('the final Resign')"]) {
+    for (const before of ['await gameEnded(`my move ${index + 1}`)', "await gameEnded('the Resign / Cancel check')", "await gameEnded('the team bar')", "await gameEnded('the app restart')", "await gameEnded('the final Resign')"]) {
       expect(scenario).toContain(before);
     }
     // it reads the app's report, not a tree
