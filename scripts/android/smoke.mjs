@@ -15,6 +15,7 @@ const dev = new Device({ outDir: out });
 let ok = false;
 try {
   dev.applyProfile(PROFILES.large);
+  dev.preventErrorDialogs(); // (command #71g) no launcher ANR dialog over the app (read back and printed)
   dev.clearData();
   const t0 = Date.now();
   // Up to three starts, 150 s each: a start that ends on the launcher (the run of command #30 that sat 6 minutes on "Wallpaper & style | Widgets | Home settings": the app process was gone and

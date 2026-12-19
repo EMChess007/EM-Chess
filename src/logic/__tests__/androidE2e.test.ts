@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,8 @@ import {
   crashIssues,
   cornerColour,
   gearIssues,
+  insideAppScrollView,
+  SCROLL_SWIPE_SHARE,
   judgePieceCell,
   judgeSelection,
   markerFromWords,
@@ -22,7 +25,7 @@ import {
 } from '../../../scripts/android/lib/checks.mjs';
 import { byClass, extractXml, findNodes, findOne, locateBelow, parseBounds, parseHierarchy, rowAfterScroll, scrollUntilVisible, stoodStill, tappableNow } from '../../../scripts/android/lib/hierarchy.mjs';
 import { crop, decodePng, encodePng, solid } from '../../../scripts/android/lib/png.mjs';
-import { PROFILES } from '../../../scripts/android/lib/device.mjs';
+import { Device, PROFILES } from '../../../scripts/android/lib/device.mjs';
 
 /**
  * THE JUDGEMENTS OF THE ANDROID END-TO-END RUN (command #29), on synthetic input: each one must report the old Android-only bug it exists for, and none of them a correct screen. The run
@@ -135,6 +138,75 @@ describe('the floating gear button (command #34)', () => {
   it('the zone is in dp: the same node is clean at scale 1 where the zone is 72 x 88 px', () => {
     expect(gearIssues([button(560, 100, 700, 160)], { w: 360, h: 640, scale: 1 })).toEqual([]); // 100 px is below 88
     expect(gearIssues([button(300, 40, 340, 80)], { w: 360, h: 640, scale: 1 })).toHaveLength(1);
+  });
+
+  // Command #71b (PR #56, slices small-gallery / small-screens-2 / online): the run swiped More to its END to reach "Diagnostics"; the "About" section #71 added lifted the "Dark mode"
+  // switch to 554..648 x 0..44 px (signed in: 59..113 px). The boxes are the logged ones, the tree is More's shape: window > scroll view > content > rows.
+  const moreTree = (switchY1: number, switchY2: number) => [
+    node({ index: 0, parent: -1, cls: 'android.widget.FrameLayout', bounds: box(0, 0, 720, 1280) }),
+    node({ index: 1, parent: 0, cls: 'android.widget.ScrollView', scrollable: true, bounds: box(0, 0, 720, 1184) }),
+    node({ index: 2, parent: 1, cls: 'android.view.ViewGroup', bounds: box(0, 0, 720, 1184) }),
+    node({ index: 3, parent: 2, text: 'Dark mode', bounds: box(72, switchY1, 300, switchY2) }),
+    node({ index: 4, parent: 2, cls: 'android.widget.Switch', clickable: true, bounds: box(554, switchY1, 648, switchY2) }),
+    node({ index: 5, parent: 2, cls: 'android.view.ViewGroup', clickable: true, desc: 'Diagnostics', bounds: box(272, 1002, 449, 1043) }),
+  ];
+
+  it('a tree of a screen the RUN has swiped judges its scroll views at rest (the at-rest trees were read before the swipe); the same tree unscrolled is still reported', () => {
+    for (const [y1, y2] of [[0, 44], [59, 113]]) {
+      const tree = moreTree(y1, y2);
+      expect(gearIssues(tree, screen, { scrolledByRun: true })).toEqual([]);
+      const unscrolled = gearIssues(tree, screen);
+      expect(unscrolled).toHaveLength(1);
+      expect(unscrolled[0].detail).toContain(`554..648 x ${y1}..${y2}`);
+      expect(gearIssues(tree, screen, { scrolledByRun: false })).toHaveLength(1);
+    }
+  });
+
+  it('a control OUTSIDE every scroll view (a header, a bar) stands at rest when a list scrolls: it is reported in a swiped tree too; a scroll view of another package does not count', () => {
+    const header = node({ index: 6, parent: 0, cls: 'android.view.ViewGroup', clickable: true, desc: 'Resign', bounds: box(560, 100, 700, 160) });
+    expect(gearIssues([...moreTree(0, 44), header], screen, { scrolledByRun: true }).map((i) => i.text)).toEqual(['Resign']);
+    const foreignScroll = moreTree(0, 44).map((n) => (n.index === 1 ? { ...n, pkg: 'com.android.systemui' } : n));
+    expect(gearIssues(foreignScroll, screen, { scrolledByRun: true })).toHaveLength(1);
+    expect(insideAppScrollView(moreTree(0, 44), moreTree(0, 44)[4])).toBe(true);
+    expect(insideAppScrollView([...moreTree(0, 44), header], header)).toBe(false);
+  });
+
+  it('the driver marks a screen as swiped by its own vertical swipe only, and a new screen (a tap that changed it, a launch, Home reached) ends the mark', () => {
+    const dev = new Device({ outDir: mkdtempSync(join(tmpdir(), 'gear-')), log: () => {} });
+    dev.sh = () => '';
+    dev.display = { ...screen, density: 320, dpW: 360, dpH: 640 };
+    expect(SCROLL_SWIPE_SHARE).toBe(0.25);
+    const tree = moreTree(0, 44);
+    dev.noteGear(tree); // arrived on More, nothing swiped: judged whole
+    expect(dev.gearFindings?.size).toBe(1);
+    dev.gearFindings = undefined;
+    dev.press(360, 640); // a press is a swipe of 0 px: not a scroll
+    dev.swipe(100, 600, 400, 600); // sideways: not a scroll
+    dev.swipe(360, 600, 360, 300); // 300 px of 1280 = 0.23: under the share
+    dev.noteGear(tree);
+    expect(dev.gearFindings?.size).toBe(1);
+    dev.gearFindings = undefined;
+    dev.scrollDown(); // the run's own scroll (0.78 -> 0.28 of the height)
+    dev.noteGear(tree);
+    expect(dev.gearFindings).toBeUndefined();
+    expect(dev.gearScrolledDumps).toBe(1);
+    expect(dev.gearDumps).toBe(3);
+    dev.screenChanged();
+    dev.noteGear(tree);
+    expect(dev.gearFindings?.size).toBe(1);
+    dev.scrollUp();
+    expect(dev.scrolledByRun).toBe(true);
+    dev.launch();
+    expect(dev.scrolledByRun).toBe(false);
+  });
+
+  it('the driver wiring: a tap that changed the screen and the verified Home end the mark, the final check prints how many trees were judged at rest', () => {
+    const deviceSrc = readFileSync(join(__dirname, '../../../scripts/android/lib/device.mjs'), 'utf8');
+    expect(deviceSrc).toContain('if (result.changed) this.screenChanged();');
+    expect(deviceSrc).toContain("gearIssues(nodes, this.display, { scrolledByRun: this.scrolledByRun === true })");
+    const e2eSrc = readFileSync(join(__dirname, '../../../scripts/android/e2e.mjs'), 'utf8');
+    expect(e2eSrc).toMatch(/dev\.screenChanged\(\); \/\/ \(command #71b\) Home, verified/);
+    expect(e2eSrc).toContain("of them after the run's own swipe: their scroll views judged at rest");
   });
 });
 

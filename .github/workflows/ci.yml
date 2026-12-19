@@ -5,18 +5,23 @@ name: CI
 # engine's Fog of War-specific coverage (en passant, performance, visibility ground truth,
 # redaction history) lives in the backend repo instead, since those scripts also test the
 # server's own twin implementation side by side — see that repo's ci.yml.
-# Pushes to ANY branch run CI too (not just master): with branch protection requiring the `test`
-# check on master, a commit can only reach master once that exact commit already has a passing
-# check — so it has to be validated on a branch first.
+# CI ECONOMY (command #71, CHECKLIST.md K14): a branch is tested by its PULL REQUEST (every push to the PR re-runs this), and master by its own push. A push to a branch
+# WITHOUT a PR runs nothing: the old `push: ['**']` ran every job twice for every PR commit (once for the push, once for the PR), and that volume got the GitHub account
+# suspended for three weeks. The PR's run reports on the PR's head commit, so branch protection still needs the exact commit green. A new commit cancels the
+# previous run of the same PR (concurrency). ciEconomy.test.ts pins this.
 on:
   push:
-    branches: ['**']
+    branches: [master]
   pull_request:
     branches: [master]
 
 permissions:
   contents: read
   actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -33,6 +38,10 @@ jobs:
 
       - name: Type-check
         run: npm run typecheck
+
+      # Command #71 (CHECKLIST.md K13): every package in the lock has a licence on the allow-list (the app is GPL-3.0-or-later: permissive + GPL-3.0-compatible only).
+      - name: Licences of every dependency are on the allow-list
+        run: npm run check:licenses
 
       - name: Unit tests
         run: npm test

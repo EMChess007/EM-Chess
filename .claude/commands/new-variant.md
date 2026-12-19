@@ -15,6 +15,11 @@ Rules engine (client `src/logic/` + server `backend/src/game/`, identical) + uni
 ## PART 2 (next session, SAME branch)
 Online (matchmaking, challenges, all time controls) + tournaments + rules sheet EN/EL + `test-multiplayer.mjs` + nightly fuzz + Android scenario. End with push + report.
 
+## CI (K14, CHECKLIST.md): run locally, push, PR, label LAST
+- Run ALL the related tests locally first (below), then push and open the PR (app first, then backend). PART 1 ends WITHOUT the label (android-e2e is red on
+  purpose: "add the e2e label when the PR is ready"); the session that finishes the variant adds it as its LAST step: `gh pr edit <n> --add-label e2e`.
+- Never rerun a job, never start a workflow by hand (nightly included) unless the user asks, never wait on or poll CI.
+
 ## BEFORE EVERY PUSH
 - Run the FULL `npx vitest run --project logic` (source-scan pins break when a variant is added) + `npm run typecheck`; dom tests of the touched screens.
 - Frontend tests never read `backend/` files (CI checks out the app only).

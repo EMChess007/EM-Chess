@@ -42,8 +42,8 @@ describe('the board is a required argument (scanned over the W3a logic files)', 
   const fns = exportedFunctions();
   // Screen-wide NUMBERS (the size of a cell, how many fit), not names of a board's square: they depend on the window, not on a board.
   const WINDOW_SIZES = new Set(['stackedDualCell', 'sideBySideDualCell', 'getBughouseDualCellSize', 'getBughouseMainCellSize', 'getBughouseSideCellSize', 'fitStackedCell']);
-  // A number to text: it names no board data, it draws a clock value it is given.
-  const TEXT_OF_A_VALUE = new Set(['formatBughouseClock']);
+  // A value to text: it names no board data, it draws a clock value it is given (bughouseClockText, command #71d: one seat's clock, already picked by the caller, at the shared tick).
+  const TEXT_OF_A_VALUE = new Set(['formatBughouseClock', 'bughouseClockText']);
   const namesBoardData = (f: Fn) => /square|cell|pocket|reserve|clock/i.test(f.name);
 
   it('the scan finds the helpers', () => {

@@ -29,6 +29,12 @@ Spell, Horde, Crazyhouse; 4-seat: 4 Player, 4P Giveaway, Chaturaji; Crazy Bughou
   e.g. `npx vitest run src/logic/__tests__/horde` (name filter); dom screens: `npx vitest run --project dom <file>`.
 - Heavy gates (full Android device matrix, mutation runs, 3/3 repeat runs) ONLY when the user asks.
 - Push, then report immediately. Never wait on, poll or watch CI.
+- CI ECONOMY (K14, command #71: the GitHub account was suspended 3 weeks over Actions volume). Order: run ALL related tests locally -> push -> open the PR ->
+  LAST step `gh pr edit <n> --add-label e2e` (create the label if missing). The 8 emulators run only on a PR with that label (once, then on each new commit);
+  without it `android-e2e` is RED on purpose. Branches run CI only through their PR (push runs only on master). Never rerun a job; never start a workflow by
+  hand (nightly matrix / fuzz) unless the user asks; no schedules except the weekly security-audit.
+- LICENCES (K13): the app is GPL-3.0-or-later (it bundles Stockfish). A new dependency, asset, font, sound or data file needs a licence on the allow-list
+  (`npm run check:licenses`, CI `test`) and an entry in THIRD_PARTY_NOTICES.md (`npm run notices`; art/data: `src/data/thirdPartyAssets.ts`).
 - One branch per task, PR to `master` (backend: `main`). Never merge. Never force-push. Never `SKIP_PREPUSH` on a final commit.
 - The user merges only when `test`, `device-matrix`, `android-e2e` and `security-audit` are all green.
 - android-e2e required = smoke + full e2e (release-mode APK) for every slice EXCEPT large-perf, whose full e2e is informational (command #52; TODO.md) while its smoke stays required. `ANDROID_E2E_STRICT=1` is set in `android-e2e.yml` (command #49, after 3 consecutive all-green 8/8 release runs: PR #36 attempt 2, PR #36, PR #38); the RUNNER/APP retry and the "Full e2e results" summary section stay (TESTING.md 45, 53).

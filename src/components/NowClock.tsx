@@ -45,3 +45,14 @@ export function useNowMs(fallback = 0): number {
   const source = useContext(NowContext);
   return useSyncExternalStore(source ? source.subscribe : NEVER, source ? source.get : () => fallback, source ? source.get : () => fallback);
 }
+
+/**
+ * What a component DRAWS from the instant (command #71c): `select` maps the instant to a primitive (the clock's text, "is it under 10 s"), and the component re-renders only when that value
+ * changes. `useNowMs` re-rendered every subscriber on every tick of the store (250 ms), stopped clocks included: 16 clock renders a second on the online Bughouse screen for 2 shown values that
+ * changed (bughouseClockUpdates.dom.test.tsx). `select` must return a primitive (strings and numbers compare by value; a new object every call would re-render on every tick).
+ */
+export function useNowValue<T extends string | number | boolean>(select: (nowMs: number) => T, fallback = 0): T {
+  const source = useContext(NowContext);
+  const read = () => select(source ? source.get() : fallback);
+  return useSyncExternalStore(source ? source.subscribe : NEVER, read, read);
+}

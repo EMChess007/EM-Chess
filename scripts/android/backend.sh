@@ -61,7 +61,7 @@ case "${1:-}" in
     ;;
   buddy)
     stop_one "$state/buddy3.pid" # a previous profile's phone opponent: one at a time
-    BACKEND_URL=http://localhost:3000 TIME_CONTROL=5 nohup $tsx scripts/bughouse-buddy.mjs > "$state/buddy3.log" 2>&1 &
+    BACKEND_URL=http://localhost:3000 TIME_CONTROL=60 nohup $tsx scripts/bughouse-buddy.mjs > "$state/buddy3.log" 2>&1 &
     echo $! > "$state/buddy3.pid"
     echo "[backend] a third buddy started (pid $(cat "$state/buddy3.pid"))"
     sleep 8

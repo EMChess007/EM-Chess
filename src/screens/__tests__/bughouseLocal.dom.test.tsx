@@ -314,10 +314,10 @@ describe('a selection survives the bots playing the OTHER board (found in the br
     expect(offered('A').length).toBe(61); // the pick replaced the selection: the knight's squares
     tapBoardSquare('A', 'a1', 'w'); // (own king: cancels the pick and selects the king)
     expect(offered('A')).toEqual(['a2', 'b1', 'b2']);
-    // the bot of board B thinks for 450 ms and moves: board B's position changed, board A's did not
+    // the bot of board B thinks its human-like pause (3281 ms for seat 2 at the start of a 3-minute game; command #71e) and moves: board B's position changed, board A's did not
     const boardB = () => testIdsIn('B').map((id) => screen.getByTestId(id).getAttribute('aria-label')).join('|');
     const before = boardB();
-    advance(500);
+    advance(3500);
     expect(boardB()).not.toBe(before); // the bot moved on board B
     expect(labelOf('A', 'e2')).toContain('White pawn');
     expect(offered('A')).toEqual(['a2', 'b1', 'b2']); // still selected after the bot's move on B
