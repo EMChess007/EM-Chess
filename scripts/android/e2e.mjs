@@ -36,7 +36,7 @@ import { diagnosticTail, engineDiagnosticLines, filterEngineLogcat } from './lib
 import { judgeLauncherIcon, measureIcon } from './lib/launcher.mjs';
 import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFailureLogcat, parsePid, pidChange } from './lib/failureEvidence.mjs';
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
-import { IN_FRONT_PROBE, focusedPackage, inFrontState } from './lib/foreground.mjs';
+import { FOCUS_PROBE, FocusNeverFixedError, IN_FRONT_PROBE, focusedPackage, inFrontState } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
@@ -108,6 +108,8 @@ async function scenario(dev, name, body) {
     await failureEvidence(dev, name, firstResult, firstLostTap);
   } catch (e) {
     record(name, [`exception: ${e.message}`]);
+    // (command #71f) a focus never fixed ends the SLICE at once (the run's own catch records it and photographs the screen): every later check would cost minutes and prove nothing
+    if (e instanceof FocusNeverFixedError) throw e;
     try {
       log(`PNG64 exception-${name.replace(/\W+/g, '_')} ${encodePng(shrink(dev.screenshot(), 3)).toString('base64')}`);
     } catch {
@@ -168,7 +170,7 @@ async function failureEvidence(dev, name, firstResult, firstLostTap = 0) {
     }
     try {
       // (command #68b) WHO HOLDS THE INPUT FOCUS: resumed is not enough (large-touch: the app resumed, the launcher focused, the board touches unexplained)
-      const focus = dev.sh('dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -4', { timeout: 20_000 });
+      const focus = dev.sh(FOCUS_PROBE, { timeout: 20_000 }); // (command #71f) the CURRENT display contents, never the "LAST ANR" copy a plain `dumpsys window` prints first
       log(`  EVIDENCE ${name}: focus: ${String(focus).trim().replace(/\s+/g, ' ').slice(0, 300) || '(nothing)'} -> focused package ${focusedPackage(focus) ?? '?'}`);
     } catch (e) {
       log(`  EVIDENCE ${name}: could not read the input focus (${String(e.message).slice(0, 120)})`);
@@ -229,7 +231,7 @@ async function lostTapEvidence(dev, { step, node, tapAt, perfBefore }) {
     log(`  EVIDENCE ${what}: could not judge the JS thread (${String(e.message).slice(0, 120)})`);
   }
   try {
-    const focus = dev.sh('dumpsys window | grep -E "mCurrentFocus|mFocusedApp|mTopFullscreenOpaqueWindowState|ransient" | head -10', { timeout: 20_000 });
+    const focus = dev.sh('dumpsys window displays | grep -E "mCurrentFocus|mFocusedApp|mTopFullscreenOpaqueWindowState|ransient" | head -10', { timeout: 20_000 });
     log(`  EVIDENCE ${what}: focus: ${String(focus).trim().replace(/\s+/g, ' ').slice(0, 400) || '(nothing)'}`);
     const stack = dev.sh('dumpsys window windows | grep -E "^  Window #" | head -12', { timeout: 20_000 });
     log(`  EVIDENCE ${what}: windows, top first:\n${String(stack).split('\n').filter(Boolean).map((l) => `    ${l.trim().slice(0, 160)}`).join('\n') || '    (none)'}`);
@@ -1303,6 +1305,9 @@ async function arrows2p(dev) {
     const draw = (from, to) => dev.drawArrow(at(from).cx, at(from).cy, at(to).cx, at(to).cy);
     const fen = latest.fen;
     draw('b8', 'c6'); // Black's idea, on Black's own turn
+    // (command #71f) the count after EACH drawing: PR #56 large-touch counted 1 of 2 and could not say which drawing was lost
+    const one = await dev.beacon.waitFor('state-board-2p', (s) => s.arrows >= 1, 4000);
+    log(`  EVIDENCE ${name}: after the first drawing (b8-c6) the app counts ${one ? one.arrows : `${dev.beacon.get('state-board-2p')?.arrows ?? 'none'} (waited 4 s)`}`);
     draw('g1', 'f3'); // White's idea, on the opponent's turn: ANY turn
     const two = await dev.beacon.waitFor('state-board-2p', (s) => s.arrows === 2, 6000);
     const after = dev.beacon.get('state-board-2p');

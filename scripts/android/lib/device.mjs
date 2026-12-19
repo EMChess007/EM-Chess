@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { decodePng } from './png.mjs';
 import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, visibleWords } from './hierarchy.mjs';
 import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
-import { IN_FRONT_PROBE, waitInFront } from './foreground.mjs';
+import { IN_FRONT_PROBE, nextFocusState, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
 import { idleStateEvidence } from './idleStateEvidence.mjs';
 
@@ -192,7 +192,7 @@ export class Device {
     if (!this.dumpDiagnosed) {
       this.dumpDiagnosed = true;
       try {
-        this.log(`  [dump failed] windows: ${this.sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget' | head -5").replace(/\s+/g, ' ').slice(0, 400)}`);
+        this.log(`  [dump failed] windows: ${this.sh("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp|mInputMethodTarget' | head -5").replace(/\s+/g, ' ').slice(0, 400)}`);
       } catch {
         /* no diagnostics */
       }
@@ -238,8 +238,8 @@ export class Device {
 
   /**
    * Is the app the RESUMED activity? If another app is (the launcher, a browser), its existing task is brought to the front and EVIDENCE "app was in the background" is printed (command #67b,
-   * lib/foreground.mjs). Returns true when it had to bring the app back. Never throws (a failed read is 'unknown' and changes nothing). `anyWindow` (a scenario that works on the launcher
-   * itself) turns it off.
+   * lib/foreground.mjs). Returns true when it had to bring the app back. A failed read is 'unknown' and changes nothing; it throws only FocusNeverFixedError (FOCUS_UNFIXED_LIMIT checks in
+   * a row without the focus, command #71f). `anyWindow` (a scenario that works on the launcher itself) turns it off.
    */
   async ensureForeground(why) {
     if (this.anyWindow) return false;
@@ -250,9 +250,10 @@ export class Device {
 
   /**
    * Waits until the app is resumed AND holds the input focus, bringing its existing task to the front when it is not (lib/foreground.mjs `waitInFront`). `evidence` prints the EVIDENCE
-   * line even when nothing needed fixing (slice start, before each scenario). Never throws.
+   * line even when nothing needed fixing (slice start, before each scenario). Throws only FocusNeverFixedError (see ensureForeground).
    */
   async waitInFront(why, { evidence = true } = {}) {
+    this.focusState ??= { unfixed: 0, stuck: null };
     const out = await waitInFront({
       probe: () => this.sh(IN_FRONT_PROBE, { timeout: 20_000 }),
       run: (cmd) => this.sh(cmd, { timeout: 60_000 }),
@@ -261,12 +262,19 @@ export class Device {
       log: (m) => this.log(m),
       sleep,
       evidence,
+      stuck: this.focusState.stuck,
     });
     if (out.fixes > 0) {
       this.backgroundEvents = (this.backgroundEvents ?? 0) + 1;
-      this.log(`  EVIDENCE app was in the background before ${why} (${out.verdict.state === 'front' ? 'fixed' : 'NOT fixed'}): brought the app's own task to the front (no restart)`);
+      this.log(
+        `  EVIDENCE app was in the background before ${why} (${out.ok ? 'fixed' : 'NOT fixed'}; the focus ${out.moved ? 'moved' : 'did not move'}): brought the app's own task to the front (no restart)`,
+      );
       this.fresh = false;
     }
+    // (command #71f) a focus that is never fixed stops the slice loudly (FocusNeverFixedError, re-thrown by `scenario`) instead of costing ~21 s on every later check
+    const next = nextFocusState(this.focusState, out, why);
+    this.focusState = { unfixed: next.unfixed, stuck: next.stuck };
+    if (next.stop) throw next.stop;
     return out;
   }
 

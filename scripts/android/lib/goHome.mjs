@@ -66,7 +66,12 @@ export async function goHome({ current, read, tap, relaunch, waitHome, sleep, no
   for (;;) {
     // (command #67b) The app in the BACKGROUND (the launcher resumed) is brought to the front before anything is judged or touched: a tree read then may still show the app's last frame, and a
     // tab tap would go to the launcher. Counted apart from the tab and back taps, never spent as a lost tap.
-    if (broughtBack < frontTries && (await Promise.resolve(ensureApp()).catch(() => false))) {
+    // (command #71f) a focus never fixed (FocusNeverFixedError, lib/foreground.mjs) stops the slice: never swallowed here; any other failure of the check changes nothing
+    const rethrowFocus = (e) => {
+      if (e?.name === 'FocusNeverFixedError') throw e;
+      return false;
+    };
+    if (broughtBack < frontTries && (await Promise.resolve().then(ensureApp).catch(rethrowFocus))) {
       broughtBack++;
       log(`  toHome: the app was in the background: brought its task to the front (#${broughtBack})`);
       nodes = await read().catch(() => null);
