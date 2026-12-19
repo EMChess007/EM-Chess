@@ -6,6 +6,7 @@
  * Pure (the phone's verbs are passed in) so tests can drive it with fake trees.
  */
 import { findNodes } from './hierarchy.mjs';
+import { isSliceStop } from './foreground.mjs';
 
 export const TABS = ['Home', 'Puzzles', 'Analysis', 'More'];
 /** The four tabs of the tab bar are on the screen. */
@@ -68,7 +69,7 @@ export async function goHome({ current, read, tap, relaunch, waitHome, sleep, no
     // tab tap would go to the launcher. Counted apart from the tab and back taps, never spent as a lost tap.
     // (command #71f) a focus never fixed (FocusNeverFixedError, lib/foreground.mjs) stops the slice: never swallowed here; any other failure of the check changes nothing
     const rethrowFocus = (e) => {
-      if (e?.name === 'FocusNeverFixedError') throw e;
+      if (isSliceStop(e)) throw e; // (command #71g) also the app's own ANR and an ANR dialog that could not be closed
       return false;
     };
     if (broughtBack < frontTries && (await Promise.resolve().then(ensureApp).catch(rethrowFocus))) {

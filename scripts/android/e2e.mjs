@@ -36,7 +36,7 @@ import { diagnosticTail, engineDiagnosticLines, filterEngineLogcat } from './lib
 import { judgeLauncherIcon, measureIcon } from './lib/launcher.mjs';
 import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFailureLogcat, parsePid, pidChange } from './lib/failureEvidence.mjs';
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
-import { FOCUS_PROBE, FocusNeverFixedError, IN_FRONT_PROBE, focusedPackage, inFrontState } from './lib/foreground.mjs';
+import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
@@ -109,7 +109,8 @@ async function scenario(dev, name, body) {
   } catch (e) {
     record(name, [`exception: ${e.message}`]);
     // (command #71f) a focus never fixed ends the SLICE at once (the run's own catch records it and photographs the screen): every later check would cost minutes and prove nothing
-    if (e instanceof FocusNeverFixedError) throw e;
+    // (command #71g) ... and so do the APP's own ANR dialog and another app's ANR dialog that 3 tries did not close (lib/foreground.mjs isSliceStop)
+    if (isSliceStop(e)) throw e;
     try {
       log(`PNG64 exception-${name.replace(/\W+/g, '_')} ${encodePng(shrink(dev.screenshot(), 3)).toString('base64')}`);
     } catch {
@@ -2402,6 +2403,8 @@ const health = { start: null, end: null };
 try {
   log(`android-e2e: profile ${profile.id} (${profile.title}), phase ${phase}, output ${OUT}`);
   dev.applyProfile(profile);
+  // (command #71g) no system ANR / error dialog may cover the app: the launcher's "Application Not Responding" dialog ate 4 - 24 taps per slice on PR #56 (read back and printed)
+  dev.preventErrorDialogs();
   // the runner's health at the start of the slice (command #32): the input path and one dump of the idle screen the slice starts from
   health.start = { inputMs: measureInput(dev), dumpMs: await measureDump(dev) };
   dev.runnerDumpMs = health.start.dumpMs; // scales the settled-tap waits (scripts/android/lib/settledTap.mjs)

@@ -420,7 +420,8 @@ describe('wiring (source scans)', () => {
   it('(command #71f) a focus never fixed stops the slice: the device throws at the limit, `scenario` re-throws, goHome never swallows it; each drawing of the arrows check is counted', () => {
     expect(device).toMatch(/const next = nextFocusState\(this\.focusState, out, why\);\n {4}this\.focusState = \{ unfixed: next\.unfixed, stuck: next\.stuck \};\n {4}if \(next\.stop\) throw next\.stop;/);
     expect(device).toMatch(/stuck: this\.focusState\.stuck,/);
-    expect(e2e).toMatch(/record\(name, \[`exception: \$\{e\.message\}`\]\);\n[^\n]*\n {4}if \(e instanceof FocusNeverFixedError\) throw e;/);
+    // (command #71g) the re-throw now covers every slice-stopping error (isSliceStop: FocusNeverFixedError included, androidAnrDialog.test.ts)
+    expect(e2e).toMatch(/record\(name, \[`exception: \$\{e\.message\}`\]\);\n[^\n]*\n[^\n]*\n {4}if \(isSliceStop\(e\)\) throw e;/);
     expect(e2e).toMatch(/EVIDENCE \$\{name\}: after the first drawing \(b8-c6\) the app counts/);
   });
   it('the screen check never judges a finished game and reads a live-bots tree once per try', () => {

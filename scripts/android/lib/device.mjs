@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { decodePng } from './png.mjs';
 import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, visibleWords } from './hierarchy.mjs';
 import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
-import { IN_FRONT_PROBE, nextFocusState, waitInFront } from './foreground.mjs';
+import { ANR_CLOSE_BUTTON, IN_FRONT_PROBE, applyNoErrorDialogs, nextFocusState, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
 import { idleStateEvidence } from './idleStateEvidence.mjs';
 
@@ -263,7 +263,11 @@ export class Device {
       sleep,
       evidence,
       stuck: this.focusState.stuck,
+      findAnrButton: () => this.findAnrButton(),
     });
+    // (command #71g) the APP's own ANR dialog, or another app's that 3 tries did not close: the slice stops loudly (isSliceStop, re-thrown by `scenario` and goHome)
+    if (out.stop) throw out.stop;
+    if (out.anrClosed) this.fresh = false;
     if (out.fixes > 0) {
       this.backgroundEvents = (this.backgroundEvents ?? 0) + 1;
       this.log(
@@ -276,6 +280,18 @@ export class Device {
     this.focusState = { unfixed: next.unfixed, stuck: next.stuck };
     if (next.stop) throw next.stop;
     return out;
+  }
+
+  /** Where the system ANR dialog's "Close app" button is (a fresh dump: the dialog is the focused window), or null when no dump shows it (the caller then sends the close-dialogs broadcast). */
+  async findAnrButton() {
+    const nodes = await this.dump();
+    const n = findOne(nodes, { id: ANR_CLOSE_BUTTON.id }) ?? findOne(nodes, { text: ANR_CLOSE_BUTTON.text, ci: true });
+    return n ? { x: n.bounds.cx, y: n.bounds.cy } : null;
+  }
+
+  /** (command #71g) System error / ANR dialogs off on this phone, read back and printed (lib/foreground.mjs applyNoErrorDialogs): the launcher's ANR dialog can no longer cover the app. */
+  preventErrorDialogs() {
+    return applyNoErrorDialogs({ run: (cmd) => this.sh(cmd, { timeout: 30_000 }), log: (m) => this.log(m) });
   }
 
   /** A touch meant for the APP (a navigation step, a tab, a back link): the app is brought to the front first if it is not there (`ensureForeground`). Board touches use `tap` (no dumpsys between two fingers). */

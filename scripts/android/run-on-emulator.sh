@@ -27,6 +27,12 @@ adb shell input keyevent 82 || true   # wake the screen
 adb shell settings put secure show_ime_with_hard_keyboard 0 || true
 adb shell settings put secure immersive_mode_confirmations confirmed || true   # no "Viewing full screen" notice over the app (the driver also taps "Got it")
 adb shell settings put global em_e2e_fit_system_windows 0 || true              # edge-to-edge unless a check asks for the phone's frame (scripts/android/patch-main-activity.mjs)
+# (command #71g) no system error / ANR dialogs on the test phone: the LAUNCHER's "Application Not Responding" dialog held the focus over the app and ate 4 - 24 taps per slice (PR #56).
+# API 34 re-reads hide_error_dialogs at once (ActivityTaskManagerService SettingObserver); a hung app is then killed with no dialog. The app's OWN ANR is still reported (pid check, logcat
+# "ANR in"), and the harness closes a dialog that is already up (lib/foreground.mjs closeAnrDialog). Printed back here and again by the driver at every slice start.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put secure anr_show_background 0 || true
+echo "[run] error dialogs: global hide_error_dialogs=$(adb shell settings get global hide_error_dialogs | tr -d '\r') secure anr_show_background=$(adb shell settings get secure anr_show_background | tr -d '\r')"
 adb install -r -g "$apk"
 adb reverse tcp:8081 tcp:8081
 adb logcat -c || true
