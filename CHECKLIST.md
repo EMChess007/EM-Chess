@@ -58,6 +58,10 @@ was called "done" — don't repeat that on anything else.
   `variantWireFlags` / `variantFromWireFlags` / `variantTitlePrefix` (logic/onlineVariants.ts) and nowhere else in the tournament screens; backend: one
   entry in `VARIANT_FLAGS` + `NAMES` (src/game/variantFlags.ts) and a case in `scripts/test-tournament.mjs` (`VARIANT_TOURNAMENT_CASES`).
   Only a variant that cannot be room-based (Setup Chess) is added to `TOURNAMENT_EXCLUDED_VARIANTS` / `tournamentUnsupportedError`, with the reason.
+- Every clock the mode draws uses the ONE shared formatter, `formatClock` / `formatClockSeconds` in `src/logic/time.ts` (command #73): whole seconds from 10 s up, tenths under it
+  ("0:07.4"), `0:00.0` at the end. A 2-player clock counts down in a `ClockStore` through `runClockTicker` (`logic/clockTicker.ts`: once a second above 10 s, every 200 / 250 ms under it) and
+  is drawn by `ClockText`; a 4-seat or Bughouse clock is drawn through `shownClockMs` (shared whole-second tick above 10 s, exact instant under it). Never a `padStart`-built "m:ss" of your own
+  and never a clock tick in the screen's own state: `clockFormat.test.ts` scans for both.
 - Fits the existing pattern: VariantSelector entry, screen prop threading (fogOfWar/chess960/
   setupChess-style), gameResult.ts priority slot.
 - Board annotations (arrows/highlights) follow the app-wide invariant in

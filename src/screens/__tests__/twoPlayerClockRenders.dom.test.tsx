@@ -88,13 +88,13 @@ const TC5: TimeControl = { id: 'blitz-5', label: '5 min', initialSeconds: 300, i
 const STEP_MS = 250;
 const STEPS = 40; // 10 s
 
-function onlineMatch(): MatchFoundPayload {
+function onlineMatch(seconds = 300): MatchFoundPayload {
   return {
     roomId: 'room-clock',
     color: 'w',
     playerToken: 'token',
     opponent: { userId: null },
-    timeControl: { initialSeconds: 300, incrementSeconds: 0 },
+    timeControl: { initialSeconds: seconds, incrementSeconds: 0 },
     isChess960: false,
     isKingOfTheHill: false,
     isThreeCheck: false,
@@ -107,15 +107,15 @@ function onlineMatch(): MatchFoundPayload {
     isHorde: false,
     isCrazyhouse: false,
     fen: START,
-    whiteMs: 300_000,
-    blackMs: 300_000,
+    whiteMs: seconds * 1000,
+    blackMs: seconds * 1000,
   } as MatchFoundPayload;
 }
 
 /** Every clock line on the screen: a leaf with "<who>: m:ss" (White / Black, You / the bot, You / Opponent). */
 function clockLines(): string[] {
   return Array.from(document.querySelectorAll('div,span'))
-    .filter((el) => el.children.length === 0 && /^[^:]+: \d+:\d\d$/.test(el.textContent ?? ''))
+    .filter((el) => el.children.length === 0 && /^[^:]+: \d+:\d\d(\.\d)?$/.test(el.textContent ?? ''))
     .map((el) => el.textContent ?? '');
 }
 
@@ -148,16 +148,18 @@ async function measure(mount: () => void): Promise<Measured> {
   return result;
 }
 
-const screens: { name: string; mount: () => void; runs: 'w' | 'b' }[] = [
-  { name: 'LocalGameScreen', mount: () => void render(<LocalGameScreen timeControl={TC5} authToken={null} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
-  { name: 'BotGameScreen', mount: () => void render(<BotGameScreen bot={BOT_PERSONALITIES[0]} timeControl={TC5} colorChoice="w" authToken={null} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
+const screensFor = (tc: TimeControl): { name: string; mount: () => void; runs: 'w' | 'b' }[] => [
+  { name: 'LocalGameScreen', mount: () => void render(<LocalGameScreen timeControl={tc} authToken={null} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
+  { name: 'BotGameScreen', mount: () => void render(<BotGameScreen bot={BOT_PERSONALITIES[0]} timeControl={tc} colorChoice="w" authToken={null} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
   {
     name: 'EngineVsEngineGameScreen',
-    mount: () => void render(<EngineVsEngineGameScreen engine1={BOT_PERSONALITIES[0]} engine2={BOT_PERSONALITIES[1]} timeControl={TC5} onExit={() => {}} onAnalyze={() => {}} />),
+    mount: () => void render(<EngineVsEngineGameScreen engine1={BOT_PERSONALITIES[0]} engine2={BOT_PERSONALITIES[1]} timeControl={tc} onExit={() => {}} onAnalyze={() => {}} />),
     runs: 'w',
   },
-  { name: 'OnlineGameScreen', mount: () => void render(<OnlineGameScreen authToken="t" match={onlineMatch()} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
+  { name: 'OnlineGameScreen', mount: () => void render(<OnlineGameScreen authToken="t" match={onlineMatch(tc.initialSeconds)} onExit={() => {}} onAnalyze={() => {}} />), runs: 'w' },
 ];
+const screens = screensFor(TC5);
+const TC15: TimeControl = { id: 'bullet-15s', label: '15 sec', initialSeconds: 15, incrementSeconds: 0, category: 'bullet' };
 
 describe('a running 2-player clock', () => {
   beforeEach(() => {
@@ -180,5 +182,19 @@ describe('a running 2-player clock', () => {
     // 5:00 -> 4:50: exactly one of the two lines ran, by exactly ten seconds
     expect(result.lastLines.filter((line) => line.endsWith('4:50'))).toHaveLength(1);
     expect(result.lastLines.filter((line) => line.endsWith('5:00'))).toHaveLength(1);
+  });
+
+  // Command #73: under 10 s the running clock shows tenths, and still only its own text re-renders (the screen's header never does).
+  it.each(screensFor(TC15))('$name: a 15 s clock changes once a second down to 10 s, then in tenths, and the screen is still not rendered again', async ({ mount }) => {
+    const result = await measure(mount);
+    process.stdout.write(`[clock-measure tenths] screen renders ${result.screenRenders}; text changes ${result.clockChanges.length} at ${JSON.stringify(result.clockChanges)}\n`);
+    expect(result.screenRenders).toBe(0);
+    // 15 -> 10 s: one change a second on the whole second, exactly as above 10 s always did
+    expect(result.clockChanges.slice(0, 5)).toEqual([1000, 2000, 3000, 4000, 5000]);
+    // under 10 s: a new text at (almost) every 250 ms step - several a second, never fewer than the whole-second phase gave
+    expect(result.clockChanges.length).toBeGreaterThan(5 + 12);
+    // 10 s played: the running side has exactly 5.0 s left, shown with its tenth; the other side is still at its full 15 s, whole seconds
+    expect(result.lastLines.filter((line) => line.endsWith(': 0:05.0'))).toHaveLength(1);
+    expect(result.lastLines.filter((line) => line.endsWith(': 0:15'))).toHaveLength(1);
   });
 });

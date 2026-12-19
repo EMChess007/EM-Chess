@@ -20,6 +20,9 @@ Online (matchmaking, challenges, all time controls) + tournaments + rules sheet 
   purpose: "add the e2e label when the PR is ready"); the session that finishes the variant adds it as its LAST step: `gh pr edit <n> --add-label e2e`.
 - Never rerun a job, never start a workflow by hand (nightly included) unless the user asks, never wait on or poll CI.
 
+## CLOCKS (command #73)
+Every clock the variant draws goes through the shared formatter in `src/logic/time.ts` (`formatClock` / `formatClockSeconds`): whole seconds from 10 s up, tenths under it ("0:07.4"). A 2-player clock reuses `ClockText` + `runClockTicker`; never format time by hand (`clockFormat.test.ts` scans for it). See CHECKLIST.md, "new game variant".
+
 ## BEFORE EVERY PUSH
 - Run the FULL `npx vitest run --project logic` (source-scan pins break when a variant is added) + `npm run typecheck`; dom tests of the touched screens.
 - Frontend tests never read `backend/` files (CI checks out the app only).

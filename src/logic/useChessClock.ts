@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClockStore, type ClockStore } from './clockStore';
+import { runClockTicker } from './clockTicker';
+import { CLOCK_TENTHS_TICK_LOCAL_MS } from './time';
 import type { PieceColor } from '../types/chess';
 import type { TimeControl } from '../types/timeControl';
 
@@ -65,12 +67,8 @@ export function useChessClock(
 
   useEffect(() => {
     if (!hasClock || isOver || !autoTick) return;
-    const interval = setInterval(() => {
-      if (flagRef.current) return;
-      store.setSeconds(turn, Math.max(0, store.getSeconds(turn) - 1));
-      settle();
-    }, 1000);
-    return () => clearInterval(interval);
+    // once a second from 10 s up, every CLOCK_TENTHS_TICK_LOCAL_MS under it (command #73, clockTicker.ts); a fallen flag stops the deduction
+    return runClockTicker(store, turn, CLOCK_TENTHS_TICK_LOCAL_MS, settle, () => flagRef.current !== null);
   }, [turn, hasClock, isOver, autoTick, store, settle]);
 
   // A clock that starts (or is reset) at 0 is already out.

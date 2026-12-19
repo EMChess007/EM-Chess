@@ -35,7 +35,7 @@ interface FourPlayerSpectatorScreenProps {
 export default function FourPlayerSpectatorScreen({ authToken, roomId, onExit }: FourPlayerSpectatorScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
-  const { view, connection, problem, chat, chatUnread, now, markChatRead } = useFourPlayerOnlineGame(authToken, { kind: 'spectator', roomId });
+  const { view, connection, problem, chat, chatUnread, now, nowSource, markChatRead } = useFourPlayerOnlineGame(authToken, { kind: 'spectator', roomId });
   const [viewSeat, setViewSeat] = useState<Seat>(0);
   const [chatOpen, setChatOpen] = useState(false);
   const gains = useScoreGains(view?.state ?? null, !!view && view.variant === 'chaturaji'); // Chaturaji: the "+N" of the seat that scored
@@ -70,7 +70,7 @@ export default function FourPlayerSpectatorScreen({ authToken, roomId, onExit }:
           </View>
         }
       >
-        <FourPlayerSeatStrip state={view.state} clock={displayClock(view, now)} labels={seatLabels(view, now)} gains={gains} />
+        <FourPlayerSeatStrip state={view.state} clock={displayClock(view, now)} labels={seatLabels(view, now)} gains={gains} live={{ source: nowSource, view }} />
         <Text style={[styles.status, { color: view.gameOver ? colors.gold : colors.text }]}>{describeStatus(view)}</Text>
         {connection === 'reconnecting' && <Text style={styles.warning}>Connection lost — trying to reconnect...</Text>}
         {connection === 'unavailable' && <Text style={styles.problem}>{problem ?? 'This game is no longer available.'}</Text>}

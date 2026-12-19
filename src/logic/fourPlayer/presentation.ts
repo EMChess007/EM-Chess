@@ -46,15 +46,7 @@ export function shortController(controller: SeatController): string {
   return controller.kind === 'human' ? 'Human' : `Bot ${controller.elo}`;
 }
 
-/** The clock under a seat's name: "m:ss" ("h:mm:ss" past an hour), rounded UP so a seat is never shown 0:00 while it still has time. */
-export function formatSeatClock(seconds: number): string {
-  const total = Math.max(0, Math.ceil(seconds - 1e-9));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  const ss = String(secs).padStart(2, '0');
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${ss}` : `${minutes}:${ss}`;
-}
+// The clock under a seat's name is drawn by FourPlayerSeatStrip through the app-wide formatter (logic/time.ts `formatClock`, command #73): no formatter of its own lives here any more.
 
 /** The line under the final ranking explaining why the game ended. */
 export function describeResultReason(reason: FourPlayerResult['reason']): string {

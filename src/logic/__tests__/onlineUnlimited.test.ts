@@ -64,7 +64,7 @@ describe('No time limit — wiring (no React Native renderer available)', () => 
     expect(online.match(/showTime=\{hasClock\}/g)).toHaveLength(2);
     expect(online).not.toContain('formatTime(');
     const clockText = read('components/ClockText.tsx');
-    expect(clockText).toContain("showTime ? `: ${formatTime(store.getSeconds(color))}` : ''");
+    expect(clockText).toContain("showTime ? `: ${formatClockSeconds(store.getSeconds(color))}` : ''");
   });
 
   it('the spectator screen hides the clock too', () => {
