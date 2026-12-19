@@ -1,7 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { keepsRecordOnLoadingExit, leaveGivesSeatUp, LEAVE_RESIGN_WAIT_MS, resignOnLeave } from '../leaveSeat';
+import {
+  keepsRecordOnLoadingExit,
+  leaveAfterRejoin,
+  leaveGivesSeatUp,
+  LEAVE_LIVE_GAME_RESIGN,
+  LEAVE_LIVE_GAME_STAY,
+  LEAVE_LIVE_GAME_TITLE,
+  LEAVE_REJOIN_WAIT_MS,
+  LEAVE_RESIGN_WAIT_MS,
+  menuAsksFirst,
+  resignOnLeave,
+} from '../leaveSeat';
 import { ACCOUNT_BUSY_FREE_HELP, ACCOUNT_BUSY_PLAYING_PREFIX, ACCOUNT_BUSY_REJOIN_LABEL, accountBusyOffer, isAccountBusyPlaying } from '../accountBusy';
 
 // command #70b: leaving a live game as a decision gives the seat up on the server (logic/leaveSeat.ts); the "already playing" refusal offers what frees it (accountBusy.ts)
@@ -71,9 +82,84 @@ describe('leaving a live 2-player game', () => {
     const exit = online.slice(online.indexOf('const handleExit = '), online.indexOf('const handleResign = '));
     expect(exit).toMatch(/leaveGivesSeatUp\(\{ gameOver: gameOver !== null, seatTakenOver, reason \}\)/);
     expect(exit).toMatch(/releaseSocket\(\)/);
-    expect(exit).toMatch(/resignOnLeave\(leaving, match\.roomId/);
+    expect(exit).toMatch(/leaveAfterRejoin\(leaving, match, seatOnSocketRef\.current/);
+    // command #70c: the header's "‹ Menu" goes through the confirmation; the game-over card's exit does not
+    expect(online).toMatch(/onBack=\{handleMenu\}\s+backLabel="‹ Menu"/);
+    expect(online).toMatch(/onNewGame=\{\(\) => handleExit\(\)\}/);
     expect(src('FourPlayerOnlineGameScreen.tsx')).toMatch(/leaveNow\(keepsRecordOnLoadingExit\(connection, problem\)\)/);
     expect(src('BughouseOnlineGameScreen.tsx')).toMatch(/leaveNow\(keepsRecordOnLoadingExit\(connection, problem\)\)/);
+  });
+});
+
+describe('command #70c: the "‹ Menu" confirmation and a resign that waits for the rejoin', () => {
+  type Sent = { event: string; payload: unknown; ack: (res: unknown) => void };
+  function leaveSocket() {
+    const sent: Sent[] = [];
+    return { sent, emit: (event: 'resign' | 'rejoin_game', payload: { roomId: string; playerToken?: string }, ack: (res: never) => void) => sent.push({ event, payload, ack: ack as (res: unknown) => void }) };
+  }
+  const STATE = { ok: true, state: { fen: 'x', turn: 'w', color: 'w', whiteMs: 1, blackMs: 1, moves: [], opponentConnected: true } };
+
+  it('asks only in a live game that is still there; the texts are the owner\'s', () => {
+    expect(menuAsksFirst({ gameOver: false, seatTakenOver: false, connection: 'connected' })).toBe(true);
+    expect(menuAsksFirst({ gameOver: false, seatTakenOver: false, connection: 'reconnecting' })).toBe(true);
+    expect(menuAsksFirst({ gameOver: false, seatTakenOver: false, connection: 'unavailable' })).toBe(false);
+    expect(menuAsksFirst({ gameOver: true, seatTakenOver: false, connection: 'connected' })).toBe(false);
+    expect(menuAsksFirst({ gameOver: false, seatTakenOver: true, connection: 'connected' })).toBe(false);
+    expect([LEAVE_LIVE_GAME_TITLE, LEAVE_LIVE_GAME_RESIGN, LEAVE_LIVE_GAME_STAY]).toEqual(['Resign and leave?', 'Resign', 'Stay']);
+  });
+
+  it('a confirmed seat resigns at once', () => {
+    const s = leaveSocket();
+    let done = 0;
+    leaveAfterRejoin(s, { roomId: 'r', playerToken: 't' }, { kind: 'confirmed' }, () => {}, () => done++, () => 0);
+    expect(s.sent.map((x) => x.event)).toEqual(['resign']);
+    s.sent[0].ack({ ok: true });
+    expect(done).toBe(1);
+  });
+
+  it('a pending rejoin: the resign waits for its answer; answered without the game -> no resign', async () => {
+    let answer: (v: boolean) => void = () => {};
+    const s = leaveSocket();
+    leaveAfterRejoin(s, { roomId: 'r', playerToken: 't' }, { kind: 'pending', answered: new Promise((r) => (answer = r)) }, () => {}, () => {}, () => 0);
+    expect(s.sent).toHaveLength(0);
+    answer(true);
+    await Promise.resolve();
+    expect(s.sent.map((x) => x.event)).toEqual(['resign']);
+
+    let no: (v: boolean) => void = () => {};
+    const t = leaveSocket();
+    let done = 0;
+    leaveAfterRejoin(t, { roomId: 'r', playerToken: 't' }, { kind: 'pending', answered: new Promise((r) => (no = r)) }, () => {}, () => done++, () => 0);
+    no(false);
+    await Promise.resolve();
+    expect(t.sent).toHaveLength(0);
+    expect(done).toBe(1);
+  });
+
+  it('bounded: no rejoin answer within 5000 ms -> it resigns anyway, once', async () => {
+    expect(LEAVE_REJOIN_WAIT_MS).toBe(5000);
+    const timers: { fn: () => void; ms: number }[] = [];
+    let answer: (v: boolean) => void = () => {};
+    const s = leaveSocket();
+    const lines: string[] = [];
+    leaveAfterRejoin(s, { roomId: 'r', playerToken: 't' }, { kind: 'pending', answered: new Promise((r) => (answer = r)) }, (l) => lines.push(l), () => {}, (fn, ms) => timers.push({ fn, ms }));
+    expect(timers[0].ms).toBe(5000);
+    timers[0].fn();
+    expect(s.sent.map((x) => x.event)).toEqual(['resign']);
+    expect(lines.some((l) => /no answer to the rejoin within 5000 ms/.test(l))).toBe(true);
+    answer(true); // a late answer does not resign twice
+    await Promise.resolve();
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it('an unconfirmed socket asks rejoin_game itself (with the token), then resigns after the answer', async () => {
+    const s = leaveSocket();
+    leaveAfterRejoin(s, { roomId: 'r', playerToken: 'tok' }, { kind: 'unconfirmed' }, () => {}, () => {}, () => 0);
+    expect(s.sent.map((x) => [x.event, x.payload])).toEqual([['rejoin_game', { roomId: 'r', playerToken: 'tok' }]]);
+    s.sent[0].ack(STATE);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(s.sent.map((x) => x.event)).toEqual(['rejoin_game', 'resign']);
   });
 });
 

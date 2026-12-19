@@ -4,7 +4,16 @@ import { Pressable } from '../components/AppPressable';
 import { Text, TextInput } from '../components/AppText';
 import { connectSocket, disconnectSocket, releaseSocket } from '../api/socket';
 import { classifyRejoinAck } from '../logic/onlineRejoin';
-import { leaveGivesSeatUp, resignOnLeave } from '../logic/leaveSeat';
+import {
+  LEAVE_LIVE_GAME_MESSAGE,
+  LEAVE_LIVE_GAME_RESIGN,
+  LEAVE_LIVE_GAME_STAY,
+  LEAVE_LIVE_GAME_TITLE,
+  leaveAfterRejoin,
+  leaveGivesSeatUp,
+  menuAsksFirst,
+  type SeatOnSocket,
+} from '../logic/leaveSeat';
 import { getTurnFromFen } from '../logic/boardEditor';
 import { appAlert } from '../components/AppAlert';
 import CapturedPieces from '../components/CapturedPieces';
@@ -193,6 +202,8 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
   const seatTakenOverRef = useRef(false);
   const [seatTakenOver, setSeatTakenOver] = useState(false);
   const resumeRef = useRef(resume === true);
+  // What the server knows of this socket's seat (logic/leaveSeat.ts SeatOnSocket): a decision exit resigns only once the socket holds it (command #70c).
+  const seatOnSocketRef = useRef<SeatOnSocket>(resume ? { kind: 'unconfirmed' } : { kind: 'confirmed' });
   const onGameEndedRef = useRef(onGameEnded);
   onGameEndedRef.current = onGameEnded;
   const tournamentIdRef = useRef(tournamentId);
@@ -437,6 +448,7 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
     const handleDisconnect = () => {
       if (seatTakenOverRef.current) return;
       logDiagnostic(`[Multiplayer] own connection dropped (room ${match.roomId})`);
+      seatOnSocketRef.current = { kind: 'unconfirmed' }; // the restored connection is a new socket: it holds the seat only after its rejoin
       setConnectionState('reconnecting');
     };
 
@@ -459,11 +471,15 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
       }
       if (seatTakenOverRef.current) return; // the seat is another connection's now: never take it back from here
       logDiagnostic(`[Multiplayer] own connection restored, rejoining (room ${match.roomId})`);
+      let settleSeat: (seated: boolean) => void = () => {};
+      seatOnSocketRef.current = { kind: 'pending', answered: new Promise<boolean>((resolve) => (settleSeat = resolve)) };
       socket.emit(
         'rejoin_game',
         { roomId: match.roomId, playerToken: match.playerToken },
         (ack: RejoinAck) => {
           const outcome = classifyRejoinAck(ack);
+          seatOnSocketRef.current = outcome.kind === 'state' ? { kind: 'confirmed' } : { kind: 'unconfirmed' };
+          settleSeat(outcome.kind === 'state');
           logDiagnostic(
             `[Multiplayer] rejoin_game ${
               outcome.kind === 'state' ? 'succeeded' : outcome.kind === 'finished' ? `found the game already ended (${outcome.gameOver.reason})` : `failed: ${outcome.error}`
@@ -832,11 +848,25 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
     // Leaving a live game is a decision (App.tsx drops the rejoin record): give the seat up on the server too, or the account stays seated and can
     // neither queue again nor rejoin (one account, one seat - logic/leaveSeat.ts). The old connection is closed only after the server answered (bounded);
     // a disconnect alone keeps the seat.
+    // A socket that does not hold the seat yet (a resumed game, a restored connection) rejoins first and resigns after the answer (command #70c, leaveAfterRejoin).
     if (leaveGivesSeatUp({ gameOver: gameOver !== null, seatTakenOver, reason })) {
       const leaving = keepSocketAlive ? connectSocket(authToken) : releaseSocket();
-      if (leaving) resignOnLeave(leaving, match.roomId, logDiagnostic, keepSocketAlive ? undefined : () => leaving.disconnect());
+      if (leaving) leaveAfterRejoin(leaving, match, seatOnSocketRef.current, logDiagnostic, keepSocketAlive ? undefined : () => leaving.disconnect());
     } else if (!keepSocketAlive) disconnectSocket();
     onExit(reason);
+  };
+
+  // "‹ Menu" (command #70c, the owner's decision): out of a LIVE game it asks first - Resign leaves as above, Stay does nothing. A finished game, a taken-over seat and a
+  // game the server no longer has leave at once.
+  const handleMenu = () => {
+    if (!menuAsksFirst({ gameOver: gameOver !== null, seatTakenOver, connection: connectionState })) {
+      handleExit();
+      return;
+    }
+    appAlert(LEAVE_LIVE_GAME_TITLE, LEAVE_LIVE_GAME_MESSAGE, [
+      { text: LEAVE_LIVE_GAME_STAY, style: 'cancel' },
+      { text: LEAVE_LIVE_GAME_RESIGN, style: 'destructive', onPress: () => handleExit() },
+    ]);
   };
 
   const handleResign = () => {
@@ -1024,7 +1054,7 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
                                   ? 'From Position'
                                   : undefined
         }
-        onBack={() => handleExit()}
+        onBack={handleMenu}
         backLabel="‹ Menu"
       />
       <MoveListStrip

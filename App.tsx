@@ -662,6 +662,7 @@ export default function App() {
     content = (
       <MatchmakingScreen
         authToken={token}
+        findSavedGame={findSavedGame}
         timeControl={screen.timeControl}
         variant={screen.variant}
         onMatchFound={(match) => setScreen({ name: 'onlineGame', token, match })}
@@ -1107,6 +1108,7 @@ export default function App() {
     content = (
       <BughouseRoomScreen
         authToken={token}
+        findSavedGame={findSavedGame}
         mode={mode}
         onMatchFound={(match, label) => {
           setBughouseResume(null);
@@ -1120,6 +1122,7 @@ export default function App() {
     content = (
       <BughouseMatchmakingScreen
         authToken={token}
+        findSavedGame={findSavedGame}
         timeControl={bughouseTimeControlOf(timeControl)}
         timeControlLabel={timeControl.label}
         onMatchFound={(match) => {
@@ -1155,6 +1158,7 @@ export default function App() {
     content = (
       <FourPlayerRoomScreen
         authToken={token}
+        findSavedGame={findSavedGame}
         mode={mode}
         onMatchFound={(match) => {
           setFourResume(null);
@@ -1175,6 +1179,7 @@ export default function App() {
       <FourPlayerMatchmakingScreen
         variant={variant}
         authToken={token}
+        findSavedGame={findSavedGame}
         timeControl={timeControl}
         onMatchFound={(match) => {
           setFourResume(null);

@@ -79,6 +79,7 @@ describe('every online scenario that starts a game ends it (lib/endGame.mjs)', (
     const friend = body('friendRoom');
     expect(friend.indexOf("endOnlineGame(dev, { id: 'bughouse-resign' })")).toBeGreaterThan(friend.indexOf('Start with bots: the game screen did not appear'));
     expect(body('fourFriendRoom')).toMatch(/endOnlineGame\(dev, \{ text: 'Resign' \}\)/);
-    expect(body('premoveNotice')).toMatch(/runSteps\(\[\{ text: '‹ Menu' \}\]\)/);
+    // (command #70c) "‹ Menu" out of a live game asks "Resign and leave?" first: the scenario answers Resign
+    expect(body('premoveNotice')).toMatch(/runSteps\(\[\{ text: '‹ Menu' \}, \{ text: 'Resign' \}\]\)/);
   });
 });

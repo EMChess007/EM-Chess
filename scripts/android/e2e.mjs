@@ -1960,9 +1960,9 @@ async function premoveNotice(dev) {
     }
     await dev.snapshot('premove-notice');
     // (command #70b) the game is left through the app's real exit, "‹ Menu": leaving a live 2-player game is a decision, the app resigns it (logic/leaveSeat.ts),
-    // so the account is free for whatever runs next (one account, one seat)
+    // so the account is free for whatever runs next (one account, one seat). (command #70c) "‹ Menu" out of a live game asks "Resign and leave?" first: Resign.
     try {
-      await dev.runSteps([{ text: '‹ Menu' }]);
+      await dev.runSteps([{ text: '‹ Menu' }, { text: 'Resign' }]);
     } catch (e) {
       issues.push(`the game could not be left through "‹ Menu": ${String(e.message).slice(0, 160)}`);
     }

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchFoundPayload } from '../../types/multiplayer';
 import OnlineGameScreen from '../OnlineGameScreen';
+import AppAlertHost from '../../components/AppAlert';
 
 /**
  * Command #68 (TODO "Rejoin ... two known limits"), the 2-player online screen, rendered with a scripted fake socket:
@@ -20,6 +21,9 @@ const h = vi.hoisted(() => {
     listeners: new Map<string, Listener[]>(),
     ioListeners: new Map<string, Listener[]>(),
     acks: new Map<string, unknown>(),
+    // (command #70c) events whose answer the test gives later (a rejoin still in flight): their callbacks wait here
+    hold: new Set<string>(),
+    held: [] as { event: string; cb: (...args: unknown[]) => void }[],
   };
 });
 vi.mock('expo-clipboard', () => ({ setStringAsync: async () => {}, getStringAsync: async () => '' }));
@@ -70,7 +74,10 @@ vi.mock('../../api/socket', () => {
     },
     emit: (event: string, payload: Record<string, unknown>, cb?: (...args: unknown[]) => void) => {
       h.emits.push({ event, payload });
-      if (typeof cb === 'function') cb(h.acks.get(event) ?? { ok: true });
+      if (typeof cb === 'function') {
+        if (h.hold.has(event)) h.held.push({ event, cb });
+        else cb(h.acks.get(event) ?? { ok: true });
+      }
       return socket;
     },
     timeout: () => ({
@@ -97,6 +104,14 @@ const flush = async (ms = 0) => {
   });
 };
 const sent = (event: string) => h.emits.filter((e) => e.event === event);
+/** The screen plus the app's dialog host (the "‹ Menu" confirmation is an appAlert, command #70c). */
+const renderWithAlerts = (ui: React.ReactElement) =>
+  render(
+    <>
+      {ui}
+      <AppAlertHost />
+    </>
+  );
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MESSAGE = 'This game was opened on another tab or device signed in to your account. It continues there.';
@@ -137,6 +152,8 @@ beforeEach(() => {
   h.listeners.clear();
   h.ioListeners.clear();
   h.acks.clear();
+  h.hold.clear();
+  h.held.length = 0;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -175,17 +192,19 @@ describe('2-player online: the seat is taken over by another tab / device of the
 
   it('an ordinary exit passes no reason (App clears the rejoin record as before)', async () => {
     const exits: unknown[] = [];
-    render(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
     await flush(50);
     fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
     expect(exits).toEqual([undefined]);
   });
 
   it('command #70b: "‹ Menu" out of a LIVE game gives the seat up - resign for the room, and the connection closes only after its answer', async () => {
-    render(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={() => {}} onAnalyze={() => {}} />);
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={() => {}} onAnalyze={() => {}} />);
     await flush(50);
     const before = h.emits.length;
     fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
     const after = h.emits.slice(before).map((e) => e.event);
     expect(after).toEqual(['resign', '(disconnect)']);
     expect(sent('resign').at(-1)?.payload).toEqual({ roomId: classicMatch().roomId });
@@ -199,6 +218,113 @@ describe('2-player online: the seat is taken over by another tab / device of the
     const before = sent('resign').length;
     fireEvent.click(screen.getByTestId('online-seat-taken-over-exit'));
     expect(sent('resign')).toHaveLength(before);
+  });
+});
+
+describe('2-player online: "‹ Menu" out of a live game asks "Resign and leave?" first (command #70c, the owner\'s decision)', () => {
+  it('a LIVE game shows the dialog; Stay sends nothing and stays; Resign sends resign, then leaves', async () => {
+    const exits: unknown[] = [];
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
+    await flush(50);
+    const before = h.emits.length;
+    fireEvent.click(screen.getByText('‹ Menu'));
+    expect(screen.getByText('Resign and leave?')).toBeTruthy();
+    expect(screen.getByText('Leaving a game in progress resigns it: it ends as a loss.')).toBeTruthy();
+    expect(h.emits.length).toBe(before); // asking sends nothing
+    expect(exits).toEqual([]);
+
+    fireEvent.click(screen.getByText('Stay'));
+    await flush();
+    expect(screen.queryByText('Resign and leave?')).toBeNull();
+    expect(h.emits.length).toBe(before); // Stay: nothing at all
+    expect(exits).toEqual([]);
+    expect(screen.getByText('Your turn')).toBeTruthy(); // still in the game
+
+    fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
+    expect(h.emits.slice(before).map((e) => e.event)).toEqual(['resign', '(disconnect)']);
+    expect(exits).toEqual([undefined]);
+  });
+
+  it('a FINISHED game leaves at once: no dialog, no resign', async () => {
+    const exits: unknown[] = [];
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
+    await flush(50);
+    serverEmit('game_over', { reason: 'resignation', winner: 'b' });
+    await flush();
+    fireEvent.click(screen.getAllByText('‹ Menu')[0]);
+    expect(screen.queryByText('Resign and leave?')).toBeNull();
+    expect(sent('resign')).toHaveLength(0);
+    expect(exits).toEqual([undefined]);
+  });
+
+  it('a game the server no longer has (rejoin unavailable) leaves at once: no dialog, no resign', async () => {
+    h.acks.set('rejoin_game', { ok: false, error: 'The game was not found or has already ended.' });
+    const exits: unknown[] = [];
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} resume onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
+    await flush(50);
+    fireEvent.click(screen.getAllByText('‹ Menu')[0]);
+    expect(screen.queryByText('Resign and leave?')).toBeNull();
+    expect(exits).toEqual([undefined]);
+  });
+});
+
+describe('2-player online: Resign before the rejoin is answered waits for the answer (command #70c, #70b TODO)', () => {
+  it('a resumed game whose rejoin is in flight: the resign goes out only AFTER the rejoin answer, then the connection closes', async () => {
+    h.hold.add('rejoin_game');
+    const exits: unknown[] = [];
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} resume onExit={(reason) => exits.push(reason)} onAnalyze={() => {}} />);
+    await flush(50);
+    expect(sent('rejoin_game')).toHaveLength(1);
+    fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
+    expect(exits).toEqual([undefined]); // the player has left the screen
+    expect(sent('resign')).toHaveLength(0); // ...but the server would refuse a resign from a socket that has not rejoined yet
+    await flush(1000);
+    expect(sent('resign')).toHaveLength(0);
+
+    h.held.find((x) => x.event === 'rejoin_game')!.cb(REJOIN_STATE_ACK);
+    await flush();
+    expect(h.emits.map((e) => e.event).filter((e) => e === 'rejoin_game' || e === 'resign' || e === '(disconnect)')).toEqual(['rejoin_game', 'resign', '(disconnect)']);
+    expect(sent('resign')[0].payload).toEqual({ roomId: ROOM });
+  });
+
+  it('the wait is bounded: no rejoin answer within 5000 ms -> it resigns anyway', async () => {
+    h.hold.add('rejoin_game');
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} resume onExit={() => {}} onAnalyze={() => {}} />);
+    await flush(50);
+    fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
+    await flush(4999);
+    expect(sent('resign')).toHaveLength(0);
+    await flush(1);
+    expect(sent('resign')).toHaveLength(1);
+  });
+
+  it('a rejoin answered "the game already ended" sends no resign (nothing is left to give up)', async () => {
+    h.hold.add('rejoin_game');
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} resume onExit={() => {}} onAnalyze={() => {}} />);
+    await flush(50);
+    fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
+    h.held[0].cb({ ok: false, finished: true, gameOver: { reason: 'timeout', winner: 'b' } });
+    await flush(6000);
+    expect(sent('resign')).toHaveLength(0);
+    expect(sent('(disconnect)')).toHaveLength(1);
+  });
+
+  it('a dropped connection (no rejoin asked on the new socket yet): the exit rejoins first, then resigns', async () => {
+    renderWithAlerts(<OnlineGameScreen authToken="t" match={classicMatch()} onExit={() => {}} onAnalyze={() => {}} />);
+    await flush(50);
+    h.acks.set('rejoin_game', REJOIN_STATE_ACK);
+    serverEmit('disconnect');
+    await flush();
+    const before = h.emits.length;
+    fireEvent.click(screen.getByText('‹ Menu'));
+    fireEvent.click(screen.getByText('Resign'));
+    await flush();
+    expect(h.emits.slice(before).map((e) => e.event)).toEqual(['rejoin_game', 'resign', '(disconnect)']);
+    expect(h.emits[before].payload).toEqual({ roomId: ROOM, playerToken: 'token' });
   });
 });
 

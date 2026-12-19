@@ -8,7 +8,18 @@ import { accountBusyOffer, isAccountBusyPlaying, type AccountBusyOffer, type Fin
  * A screen's error line, as the server words it - plus, for "This account is already playing a game on another device", what frees the seat (logic/accountBusy.ts):
  * "Return to your game" when this device has the game's rejoin record, else how to free it. Any other error is shown exactly as before.
  */
-export default function AccountBusyError({ error, style, findSavedGame }: { error: string; style: StyleProp<TextStyle>; findSavedGame?: FindSavedGame }) {
+export default function AccountBusyError({
+  error,
+  style,
+  findSavedGame,
+  testID,
+}: {
+  error: string;
+  style: StyleProp<TextStyle>;
+  findSavedGame?: FindSavedGame;
+  /** The error line's own testID (the screens' existing ids stay on the sentence itself: command #70c). */
+  testID?: string;
+}) {
   const busy = isAccountBusyPlaying(error);
   const [offer, setOffer] = useState<AccountBusyOffer | null>(null);
   useEffect(() => {
@@ -29,7 +40,9 @@ export default function AccountBusyError({ error, style, findSavedGame }: { erro
 
   return (
     <View testID="account-busy-error">
-      <Text style={style}>{error}</Text>
+      <Text style={style} testID={testID}>
+        {error}
+      </Text>
       {busy && offer?.kind === 'help' && (
         <Text style={style} testID="account-busy-help">
           {offer.text}

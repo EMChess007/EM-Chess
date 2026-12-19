@@ -164,6 +164,32 @@ describe('every wait ends', () => {
     expect(screen.getByTestId('bughouse-queue-back')).toBeTruthy();
   });
 
+  // Command #70c: the "already playing" refusal offers what frees the seat here too (components/AccountBusyError.tsx), not only on Challenge a Friend
+  it('"already playing": "Return to your game" when this device has the record; how to free it when not', async () => {
+    const rejoin = vi.fn();
+    const first = render(<BughouseMatchmakingScreen authToken="t" timeControl={TC} timeControlLabel="1 min" onMatchFound={vi.fn()} onCancel={vi.fn()} findSavedGame={async () => rejoin} />);
+    answer('bug_join_queue', { ok: false, error: 'This account is already playing a game on another device. Rejoin that game or finish it first.', reason: 'invalidRequest' });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(text('bughouse-queue-error')).toBe('This account is already playing a game on another device. Rejoin that game or finish it first.');
+    fireEvent.click(screen.getByText('Return to your game'));
+    expect(rejoin).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    socket = new FakeBugSocket();
+    fake.socket = socket;
+    render(<BughouseMatchmakingScreen authToken="t" timeControl={TC} timeControlLabel="1 min" onMatchFound={vi.fn()} onCancel={vi.fn()} findSavedGame={async () => null} />);
+    answer('bug_join_queue', { ok: false, error: 'This account is already playing a game on another device. Rejoin that game or finish it first.', reason: 'invalidRequest' });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(text('account-busy-help')).toMatch(/resign that game on the device that plays it/);
+    expect(screen.queryByText('Return to your game')).toBeNull();
+  });
+
   it('an answer that arrives after Cancel is ignored', () => {
     const { onCancel } = renderQueue();
     fireEvent.click(screen.getByTestId('bughouse-queue-cancel'));

@@ -12,6 +12,8 @@ import type { BughouseTimeControl } from '../logic/bughouse/rules';
 import { validateBugJoinQueue, type BugAck, type BugMatchFoundPayload, type BugQueueUpdatePayload } from '../logic/bughouse/wire';
 import { viewFromMatchFound } from '../logic/bughouseOnline';
 import { describeQueue, fillSecondsLeft } from '../logic/bughouseOnlineUi';
+import AccountBusyError from '../components/AccountBusyError';
+import type { FindSavedGame } from '../logic/accountBusy';
 
 interface BughouseMatchmakingScreenProps {
   authToken: string;
@@ -20,6 +22,8 @@ interface BughouseMatchmakingScreenProps {
   timeControlLabel: string;
   onMatchFound: (match: BugMatchFoundPayload) => void;
   onCancel: () => void;
+  /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
+  findSavedGame?: FindSavedGame;
 }
 
 /**
@@ -30,7 +34,7 @@ interface BughouseMatchmakingScreenProps {
  * never a spinner that outlives the request. A refusal from the server (already in a game, already queued) is shown as it is, with a way back. A dropped connection drops the player out of
  * the server's queue, so a reconnect joins again by itself.
  */
-export default function BughouseMatchmakingScreen({ authToken, timeControl, timeControlLabel, onMatchFound, onCancel }: BughouseMatchmakingScreenProps) {
+export default function BughouseMatchmakingScreen({ authToken, timeControl, timeControlLabel, onMatchFound, onCancel, findSavedGame }: BughouseMatchmakingScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [failure, setFailure] = useState<{ kind: 'unreachable' } | { kind: 'refused'; text: string } | null>(null);
@@ -125,9 +129,7 @@ export default function BughouseMatchmakingScreen({ authToken, timeControl, time
         </>
       ) : failure?.kind === 'refused' ? (
         <>
-          <Text style={styles.errorText} testID="bughouse-queue-error">
-            {failure.text}
-          </Text>
+          <AccountBusyError error={failure.text} style={styles.errorText} findSavedGame={findSavedGame} testID="bughouse-queue-error" />
           <Pressable style={styles.button} onPress={handleCancel} testID="bughouse-queue-back">
             <Text style={styles.buttonText}>Back to menu</Text>
           </Pressable>
