@@ -28,7 +28,7 @@ import { computeCapturedMaterial, materialValue } from '../logic/material';
 import { playMoveSound } from '../logic/moveSounds';
 import { lookupOpening } from '../logic/openings';
 import { THREE_CHECK_TARGET, getThreeCheckCounts, getThreeCheckWinner } from '../logic/threeCheck';
-import { formatTime } from '../logic/time';
+import ClockText from '../components/ClockText';
 import { parseUciMove } from '../logic/uciMove';
 import { useChessClock } from '../logic/useChessClock';
 import { START_FEN } from '../types/chess';
@@ -305,7 +305,6 @@ export default function EngineVsEngineGameScreen({
   const bottomColor: PieceColor = flipped ? 'b' : 'w';
   const playerInfo = (color: PieceColor) => ({
     label: color === c1 ? engine1.name : engine2.name,
-    seconds: color === 'w' ? clock.whiteSeconds : clock.blackSeconds,
     captured: color === 'w' ? whiteCaptured : blackCaptured,
     iconColor: (color === 'w' ? 'b' : 'w') as PieceColor,
     advantage: color === 'w' ? (materialDiff > 0 ? materialDiff : 0) : materialDiff < 0 ? -materialDiff : 0,
@@ -374,10 +373,14 @@ export default function EngineVsEngineGameScreen({
         {engineError && <EngineErrorRow message={engineError} onRetry={engineRetry.retry} testIDPrefix="eve-engine" />}
 
         <View style={styles.playerRow}>
-          <Text style={[styles.clock, turn === topColor && !gameOver && styles.clockActive]}>
-            {top.label}{clock.hasClock ? `: ${formatTime(top.seconds)}` : ''}
-            {top.checks !== null ? ` · Checks: ${top.checks}/${THREE_CHECK_TARGET}` : ''}
-          </Text>
+          <ClockText
+            store={clock.store}
+            color={topColor}
+            label={top.label}
+            showTime={clock.hasClock}
+            suffix={top.checks !== null ? ` · Checks: ${top.checks}/${THREE_CHECK_TARGET}` : undefined}
+            style={[styles.clock, turn === topColor && !gameOver && styles.clockActive]}
+          />
           <CapturedPieces pieces={top.captured} color={top.iconColor} advantage={top.advantage} />
         </View>
 
@@ -397,10 +400,14 @@ export default function EngineVsEngineGameScreen({
         />
 
         <View style={styles.playerRow}>
-          <Text style={[styles.clock, turn === bottomColor && !gameOver && styles.clockActive]}>
-            {bottom.label}{clock.hasClock ? `: ${formatTime(bottom.seconds)}` : ''}
-            {bottom.checks !== null ? ` · Checks: ${bottom.checks}/${THREE_CHECK_TARGET}` : ''}
-          </Text>
+          <ClockText
+            store={clock.store}
+            color={bottomColor}
+            label={bottom.label}
+            showTime={clock.hasClock}
+            suffix={bottom.checks !== null ? ` · Checks: ${bottom.checks}/${THREE_CHECK_TARGET}` : undefined}
+            style={[styles.clock, turn === bottomColor && !gameOver && styles.clockActive]}
+          />
           <CapturedPieces pieces={bottom.captured} color={bottom.iconColor} advantage={bottom.advantage} />
         </View>
       </GameScreenBody>

@@ -59,7 +59,9 @@ import { toRatingCategory } from '../logic/rating';
 import { getRatings, recordRatedGame } from '../logic/ratingStorage';
 import { categoryForInitialSeconds } from '../logic/timeControls';
 import { THREE_CHECK_TARGET, getThreeCheckCounts } from '../logic/threeCheck';
-import { isUnlimitedClock, playerClockText } from '../logic/time';
+import { isUnlimitedClock } from '../logic/time';
+import ClockText from '../components/ClockText';
+import { createClockStore } from '../logic/clockStore';
 import { reattachTournamentParticipant } from '../logic/tournamentReattach';
 import { SEAT_TAKEN_OVER_EVENT, SEAT_TAKEN_OVER_MESSAGE, type SeatTakenOverPayload, isSeatTakeoverFor } from '../logic/seatTakeover';
 import { useE2eNoticeReport } from '../logic/useE2eNoticeReport';
@@ -172,8 +174,8 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
   // the authoritative values and only ever change on a server message (opponent moved, our own
   // move got acked, a reconnect resynced state), so without this the displayed clock would sit
   // frozen between those events instead of visibly ticking down like a real clock.
-  const [displayWhiteMs, setDisplayWhiteMs] = useState(match.whiteMs);
-  const [displayBlackMs, setDisplayBlackMs] = useState(match.blackMs);
+  // It lives in a store, not in state (command #72): a tick used to re-render this whole screen once a second; now only the two clock texts (ClockText) subscribe to it.
+  const [clockStore] = useState(() => createClockStore(match.whiteMs / 1000, match.blackMs / 1000));
   const [moveList, setMoveList] = useState<MoveRecord[]>([]);
   const [lastMoveSan, setLastMoveSan] = useState<string | null>(null);
   const [boardKey, setBoardKey] = useState(0);
@@ -230,11 +232,11 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
 
   // Resync the cosmetic display clocks the instant a fresh authoritative value arrives.
   useEffect(() => {
-    setDisplayWhiteMs(whiteMs);
-  }, [whiteMs]);
+    clockStore.setSeconds('w', whiteMs / 1000);
+  }, [whiteMs, clockStore]);
   useEffect(() => {
-    setDisplayBlackMs(blackMs);
-  }, [blackMs]);
+    clockStore.setSeconds('b', blackMs / 1000);
+  }, [blackMs, clockStore]);
 
   // Ticks the display clock down once a second for whichever side's turn it currently is — the
   // authoritative whiteMs/blackMs only update on a server message, so without this the shown
@@ -242,11 +244,10 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
   useEffect(() => {
     if (gameOver || connectionState !== 'connected' || isUnlimitedClock(match.timeControl.initialSeconds)) return;
     const interval = setInterval(() => {
-      if (turn === 'w') setDisplayWhiteMs((ms) => Math.max(0, ms - 1000));
-      else setDisplayBlackMs((ms) => Math.max(0, ms - 1000));
+      clockStore.setSeconds(turn, Math.max(0, clockStore.getSeconds(turn) - 1));
     }, 1000);
     return () => clearInterval(interval);
-  }, [turn, gameOver, connectionState]);
+  }, [turn, gameOver, connectionState, clockStore]);
 
   // Lets the socket-event effect below (stable deps, set up once) read the *current* fen when an
   // opponent_move arrives, without needing `fen` in its dependency array (which would tear down
@@ -982,8 +983,7 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
 
   const myName = 'You';
   const opponentName = 'Opponent';
-  const myMs = myColor === 'w' ? displayWhiteMs : displayBlackMs;
-  const opponentMs = myColor === 'w' ? displayBlackMs : displayWhiteMs;
+  const hasClock = !isUnlimitedClock(match.timeControl.initialSeconds);
   // Purely a display aid, derived from the same synced move list used everywhere else on this
   // screen — who actually WINS by reaching three checks is decided authoritatively by the server
   // (see handleGameOver's `gameOver.reason === 'threeCheck'`), never by this count.
@@ -1150,10 +1150,14 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
         {isReviewing && <Text style={styles.reviewingText}>Reviewing move history (not live)</Text>}
 
         <View style={styles.playerRow}>
-          <Text style={[styles.clock, turn === opponentColor && !gameOver && styles.clockActive]}>
-            {playerClockText(opponentName, opponentMs, match.timeControl.initialSeconds)}
-            {checkCounts ? ` · Checks: ${checkCounts[opponentColor]}/${THREE_CHECK_TARGET}` : ''}
-          </Text>
+          <ClockText
+            store={clockStore}
+            color={opponentColor}
+            label={opponentName}
+            showTime={hasClock}
+            suffix={checkCounts ? ` · Checks: ${checkCounts[opponentColor]}/${THREE_CHECK_TARGET}` : undefined}
+            style={[styles.clock, turn === opponentColor && !gameOver && styles.clockActive]}
+          />
           <CapturedPieces pieces={opponentCaptured} color={myColor} advantage={opponentAdvantage} />
         </View>
 
@@ -1194,10 +1198,14 @@ export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, 
         />
 
         <View style={styles.playerRow}>
-          <Text style={[styles.clock, turn === myColor && !gameOver && styles.clockActive]}>
-            {playerClockText(myName, myMs, match.timeControl.initialSeconds)}
-            {checkCounts ? ` · Checks: ${checkCounts[myColor]}/${THREE_CHECK_TARGET}` : ''}
-          </Text>
+          <ClockText
+            store={clockStore}
+            color={myColor}
+            label={myName}
+            showTime={hasClock}
+            suffix={checkCounts ? ` · Checks: ${checkCounts[myColor]}/${THREE_CHECK_TARGET}` : undefined}
+            style={[styles.clock, turn === myColor && !gameOver && styles.clockActive]}
+          />
           <CapturedPieces pieces={myCaptured} color={opponentColor} advantage={myAdvantage} />
         </View>
 

@@ -57,9 +57,14 @@ describe('No time limit — wiring (no React Native renderer available)', () => 
   it('the Online game screen never ticks or formats a clock for an unlimited game', () => {
     const online = read('screens/OnlineGameScreen.tsx');
     expect(online).toContain("connectionState !== 'connected' || isUnlimitedClock(match.timeControl.initialSeconds)");
-    expect(online).toContain('playerClockText(opponentName, opponentMs, match.timeControl.initialSeconds)');
-    expect(online).toContain('playerClockText(myName, myMs, match.timeControl.initialSeconds)');
+    // Command #72: the clock lines are ClockText (components/ClockText.tsx, which writes "name: m:ss" only when showTime is true), fed by `hasClock`.
+    expect(online).toContain('const hasClock = !isUnlimitedClock(match.timeControl.initialSeconds);');
+    expect(online).toContain('label={opponentName}');
+    expect(online).toContain('label={myName}');
+    expect(online.match(/showTime=\{hasClock\}/g)).toHaveLength(2);
     expect(online).not.toContain('formatTime(');
+    const clockText = read('components/ClockText.tsx');
+    expect(clockText).toContain("showTime ? `: ${formatTime(store.getSeconds(color))}` : ''");
   });
 
   it('the spectator screen hides the clock too', () => {
