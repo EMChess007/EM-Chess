@@ -53,7 +53,7 @@ import { computeCapturedMaterial, materialValue } from '../logic/material';
 import { playMoveSound } from '../logic/moveSounds';
 import { lookupOpening } from '../logic/openings';
 import { THREE_CHECK_TARGET, getThreeCheckCounts, getThreeCheckWinner } from '../logic/threeCheck';
-import { formatTime } from '../logic/time';
+import ClockText from '../components/ClockText';
 import { uciMoveToSan } from '../logic/uciMove';
 import { useChessClock } from '../logic/useChessClock';
 import { START_FEN } from '../types/chess';
@@ -788,11 +788,14 @@ export default function LocalGameScreen({
             )}
 
             <View style={styles.playerRow}>
-              <Text style={[styles.clock, turn === topColor && !gameOver && styles.clockActive]}>
-                {topColor === 'w' ? 'White' : 'Black'}
-                {clock.hasClock ? `: ${formatTime(topColor === 'w' ? clock.whiteSeconds : clock.blackSeconds)}` : ''}
-                {checkCounts ? ` · Checks: ${checkCounts[topColor]}/${THREE_CHECK_TARGET}` : ''}
-              </Text>
+              <ClockText
+                store={clock.store}
+                color={topColor}
+                label={topColor === 'w' ? 'White' : 'Black'}
+                showTime={clock.hasClock}
+                suffix={checkCounts ? ` · Checks: ${checkCounts[topColor]}/${THREE_CHECK_TARGET}` : undefined}
+                style={[styles.clock, turn === topColor && !gameOver && styles.clockActive]}
+              />
               <CapturedPieces pieces={top.captured} color={top.iconColor} advantage={top.advantage} />
             </View>
 
@@ -828,11 +831,14 @@ export default function LocalGameScreen({
             />
 
             <View style={styles.playerRow}>
-              <Text style={[styles.clock, turn === bottomColor && !gameOver && styles.clockActive]}>
-                {bottomColor === 'w' ? 'White' : 'Black'}
-                {clock.hasClock ? `: ${formatTime(bottomColor === 'w' ? clock.whiteSeconds : clock.blackSeconds)}` : ''}
-                {checkCounts ? ` · Checks: ${checkCounts[bottomColor]}/${THREE_CHECK_TARGET}` : ''}
-              </Text>
+              <ClockText
+                store={clock.store}
+                color={bottomColor}
+                label={bottomColor === 'w' ? 'White' : 'Black'}
+                showTime={clock.hasClock}
+                suffix={checkCounts ? ` · Checks: ${checkCounts[bottomColor]}/${THREE_CHECK_TARGET}` : undefined}
+                style={[styles.clock, turn === bottomColor && !gameOver && styles.clockActive]}
+              />
               <CapturedPieces pieces={bottom.captured} color={bottom.iconColor} advantage={bottom.advantage} />
             </View>
 

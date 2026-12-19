@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createClockStore, type ClockStore } from './clockStore';
 import type { PieceColor } from '../types/chess';
 import type { TimeControl } from '../types/timeControl';
 
@@ -7,8 +8,12 @@ export function hasLiveClock(category: TimeControl['category']): boolean {
 }
 
 export interface ChessClock {
-  whiteSeconds: number;
-  blackSeconds: number;
+  /** The CURRENT remaining seconds, read when accessed (a callback / effect sees the live value). The screen does NOT re-render on a tick (command #72): what DRAWS a time subscribes
+   * to `store` (`ClockText`), so never read these two in a render to draw a clock. */
+  readonly whiteSeconds: number;
+  readonly blackSeconds: number;
+  /** Where the seconds live; hand it to `ClockText`. Stable for the life of the screen. */
+  store: ClockStore;
   timeoutWinner: PieceColor | null;
   hasClock: boolean;
   applyIncrement: (color: PieceColor) => void;
@@ -30,6 +35,9 @@ export interface UseChessClockOptions {
  * Drives a two-player chess clock for a given time control: ticks down the side to move,
  * detects flag-fall, and applies increments after a move. Shared by LocalGameScreen and
  * BotGameScreen so both stay in sync on clock behavior.
+ *
+ * The remaining seconds live in a store (components/ClockText.tsx), NOT in React state: a tick used to re-render the whole screen once a second (command #72). The screen re-renders
+ * only when the flag falls (`timeoutWinner`), exactly once.
  */
 export function useChessClock(
   timeControl: TimeControl,
@@ -39,29 +47,36 @@ export function useChessClock(
 ): ChessClock {
   const { autoTick = true } = options;
   const hasClock = hasLiveClock(timeControl.category);
-  const [whiteSeconds, setWhiteSeconds] = useState(timeControl.initialSeconds);
-  const [blackSeconds, setBlackSeconds] = useState(timeControl.initialSeconds);
+  const [store] = useState(() => createClockStore(timeControl.initialSeconds, timeControl.initialSeconds));
   const [timeoutWinner, setTimeoutWinner] = useState<PieceColor | null>(null);
+  // The flag that has already fallen, readable between a mutation and the render it causes (a tick and a consumeTime in the same turn must not announce it twice).
+  const flagRef = useRef<PieceColor | null>(null);
 
   const isOver = isGameOverElsewhere || timeoutWinner !== null;
+
+  // Whose clock ran out: White's first, as before.
+  const settle = useCallback(() => {
+    if (!hasClock || flagRef.current) return;
+    if (store.getSeconds('w') <= 0) flagRef.current = 'b';
+    else if (store.getSeconds('b') <= 0) flagRef.current = 'w';
+    else return;
+    setTimeoutWinner(flagRef.current);
+  }, [hasClock, store]);
 
   useEffect(() => {
     if (!hasClock || isOver || !autoTick) return;
     const interval = setInterval(() => {
-      if (turn === 'w') {
-        setWhiteSeconds((s) => Math.max(0, s - 1));
-      } else {
-        setBlackSeconds((s) => Math.max(0, s - 1));
-      }
+      if (flagRef.current) return;
+      store.setSeconds(turn, Math.max(0, store.getSeconds(turn) - 1));
+      settle();
     }, 1000);
     return () => clearInterval(interval);
-  }, [turn, hasClock, isOver, autoTick]);
+  }, [turn, hasClock, isOver, autoTick, store, settle]);
 
+  // A clock that starts (or is reset) at 0 is already out.
   useEffect(() => {
-    if (!hasClock || timeoutWinner) return;
-    if (whiteSeconds <= 0) setTimeoutWinner('b');
-    else if (blackSeconds <= 0) setTimeoutWinner('w');
-  }, [whiteSeconds, blackSeconds, hasClock, timeoutWinner]);
+    settle();
+  }, [settle, timeoutWinner]);
 
   // All three wrapped in useCallback — callers (e.g. LocalGameScreen/BotGameScreen's handleMove)
   // memoize their own handlers off these, and a fresh function reference every render (which a
@@ -71,27 +86,42 @@ export function useChessClock(
   const applyIncrement = useCallback(
     (color: PieceColor) => {
       if (!hasClock) return;
-      if (color === 'w') setWhiteSeconds((s) => s + timeControl.incrementSeconds);
-      else setBlackSeconds((s) => s + timeControl.incrementSeconds);
+      store.setSeconds(color, store.getSeconds(color) + timeControl.incrementSeconds);
     },
-    [hasClock, timeControl.incrementSeconds]
+    [hasClock, store, timeControl.incrementSeconds]
   );
 
   const consumeTime = useCallback(
     (color: PieceColor, ms: number) => {
       if (!hasClock) return;
-      const deltaSeconds = ms / 1000;
-      if (color === 'w') setWhiteSeconds((s) => Math.max(0, s - deltaSeconds));
-      else setBlackSeconds((s) => Math.max(0, s - deltaSeconds));
+      store.setSeconds(color, Math.max(0, store.getSeconds(color) - ms / 1000));
+      settle();
     },
-    [hasClock]
+    [hasClock, store, settle]
   );
 
   const reset = useCallback(() => {
-    setWhiteSeconds(timeControl.initialSeconds);
-    setBlackSeconds(timeControl.initialSeconds);
+    store.setSeconds('w', timeControl.initialSeconds);
+    store.setSeconds('b', timeControl.initialSeconds);
+    flagRef.current = null;
     setTimeoutWinner(null);
-  }, [timeControl.initialSeconds]);
+  }, [store, timeControl.initialSeconds]);
 
-  return { whiteSeconds, blackSeconds, timeoutWinner, hasClock, applyIncrement, consumeTime, reset };
+  return useMemo(
+    () => ({
+      get whiteSeconds() {
+        return store.getSeconds('w');
+      },
+      get blackSeconds() {
+        return store.getSeconds('b');
+      },
+      store,
+      timeoutWinner,
+      hasClock,
+      applyIncrement,
+      consumeTime,
+      reset,
+    }),
+    [store, timeoutWinner, hasClock, applyIncrement, consumeTime, reset]
+  );
 }
