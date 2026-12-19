@@ -5,7 +5,7 @@
  * partner's pocket (for the highlight). Pure: the caller passes the instant; nothing here reads a clock.
  */
 import type { ReservePieceType } from './crazyhouse';
-import { chooseBughouseAction, createMatch, runningClocks, settle, type BughouseAction, type BughouseEvent, type BughouseMatch, type BughouseTimeControl, type SettleOutcome } from './bughouse';
+import { chooseBughouseAction, createMatch, remainingAt, runningClocks, settle, type BughouseAction, type BughouseEvent, type BughouseMatch, type BughouseTimeControl, type SettleOutcome } from './bughouse';
 import { BOARD_IDS, seatAt, type BoardId, type BughouseSeat } from './bughouse/types';
 import type { SeatConfig } from './fourPlayer/setup';
 
@@ -67,9 +67,42 @@ export function nextDeadline(match: BughouseMatch): number | null {
 
 // --- Bots -------------------------------------------------------------------------------------------------------------------------------------
 
-/** The think delay of a Local bot: 200 ms in bullet (up to 2 | 1), 450 ms above - the server's numbers, so Local and Online bots move at the same pace. */
-export function bughouseBotThinkMs(initialMs: number): number {
-  return initialMs <= 120000 ? 200 : 450;
+/**
+ * The think delay of a Local bot - the SERVER's function and numbers (backend src/game/bughouseConfig.ts `bugBotThinkMs`, command #71e; its test-bughouse-rooms.mjs proves the two agree),
+ * so Local and Online bots move at the same human-like pace:
+ *   base   = initial / 60 + increment / 2, kept inside 1 s .. 8 s ("No time limit": 5 s)
+ *   spread = base x 0.8 .. 1.2, seeded by `salt` (the match's sequence number x 4 + the seat), then never under 1 s
+ *   clock  = at most (own remaining - 1 s) / 30 + increment / 2, and always at least 1 s short of the bot's own flag (a low clock speeds the bot up; pacing never makes it flag).
+ */
+export const BOT_THINK_MIN_MS = 1000;
+export const BOT_THINK_MAX_MS = 8000;
+export const BOT_THINK_UNLIMITED_MS = 5000;
+const BOT_THINK_INITIAL_DIVISOR = 60;
+const BOT_THINK_SPREAD = 0.2;
+const BOT_THINK_MOVES_TO_GO = 30;
+export const BOT_THINK_SAFETY_MS = 1000;
+
+/** A number in [0, 1) from a whole number (mulberry32's finaliser): the seeded spread of one bot move. */
+function paceUnit(salt: number): number {
+  let t = (salt + 0x6d2b79f5) | 0;
+  t = Math.imul(t ^ (t >>> 15), 1 | t);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function bughouseBotThinkMs(timeControl: BughouseTimeControl, remainingMs: number, salt: number): number {
+  const { initialMs, incrementMs } = timeControl;
+  const base = initialMs === 0 ? BOT_THINK_UNLIMITED_MS : Math.min(BOT_THINK_MAX_MS, Math.max(BOT_THINK_MIN_MS, initialMs / BOT_THINK_INITIAL_DIVISOR + incrementMs / 2));
+  const paced = Math.max(BOT_THINK_MIN_MS, base * (1 - BOT_THINK_SPREAD + 2 * BOT_THINK_SPREAD * paceUnit(salt)));
+  if (initialMs === 0) return Math.round(paced); // no clock runs: nothing can flag
+  const spare = remainingMs - BOT_THINK_SAFETY_MS;
+  const budget = spare / BOT_THINK_MOVES_TO_GO + incrementMs / 2;
+  return Math.max(0, Math.floor(Math.min(paced, budget, spare)));
+}
+
+/** The pause of the bot of `seat` whose turn starts in `match` at `nowMs`: its own clock then, and the commit's sequence number as the seed. */
+export function bughouseBotPauseMs(match: BughouseMatch, seat: BughouseSeat, nowMs: number): number {
+  return bughouseBotThinkMs(match.timeControl, remainingAt(match.clocks[seat], Math.max(nowMs, match.nowMs)), match.seq * 4 + seat);
 }
 
 /** The bot seats that are on move now (at most one per board), in board order. */

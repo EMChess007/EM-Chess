@@ -155,7 +155,11 @@ jobs:
     needs: [changes, apk]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 40 minutes per slice, 55 for `online` ONLY (command #71e, from its logs): PR #56 at b9faa33 finished every online scenario at 22:18:40 and was cancelled at 22:18:53 (40:05).
+    # Set-up to the first scenario 164 s + the six other scenarios 1457 s + the pauses between them 161 s = 1782 s (29.7 min), which leaves ~9.5 min for "online: Bughouse game"; the only
+    # run that played that scenario to its end (19:52, 5-min game) needed 765 s (12.8 min) without its failure dumps, and its bots now think 1-9.6 s a move (were 0.2-0.45 s). Total ~43 min:
+    # 55 leaves ~25 % margin. The biggest cost is the launcher holding the input focus before 71 actions (~21 s each, ~27 min of the run): reported, not fixed here.
+    timeout-minutes: ${{ matrix.job == 'online' && 55 || 40 }}
     strategy:
       fail-fast: false
       matrix:

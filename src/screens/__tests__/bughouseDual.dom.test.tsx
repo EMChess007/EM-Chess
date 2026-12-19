@@ -226,12 +226,12 @@ describe('two fingers: every board has a selection of its own', () => {
   });
 
   it('a bot moving on the other board between the two taps does not erase the first tap (the selection belongs to its own board)', () => {
-    renderGame({ seats: cfg('HBBH') }); // Board B: White is a bot, it moves after the 450 ms think delay of a 3-minute game
+    renderGame({ seats: cfg('HBBH') }); // Board B: White is a bot, it moves after its human-like pause in a 3-minute game (3281 ms for seat 2 at the start; command #71e)
     const boardB = () => Array.from(screen.getByTestId('board-B').querySelectorAll('[data-testid]')).map((el) => el.getAttribute('aria-label')).join('|');
     const before = boardB();
     tap('A', 'e2');
     expect(offered('A')).toEqual(['e3', 'e4']);
-    advance(1000); // the bot plays on B (the bot of A has not been given a move yet)
+    advance(3500); // the bot plays on B (the bot of A has not been given a move yet)
     expect(boardB()).not.toBe(before); // sanity: B moved, so the match did commit while the human was half-way
     expect(offered('A')).toEqual(['e3', 'e4']);
     tap('A', 'e4');

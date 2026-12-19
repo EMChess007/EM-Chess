@@ -16,7 +16,16 @@ type Workflow = {
   on: Record<string, unknown>;
   concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
   env?: Record<string, string>;
-  jobs: Record<string, { if?: string; needs?: string[] | string; steps?: { name?: string; run?: string; env?: Record<string, string> }[] }>;
+  jobs: Record<
+    string,
+    {
+      if?: string;
+      needs?: string[] | string;
+      'timeout-minutes'?: number | string;
+      strategy?: { matrix?: { job?: string[] } };
+      steps?: { name?: string; run?: string; env?: Record<string, string> }[];
+    }
+  >;
 };
 const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
 const workflows = Object.fromEntries(files.map((f) => [f, parse(read(f)) as Workflow]));
@@ -91,6 +100,13 @@ describe('android-e2e: once per PR, behind the e2e label, and never green withou
     expect(lines[first]).toContain('if [ "$WANTED" != "true" ]');
     expect(lines[first]).toContain('add the e2e label when the PR is ready');
     expect(lines[first]).toContain('exit 1');
+  });
+
+  it('a slice gets 40 minutes, the `online` slice alone 55 (command #71e: its scenarios measured ~43 minutes); no other job grows', () => {
+    expect(wf.jobs.emulator['timeout-minutes']).toBe("${{ matrix.job == 'online' && 55 || 40 }}");
+    expect(wf.jobs.emulator.strategy?.matrix?.job).toContain('online');
+    const others = Object.entries(wf.jobs).filter(([name]) => name !== 'emulator').map(([name, job]) => [name, job['timeout-minutes'] ?? null]);
+    expect(Object.fromEntries(others)).toEqual({ changes: 5, apk: 30, 'android-e2e': 10 });
   });
 
   it('a run started by ANOTHER label never cancels a real run (its own concurrency group)', () => {

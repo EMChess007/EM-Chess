@@ -35,7 +35,7 @@ import {
   standardArrangement,
 } from '../logic/bughouseLayout';
 import { BUGHOUSE_FIXTURE_GLOBAL, fixtureMatch, readBughouseFixture } from '../logic/bughouseFixture';
-import { bughouseBotThinkMs, dueBotSeats, localBotAction, localStep, nextDeadline, startLocalGame, type LocalGameState } from '../logic/bughouseLocal';
+import { bughouseBotPauseMs, dueBotSeats, localBotAction, localStep, nextDeadline, startLocalGame, type LocalGameState } from '../logic/bughouseLocal';
 import { liveSelection, type BoardPosition, type SelectionInput } from '../logic/bughouseSelection';
 import { boardOrientation, boardStatusLine, bughouseClockText, dropSquares, dualBoardOrientation, gameOverSummary, kingBadge, mainBoardOf, pocketChips, touchSeat } from '../logic/bughouseView';
 import { useBoardSelection } from '../components/useBoardSelection';
@@ -270,10 +270,10 @@ export default function BughouseGameScreen({ seats, timeControl, onExit, rng, cl
           const fallback = firstLegalAction(stateRef.current.match, seat);
           if (fallback) commit({ seat, action: fallback });
         }
-      }, bughouseBotThinkMs(timeControl.initialMs));
+      }, bughouseBotPauseMs(match, seat, elapsed())); // the server's human-like pace (command #71e)
       botTimers.current[board] = { seat, id };
     }
-  }, [match, seats, commit, random, timeControl.initialMs, online]);
+  }, [match, seats, commit, random, elapsed, online]);
   useEffect(
     () => () => {
       for (const board of BOARD_IDS) {
