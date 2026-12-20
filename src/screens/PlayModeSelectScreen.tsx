@@ -66,7 +66,7 @@ interface PlayModeSelectScreenProps {
   onLocalRacingKings: () => void;
   onLocalTorpedo: () => void;
   onLocalKnightmate: () => void;
-  /** Capablanca (10 x 8) and Capablanca Random: Local and Bots only until online play (C6) exists (LOCAL_ONLY_VARIANTS). */
+  /** Capablanca (10 x 8) and Capablanca Random: Local rows (Online / Challenge / Tournaments offer them through the shared online selector since C6a). */
   onLocalCapablanca: () => void;
   onLocalCapablancaRandom: () => void;
   onEngineVsEngineClassic: () => void;
