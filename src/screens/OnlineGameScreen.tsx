@@ -4,6 +4,8 @@ import { Pressable } from '../components/AppPressable';
 import { Text, TextInput } from '../components/AppText';
 import { connectSocket, disconnectSocket, releaseSocket } from '../api/socket';
 import { classifyRejoinAck } from '../logic/onlineRejoin';
+import { capablancaVariantOfFlags } from '../logic/capablancaOnline';
+import CapablancaOnlineGame from './CapablancaOnlineGame';
 import {
   LEAVE_LIVE_GAME_MESSAGE,
   LEAVE_LIVE_GAME_RESIGN,
@@ -113,7 +115,29 @@ interface ChatEntry {
   text: string;
 }
 
-export default function OnlineGameScreen({ authToken, match, onExit, onAnalyze, keepSocketAlive, resume, onGameEnded, tournamentId }: OnlineGameScreenProps) {
+/** Capablanca C6a (command #82): a Capablanca / Capablanca Random match has its own 10 x 8 game (CapablancaOnlineGame: landscape, the capablanca adapter, no
+ * chess.js); every 8 x 8 variant is the game below. One screen for Online either way (App routes every match here, a rejoin too). */
+export default function OnlineGameScreen(props: OnlineGameScreenProps) {
+  const capablanca = capablancaVariantOfFlags(props.match);
+  if (capablanca !== null) {
+    const { authToken, match, onExit, keepSocketAlive, resume, onGameEnded, tournamentId } = props;
+    return (
+      <CapablancaOnlineGame
+        authToken={authToken}
+        match={match}
+        variant={capablanca}
+        onExit={onExit}
+        keepSocketAlive={keepSocketAlive}
+        resume={resume}
+        onGameEnded={onGameEnded}
+        tournamentId={tournamentId}
+      />
+    );
+  }
+  return <EightByEightOnlineGame {...props} />;
+}
+
+function EightByEightOnlineGame({ authToken, match, onExit, onAnalyze, keepSocketAlive, resume, onGameEnded, tournamentId }: OnlineGameScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const myColor = match.color;

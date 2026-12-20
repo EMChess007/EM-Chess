@@ -34,6 +34,8 @@ const { requests, handlers, fake } = vi.hoisted(() => {
   return { requests, handlers, fake };
 });
 vi.mock('../../api/socket', () => ({ connectSocket: () => fake, getSocket: () => fake, disconnectSocket: vi.fn() }));
+// Capablanca C6a: SpectatorGameScreen now imports the Capablanca spectator view, whose orientation lock logs through diagnosticLog (Sentry): the native SDK is not loadable here.
+vi.mock('@sentry/react-native', () => ({ init: () => {}, captureException: () => {}, captureMessage: () => {}, wrap: (c: unknown) => c, addBreadcrumb: () => {}, setUser: () => {}, setTag: () => {} }));
 
 const USER = { id: 'u1', email: 'a@b.c', username: 'ann', createdAt: '2026-01-01T00:00:00Z' };
 const timedOut = () => new Error('operation has timed out');

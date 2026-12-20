@@ -24,8 +24,8 @@ export interface OnlineVariantFlags {
 /** Turns the single-select VariantSelector value into the wire flags — one place instead of a
  * positional boolean per variant threaded through every Online screen. */
 export function variantWireFlags(variant: GameVariant): OnlineVariantFlags {
-  // Capablanca / Capablanca Random have real wire flags since C5 (command #81: the server runs them with its generated copy of logic/capablanca). Their online
-  // UI stays hidden until C6 (LOCAL_ONLY_VARIANTS), so no screen sends them yet.
+  // Capablanca / Capablanca Random have real wire flags since C5 (command #81: the server runs them with its generated copy of logic/capablanca); since C6a
+  // (command #82) Online, Challenge and Tournaments offer them and send these flags.
   return {
     isChess960: variant === 'chess960',
     isKingOfTheHill: variant === 'kingOfTheHill',

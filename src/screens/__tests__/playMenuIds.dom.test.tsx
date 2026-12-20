@@ -33,9 +33,9 @@ describe('Play-menu row testIDs', () => {
     expect(playRowTestId('engine', 'classic')).toBe('play-engine-classic');
     expect(FROM_POSITION_TEST_ID).toBe('play-editor-from-position');
     expect(TWO_PLAYER_VARIANT_IDS).toHaveLength(17);
-    // Capablanca C2 (command #77): Capablanca and Capablanca Random are not online (logic/localOnlyVariants.ts); since C4 (command #79) they have a Bots row.
-    expect(ONLINE_VARIANT_IDS).toHaveLength(15);
-    expect(TWO_PLAYER_VARIANT_IDS.filter((v) => !ONLINE_VARIANT_IDS.includes(v))).toEqual(['capablanca', 'capablancaRandom']);
+    // Capablanca C6a (command #82): Capablanca and Capablanca Random are online too (logic/localOnlyVariants.ts is empty): every 2-player variant is offered online.
+    expect(ONLINE_VARIANT_IDS).toHaveLength(17);
+    expect(TWO_PLAYER_VARIANT_IDS.filter((v) => !ONLINE_VARIANT_IDS.includes(v))).toEqual([]);
   });
 
   it('every 2-player variant has its row in the Local AND the Bots card, with its testID, and the row opens that variant', () => {

@@ -80,6 +80,18 @@ describe('the record', () => {
     expect(back?.kind === 'twoPlayer' && back.match.color).toBe('b');
   });
 
+  it('Capablanca C6a: a Capablanca Random record keeps its flag and the 10 x 8 START the server chose (a rejoin replays from it)', () => {
+    if (two.kind !== 'twoPlayer') throw new Error('fixture');
+    const crcStart = 'r7kr/pppppppppp/10/10/10/10/PPPPPPPPPP/R7KR w JAja - 0 1';
+    const crc = { ...two, match: { ...two.match, isFogOfWar: false, isCapablancaRandom: true, fen: crcStart } };
+    const back = parseActiveGame(serializeActiveGame(crc));
+    expect(back?.kind === 'twoPlayer' && back.match.isCapablancaRandom).toBe(true);
+    expect(back?.kind === 'twoPlayer' && back.match.fen).toBe(crcStart);
+    const classic = { ...two, match: { ...two.match, isFogOfWar: false, isCapablanca: true, fen: 'rnabqkbcnr/pppppppppp/10/10/10/10/PPPPPPPPPP/RNABQKBCNR w KQkq - 0 1' } };
+    const backClassic = parseActiveGame(serializeActiveGame(classic));
+    expect(backClassic?.kind === 'twoPlayer' && backClassic.match.isCapablanca).toBe(true);
+  });
+
   it.each([
     ['nothing', null],
     ['an empty string', ''],
@@ -273,6 +285,17 @@ describe('the wiring', () => {
     expect(src).toContain("socket.off('connect', rejoinNow);");
     expect(src).toContain('gameOverHandledRef.current = true;\n      onGameEndedRef.current?.();');
     expect(src).toContain("setConnectionState('unavailable');\n            onGameEndedRef.current?.();");
+  });
+
+  it('Capablanca C6a: a resumed Capablanca match goes to its own screen, which rejoins the same way and replays from the server`s start', () => {
+    expect(read('src', 'screens', 'OnlineGameScreen.tsx')).toContain('resume={resume}');
+    const src = read('src', 'screens', 'CapablancaOnlineGame.tsx');
+    expect(src).toContain("useState<'connected' | 'reconnecting' | 'unavailable'>(resume ? 'reconnecting' : 'connected')");
+    expect(src).toContain("socket.io.on('reconnect', rejoinNow);");
+    expect(src).toContain("if (socket.connected) rejoinNow();\n      else socket.once('connect', rejoinNow);");
+    expect(src).toContain('gameOverHandledRef.current = true;\n      onGameEndedRef.current?.();');
+    expect(src).toContain("setConnectionState('unavailable');\n          onGameEndedRef.current?.();");
+    expect(src).toContain('const start = outcome.state.initialFen ?? match.fen;');
   });
 
   it('the 4 Player screen reports the end (a result, or a game the server no longer has)', () => {

@@ -17,6 +17,8 @@ import { THREE_CHECK_TARGET, getThreeCheckCounts } from '../logic/threeCheck';
 import { playerClockText } from '../logic/time';
 import type { Ack, GameOverPayload, SpectateStatePayload, SpectatorMovePayload } from '../types/multiplayer';
 import type { PieceColor } from '../types/chess';
+import { capablancaVariantOfFlags, type CapablancaServerMove } from '../logic/capablancaOnline';
+import CapablancaSpectatorView from './CapablancaSpectatorView';
 
 // A stable, module-level reference — see EngineVsEngineGameScreen's identical noopMove for why
 // this matters even for a disabled, read-only board.
@@ -42,6 +44,8 @@ export default function SpectatorGameScreen({ authToken, roomId, whiteUsername, 
   const [error, setError] = useState<string | null>(null);
   const [gameOver, setGameOver] = useState<GameOverPayload | null>(null);
   const [moves, setMoves] = useState<MoveRow[]>([]);
+  // Capablanca (C6a): the server's moves as reported (from / to / promotion / SAN): CapablancaSpectatorView replays them for the captured pieces.
+  const [serverMoves, setServerMoves] = useState<CapablancaServerMove[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
@@ -60,6 +64,7 @@ export default function SpectatorGameScreen({ authToken, roomId, whiteUsername, 
         return;
       }
       setState(ack.state);
+      setServerMoves(ack.state.moves.map((m) => ({ from: m.from, to: m.to, promotion: m.promotion, san: m.san })));
       // Spectators always get the full true game (see SpectateStatePayload's own doc comment),
       // so `san` is only ever optional in the TYPE (it's shared with the redacted player-facing
       // shape) — never actually missing here; the fallback is just defensive.
@@ -89,6 +94,7 @@ export default function SpectatorGameScreen({ authToken, roomId, whiteUsername, 
             }
           : prev
       );
+      setServerMoves((prev) => [...prev, { from: payload.from, to: payload.to, promotion: payload.promotion, san: payload.san }]);
       // Duck Chess: where the duck went rides along with the move, "e4 @g6". Spell Chess: the cast (if any)
       // rides along the same way, via spellMoveNotation.
       setMoves((prev) => [
@@ -140,6 +146,22 @@ export default function SpectatorGameScreen({ authToken, roomId, whiteUsername, 
       <View style={styles.container}>
         <ScreenHeader title="Spectate" onBack={handleExit} backLabel="‹ Back" />
       </View>
+    );
+  }
+
+  // Capablanca C6a (command #82): a 10 x 8 game is drawn by its own landscape view (the capablanca adapter, no chess.js).
+  const capablanca = capablancaVariantOfFlags(state);
+  if (capablanca !== null) {
+    return (
+      <CapablancaSpectatorView
+        variant={capablanca}
+        state={state}
+        serverMoves={serverMoves}
+        gameOver={gameOver}
+        whiteUsername={whiteUsername}
+        blackUsername={blackUsername}
+        onExit={handleExit}
+      />
     );
   }
 
