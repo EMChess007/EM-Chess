@@ -109,7 +109,10 @@ describe('Knightmate online wiring (source scan; the rendered screen is in knigh
 
   it('the wire types carry the Commoner promotion "m" (make_move and opponent_move) and the flag on every payload', () => {
     const types = read('types/multiplayer.ts');
-    expect(types.match(/promotion\?: 'n' \| 'b' \| 'r' \| 'q' \| 'k' \| 'm';/g)?.length).toBe(2);
+    // C5 (command #81) appended Capablanca's Archbishop / Chancellor ('a' / 'c') to the same two unions.
+    expect(types.match(/promotion\?: 'n' \| 'b' \| 'r' \| 'q' \| 'k' \| 'm' \| 'a' \| 'c';/g)?.length).toBe(2);
+    expect(types.match(/isCapablanca\??: boolean;/g)?.length).toBe(4);
+    expect(types.match(/isCapablancaRandom\??: boolean;/g)?.length).toBe(4);
     expect(types.match(/isKnightmate\??: boolean;/g)?.length).toBe(4); // queue, match_found, rejoin, challenge (the tournament payloads extend OnlineVariantFlags)
   });
 });

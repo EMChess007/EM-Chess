@@ -27,6 +27,8 @@ describe('Horde wire flags', () => {
       isRacingKings: false,
       isTorpedo: false,
       isKnightmate: false,
+      isCapablanca: false,
+      isCapablancaRandom: false,
       isCrazyhouse: false,
     });
     for (const variant of ALL.filter((v) => v !== 'horde')) expect(variantWireFlags(variant).isHorde, variant).toBe(false);

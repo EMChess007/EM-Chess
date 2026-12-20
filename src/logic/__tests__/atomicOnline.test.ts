@@ -33,6 +33,8 @@ describe('Atomic wire flags', () => {
       isRacingKings: false,
       isTorpedo: false,
       isKnightmate: false,
+      isCapablanca: false,
+      isCapablancaRandom: false,
       isCrazyhouse: false,
     });
     expect(Object.values(variantWireFlags('classic')).filter(Boolean)).toHaveLength(0);

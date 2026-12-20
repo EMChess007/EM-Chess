@@ -44,6 +44,8 @@ describe('variantWireFlags (what join_queue / create_challenge send)', () => {
       isRacingKings: false,
       isTorpedo: false,
       isKnightmate: false,
+      isCapablanca: false,
+      isCapablancaRandom: false,
       isCrazyhouse: false,
     });
   });
