@@ -74,6 +74,9 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
+    // Capablanca offers six choices: the row wraps instead of running off a narrow phone (CHECKLIST 6b: a row of 3+ buttons wraps).
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 8,
   },
   button: {

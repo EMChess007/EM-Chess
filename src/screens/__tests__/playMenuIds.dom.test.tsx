@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { TWO_PLAYER_VARIANT_IDS } from '../../components/VariantSelector';
+import { ONLINE_VARIANT_IDS, TWO_PLAYER_VARIANT_IDS } from '../../components/VariantSelector';
 import { FROM_POSITION_TEST_ID, playRowTestId } from '../../logic/playMenuIds';
 import { findNodes, findOne, parseBounds } from '../../../scripts/android/lib/hierarchy.mjs';
 import { FROM_POSITION_ROW, isLowRow, playRow } from '../../../scripts/android/lib/playMenu.mjs';
@@ -32,14 +32,19 @@ describe('Play-menu row testIDs', () => {
     expect(playRowTestId('bots', 'racingKings')).toBe('play-bots-racingKings');
     expect(playRowTestId('engine', 'classic')).toBe('play-engine-classic');
     expect(FROM_POSITION_TEST_ID).toBe('play-editor-from-position');
-    expect(TWO_PLAYER_VARIANT_IDS).toHaveLength(15);
+    expect(TWO_PLAYER_VARIANT_IDS).toHaveLength(17);
+    // Capablanca C2 (command #77): Capablanca and Capablanca Random are Local-only (logic/localOnlyVariants.ts): no Bots row until C4.
+    expect(ONLINE_VARIANT_IDS).toHaveLength(15);
+    expect(TWO_PLAYER_VARIANT_IDS.filter((v) => !ONLINE_VARIANT_IDS.includes(v))).toEqual(['capablanca', 'capablancaRandom']);
   });
 
   it('every 2-player variant has its row in the Local AND the Bots card, with its testID, and the row opens that variant', () => {
     const { props, handlers } = menu();
     render(<PlayModeSelectScreen {...props} />);
     for (const variant of TWO_PLAYER_VARIANT_IDS) {
-      for (const [card, prefix] of [['local', 'onLocal'], ['bots', 'onBot']] as const) {
+      const cards = ONLINE_VARIANT_IDS.includes(variant) ? ([['local', 'onLocal'], ['bots', 'onBot']] as const) : ([['local', 'onLocal']] as const);
+      if (!ONLINE_VARIANT_IDS.includes(variant)) expect(screen.queryByTestId(playRowTestId('bots', variant)), variant).toBeNull();
+      for (const [card, prefix] of cards) {
         const id = playRowTestId(card, variant);
         const row = screen.getByTestId(id);
         expect(row.textContent, id).not.toBe('');
@@ -52,7 +57,7 @@ describe('Play-menu row testIDs', () => {
     // ids are unique: a Bots-card Knightmate can never answer for the Local one
     const ids = [...document.querySelectorAll('[data-testid^="play-"]')].map((n) => n.getAttribute('data-testid'));
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(15 * 2 + 4 + 1);
+    expect(ids).toHaveLength(17 + 15 + 4 + 1);
   });
 
   it('the harness copy (scripts/android/lib/playMenu.mjs) names the same ids for every card and variant', () => {

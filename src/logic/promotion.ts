@@ -1,6 +1,6 @@
 import type { Piece, PieceColor } from '../types/chess';
 
-export type PromotionPiece = 'q' | 'r' | 'b' | 'n' | 'k' | 'm';
+export type PromotionPiece = 'q' | 'r' | 'b' | 'n' | 'k' | 'm' | 'a' | 'c';
 
 /** Display order of the promotion picker — queen first since it's by far the most common choice. */
 export const PROMOTION_CHOICES: readonly PromotionPiece[] = ['q', 'r', 'b', 'n'];
@@ -11,9 +11,12 @@ export const GIVEAWAY_PROMOTION_CHOICES: readonly PromotionPiece[] = ['q', 'r', 
 /** Knightmate: queen, rook, bishop or COMMONER ('m') -- never a knight (see knightmate.ts). */
 export const KNIGHTMATE_PROMOTION_CHOICES: readonly PromotionPiece[] = ['q', 'r', 'b', 'm'];
 
+/** Capablanca / Capablanca Random: queen, rook, bishop, knight, ARCHBISHOP, CHANCELLOR (Fairy-Stockfish's promotionPieceTypes; CAPABLANCA_SPEC.md section 2). */
+export const CAPABLANCA_PROMOTION_CHOICES: readonly PromotionPiece[] = ['q', 'r', 'b', 'n', 'a', 'c'];
+
 /** The picker's options for the current game mode. */
-export function getPromotionChoices(giveaway: boolean, knightmate = false): readonly PromotionPiece[] {
-  return knightmate ? KNIGHTMATE_PROMOTION_CHOICES : giveaway ? GIVEAWAY_PROMOTION_CHOICES : PROMOTION_CHOICES;
+export function getPromotionChoices(giveaway: boolean, knightmate = false, capablanca = false): readonly PromotionPiece[] {
+  return capablanca ? CAPABLANCA_PROMOTION_CHOICES : knightmate ? KNIGHTMATE_PROMOTION_CHOICES : giveaway ? GIVEAWAY_PROMOTION_CHOICES : PROMOTION_CHOICES;
 }
 
 export const PROMOTION_LABELS: Record<PromotionPiece, string> = {
@@ -23,6 +26,8 @@ export const PROMOTION_LABELS: Record<PromotionPiece, string> = {
   n: 'Knight',
   k: 'King',
   m: 'Commoner',
+  a: 'Archbishop',
+  c: 'Chancellor',
 };
 
 /** The rank a pawn of `color` promotes on. */

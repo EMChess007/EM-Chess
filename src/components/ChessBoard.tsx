@@ -22,6 +22,7 @@ import type { ExplodedPiece, Move, PieceColor, Piece as PieceModel, SpellCast } 
 import BoardAnnotations, { type BoardArrow, type GridPoint } from './BoardAnnotations';
 import { getBoardDimensions } from './boardSize';
 import { cellToSquare, displayGrid, isLightSquare, squareToCell, STANDARD_BOARD, type BoardGeometry } from '../logic/boardGeometry';
+import { CAPABLANCA_GEOMETRY, CapablancaBoardEngine, type BoardRulesEngine, type CapablancaVariant } from '../logic/capablancaGame';
 import { getE2ePerf, getE2eStateProbe } from './devOverlayRegistry';
 import PromotionPicker from './PromotionPicker';
 import { useBoardGestures } from './useBoardGestures';
@@ -141,6 +142,12 @@ interface ChessBoardProps {
    * two-step turn: a drop commits the instant its square is tapped. */
   crazyhouse?: boolean;
   crazyhouseState?: CrazyhouseState;
+  /**
+   * Capablanca / Capablanca Random (command #77): `fen` is a 10 x 8 FEN of that variant and the board plays it through the capablanca engine
+   * (CapablancaBoardEngine, logic/capablancaGame.ts) on the 10 x 8 geometry: the same touches, selection, legal targets, last move, check and promotion picker
+   * (Q, R, B, N, A, C). A castling king is moved onto its destination or onto its rook. No premoves (Local only for now). Pass `geometry={CAPABLANCA_GEOMETRY}` with it.
+   */
+  capablanca?: CapablancaVariant;
   /** Fog of War only — the squares currently visible to the LOCAL viewer. Squares outside this
    * set render fogged (see Square's isFogged) regardless of what `fen`/the engine actually has
    * there: for Local/Bot this is still the true fen client-side (there's no network boundary to
@@ -206,7 +213,10 @@ function ChessBoard({
   spellState,
   visibleSquares,
   geometry = STANDARD_BOARD,
+  capablanca,
 }: ChessBoardProps) {
+  // A Capablanca game is ALWAYS drawn on its engine's 10 x 8 geometry: the caller passes CAPABLANCA_GEOMETRY, and a board that would draw it on another grid fails loudly.
+  if (capablanca && geometry !== CAPABLANCA_GEOMETRY) throw new Error('ChessBoard: a Capablanca game needs geometry={CAPABLANCA_GEOMETRY}');
   const { width, height } = useWindowDimensions();
   // The board is the SAME size in every variant, Spell Chess included — its Freeze/Jump row is made to fit by trimming
   // spacing elsewhere (GameScreenBody's `compact`), never by shrinking this. See SPELL_BAR_HEIGHT below.
@@ -261,7 +271,8 @@ function ChessBoard({
 
   const engine = useMemo(
     () =>
-      new ChessEngine(shownFen, {
+      // Capablanca: the 10 x 8 engine behind the board's engine interface (BoardRulesEngine: only those methods are ever called on it - no variant flag above is set).
+      capablanca ? (new CapablancaBoardEngine(shownFen, capablanca) as BoardRulesEngine as ChessEngine) : new ChessEngine(shownFen, {
         chess960,
         initialFen,
         skipValidation: needsSkipValidation,
@@ -280,7 +291,7 @@ function ChessBoard({
         jumpSquare: spellJumpSquare,
         freezeEscapeActive: spellFreezeEscapeActive,
       }),
-    [shownFen, chess960, initialFen, needsSkipValidation, giveaway, atomic, duckChess, duckSquare, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse, crazyhouseState, spellFrozenSquares, spellJumpSquare, spellFreezeEscapeActive]
+    [capablanca, shownFen, chess960, initialFen, needsSkipValidation, giveaway, atomic, duckChess, duckSquare, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse, crazyhouseState, spellFrozenSquares, spellJumpSquare, spellFreezeEscapeActive]
   );
   const board = useMemo(() => engine.getBoard(), [engine]);
   // Black's orientation turns the board over (both axes); a square's light/dark colour belongs to the SQUARE (isLightSquare), so it is the same for
@@ -481,6 +492,11 @@ function ChessBoard({
    * pseudo-legal move is legal there (mandatory capture can rule it out), so movePseudoLegal alone
    * would be too permissive a gate. */
   const tryMove = (from: string, to: string, promotion?: Move['promotion']): { move: Move; fen: string } | null => {
+    if (capablanca) {
+      const capablancaEngine = new CapablancaBoardEngine(fen, capablanca);
+      const played = capablancaEngine.move(from, to, promotion);
+      return played ? { move: played, fen: capablancaEngine.getFen() } : null;
+    }
     const moveEngine = new ChessEngine(fen, {
       chess960,
       initialFen,
@@ -893,7 +909,7 @@ function ChessBoard({
       {/* The shared full-screen picker: a tap anywhere outside the four buttons cancels (see PromotionPicker). */}
       <PromotionPicker
         visible={pendingPromotion !== null}
-        choices={getPromotionChoices(giveaway, knightmate)}
+        choices={getPromotionChoices(giveaway, knightmate, capablanca !== undefined)}
         buttonSize={squareSize * 1.15}
         labelFor={(choice) => PROMOTION_LABELS[choice]}
         renderChoice={(choice) => <Piece piece={{ type: choice, color: pendingPromotion?.color ?? 'w' }} images={pieceTheme.images} size={squareSize * 1.15} knightmate={knightmate} />}

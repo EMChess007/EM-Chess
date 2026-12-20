@@ -10,6 +10,16 @@ export type PieceShapeType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 
 export const PIECE_SHAPE_TYPES: readonly PieceShapeType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 
+/**
+ * Capablanca (command #77): the archbishop 'a' and the chancellor 'c' have no silhouette of their own. Each is drawn from two of the six above, the knight's LEFT
+ * half (its head: the knight faces left) joined to the bishop's / rook's RIGHT half - the same join the image themes' A / C are made with
+ * (scripts/generate-capablanca-pieces.mjs), so every theme draws them the same way. PieceIcon does the join.
+ */
+export type CompoundPieceType = 'a' | 'c';
+export const COMPOUND_PIECE_HALVES: Readonly<Record<CompoundPieceType, readonly [PieceShapeType, PieceShapeType]>> = { a: ['n', 'b'], c: ['n', 'r'] };
+/** Anything a piece can be drawn as: one of the six silhouettes or a compound. */
+export type PieceDrawType = PieceShapeType | CompoundPieceType;
+
 /** Each piece is one or more paths (a pawn is a head and a body), all filled and outlined with the same ink. */
 export const PIECE_PATHS: Readonly<Record<PieceShapeType, readonly string[]>> = {
   p: ['M50 14 a13 13 0 1 1 -0.01 0 Z', 'M38 48 L62 48 C60 56 58 60 62 66 C70 70 72 78 72 86 L28 86 C28 78 30 70 38 66 C42 60 40 56 38 48 Z'],

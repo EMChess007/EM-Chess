@@ -79,7 +79,7 @@ describe('THIRD_PARTY_NOTICES.md, the in-app list and the lock agree (else: npm 
     expect(JSON.parse(read('src/data/npmLicenses.json'))).toEqual(shipped);
   });
   it('every engine / art / font / data item of the app is in the notices file, by name of its source and licence', () => {
-    expect(THIRD_PARTY_ASSETS.length).toBe(10);
+    expect(THIRD_PARTY_ASSETS.length).toBe(11);
     for (const a of THIRD_PARTY_ASSETS) {
       if (a.source.startsWith('http')) expect(notices, a.name).toContain(a.source.split(' ')[0]);
       expect(notices, a.name).toContain(a.license.replace(/ \(.*\)$/, '').replace(" (the app's own)", ''));

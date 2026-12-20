@@ -1,4 +1,5 @@
 import type { GameVariant } from '../components/VariantSelector';
+import { isLocalOnlyVariant } from './localOnlyVariants';
 
 /** The variant flags exactly as they travel on the wire (join_queue / create_challenge payloads — see
  * backend/src/game/types.ts). Variants are mutually exclusive, so at most one is ever true. */
@@ -22,6 +23,8 @@ export interface OnlineVariantFlags {
 /** Turns the single-select VariantSelector value into the wire flags — one place instead of a
  * positional boolean per variant threaded through every Online screen. */
 export function variantWireFlags(variant: GameVariant): OnlineVariantFlags {
+  // A Local-only variant (Capablanca until C6) has no wire flag: sending it would start a CLASSIC game on the server. It is never offered online (LOCAL_ONLY_VARIANTS).
+  if (isLocalOnlyVariant(variant)) throw new Error(`variantWireFlags: ${variant} cannot be played online yet`);
   return {
     isChess960: variant === 'chess960',
     isKingOfTheHill: variant === 'kingOfTheHill',
@@ -106,6 +109,10 @@ export function variantTitlePrefix(variant: GameVariant): string {
       return 'Horde · ';
     case 'crazyhouse':
       return 'Crazyhouse · ';
+    case 'capablanca':
+      return 'Capablanca · ';
+    case 'capablancaRandom':
+      return 'Capablanca Random · ';
     default:
       return '';
   }

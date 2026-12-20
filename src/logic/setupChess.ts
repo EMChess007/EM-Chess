@@ -17,7 +17,7 @@ export const SETUP_CHESS_PIECE_COST: Record<Exclude<SetupChessPieceType, 'k'>, n
 export const SETUP_CHESS_PALETTE_ORDER: SetupChessPieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 
 /** Setup Chess armies hold the six FIDE pieces only: 'm' (Knightmate's Commoner) can never be in one. */
-export type SetupChessPieceType = Exclude<PieceType, 'm'>;
+export type SetupChessPieceType = Exclude<PieceType, 'm' | 'a' | 'c'>;
 
 export interface SetupChessPiece {
   square: string;
