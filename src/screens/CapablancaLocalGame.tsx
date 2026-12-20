@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from '../components/AppPressable';
 import { Text } from '../components/AppText';
 import { appAlert } from '../components/AppAlert';
@@ -21,7 +22,11 @@ import {
   newCrcSeed,
   type CapablancaVariant,
 } from '../logic/capablancaGame';
+import { capablancaLandscapeLayout, isLandscapeWindow } from '../logic/capablancaLandscapeLayout';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
+import { useLandscapeLock } from '../logic/screenOrientationLock';
+import { DENSE_MAX_FONT_SIZE_MULTIPLIER } from '../logic/typography';
+import CapablancaLandscapeView from './CapablancaLandscapeView';
 import { triggerGameEndHaptics, triggerMoveHaptics } from '../logic/haptics';
 import { playMoveSound } from '../logic/moveSounds';
 import { useChessClock } from '../logic/useChessClock';
@@ -42,9 +47,14 @@ interface CapablancaLocalGameProps {
  * Capablanca C2 (command #77): a LOCAL (one device, two players) game of Capablanca or Capablanca Random on the 10 x 8 board. The board is the shared ChessBoard
  * (its `capablanca` prop: the engine behind the adapter of logic/capablancaGame.ts), the clock the shared useChessClock / ClockText (formatClock), the move list
  * the shared MoveListStrip. Every rule and every result comes from the capablanca engine (capablancaGameResult over the game's FENs, so threefold repetition and
- * Undo are right). Not here yet: saving the game to the account, analysis, a bot (C4), online (C6), landscape (C3).
+ * Undo are right). Not here yet: saving the game to the account, analysis, a bot (C4), online (C6). Landscape (C3, command #78): see useLandscapeLock below.
  */
 export default function CapablancaLocalGame({ variant, timeControl, seed, initialFen, onExit }: CapablancaLocalGameProps) {
+  // Capablanca C3 (command #78): the game is played in LANDSCAPE (the window is locked while this screen is mounted; logic/screenOrientationLock.ts). The layout
+  // follows the window it really gets: landscape (CapablancaLandscapeView) once the window is wider than tall, the portrait layout below until then or if a lock is refused.
+  useLandscapeLock();
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [firstSeed] = useState(() => seed ?? newCrcSeed());
@@ -137,6 +147,61 @@ export default function CapablancaLocalGame({ variant, timeControl, seed, initia
     </View>
   );
 
+  const rulesSheet = <CapablancaRulesSheet variant={variant} visible={rulesOpen} onClose={() => setRulesOpen(false)} />;
+
+  if (isLandscapeWindow(window.width, window.height)) {
+    const layout = capablancaLandscapeLayout(window, insets, CAPABLANCA_GEOMETRY.files, CAPABLANCA_GEOMETRY.ranks);
+    const landscapeClock = (color: PieceColor) => (
+      <ClockText
+        store={clock.store}
+        color={color}
+        label={color === 'w' ? 'White' : 'Black'}
+        showTime={clock.hasClock}
+        maxFontSizeMultiplier={DENSE_MAX_FONT_SIZE_MULTIPLIER}
+        style={[styles.clock, styles.clockLandscape, turn === color && !gameOver && styles.clockActive]}
+      />
+    );
+    return (
+      <CapablancaLandscapeView
+        layout={layout}
+        insets={insets}
+        title={`${capablancaVariantName(variant)} · ${timeControl.label}`}
+        onExit={onExit}
+        clocks={[landscapeClock(topColor), landscapeClock(bottomColor)]}
+        statusText={statusText}
+        statusOver={gameOver}
+        reviewing={isReviewing}
+        moves={moves.map((m) => m.san)}
+        selectedIndex={viewIndex ?? moves.length - 1}
+        autoScroll={!isReviewing}
+        onSelectMove={selectMove}
+        buttons={[
+          { key: 'flip', label: 'Flip', onPress: () => setFlipped((v) => !v) },
+          { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
+          { key: 'undo', label: 'Undo', onPress: handleUndo, disabled: gameOver || moves.length === 0 || isReviewing },
+          { key: 'resign', label: 'Resign', onPress: handleResign, disabled: gameOver },
+          { key: 'draw', label: 'Draw', onPress: handleDrawOffer, disabled: gameOver },
+          { key: 'new-game', label: gameOver ? 'Rematch' : 'New Game', onPress: handleReset },
+        ]}
+        board={
+          <ChessBoard
+            key={resetCount}
+            fen={displayFen}
+            onMove={handleMove}
+            disabled={gameOver || isReviewing}
+            orientation={flipped ? 'b' : 'w'}
+            lastMove={displayLastMove}
+            enableAnnotations
+            capablanca={variant}
+            geometry={CAPABLANCA_GEOMETRY}
+            squareSizeOverride={layout.squareSize}
+          />
+        }
+        overlays={rulesSheet}
+      />
+    );
+  }
+
   return (
     <View style={styles.container}>
       <ScreenHeader title="Chess — Local Game" subtitle={capablancaVariantName(variant)} onBack={onExit} backLabel="‹ Menu" />
@@ -160,7 +225,7 @@ export default function CapablancaLocalGame({ variant, timeControl, seed, initia
                   { label: 'Rules', onPress: () => setRulesOpen(true) },
                 ]}
               />
-              <CapablancaRulesSheet variant={variant} visible={rulesOpen} onClose={() => setRulesOpen(false)} />
+              {rulesSheet}
             </View>
             <View style={styles.footer}>
               <Pressable style={styles.resetButton} onPress={handleReset} testID="capablanca-new-game">
@@ -207,5 +272,7 @@ function createStyles(colors: AppColors) {
     playerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 8, marginVertical: 4 },
     clock: { fontSize: 16, fontWeight: '600', color: colors.text, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 6 },
     clockActive: { backgroundColor: colors.buttonBackground, color: '#fff' },
+    // landscape: two clocks share one row of the side panel (capablancaLandscapeLayout CLOCKS_HEIGHT), the text capped like every dense control
+    clockLandscape: { fontSize: 15, paddingHorizontal: 6, textAlign: 'center', borderWidth: 1, borderColor: colors.border },
   });
 }

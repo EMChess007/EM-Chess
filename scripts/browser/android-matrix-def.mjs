@@ -62,7 +62,9 @@ export const CRITERIA = {
   /** Sub-pixel tolerance for "text is outside its box". */
   clipTolerance: 1.5,
   /** Cell sizes (px) the board gates allow, by game kind (boardSize.ts, fourPlayer/presentation.ts, BUGHOUSE_SPEC.md): a smaller cell means the size gate / scrolling must apply. */
-  minBoardCell: { twoPlayer: 24, fourPlayer: 20, chaturaji: 28, bughouse: 28, bughouseStandard: 20 },
+  // capablancaLandscape (command #78): the 10 x 8 board of the landscape Capablanca layout (capablancaLandscapeLayout.ts). Its smallest square over the matrix's landscape windows is
+  // 32 dp (657 x 320 at display zoom, beside a 48 dp cutout); 30 leaves sub-pixel room and still fails a layout that gives the panel the board's height (24 dp squares, the portrait cap).
+  minBoardCell: { twoPlayer: 24, fourPlayer: 20, chaturaji: 28, bughouse: 28, bughouseStandard: 20, capablancaLandscape: 30 },
 };
 
 /**

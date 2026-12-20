@@ -21,13 +21,15 @@ interface ClockTextProps {
   style?: StyleProp<TextStyle>;
   /** Drawn after the time (Three-check's " · Checks: 1/3"). */
   suffix?: string;
+  /** A dense clock (the landscape Capablanca panel: two clocks in one fixed row) caps its text size; absent = AppText's default cap. */
+  maxFontSizeMultiplier?: number;
 }
 
-function ClockLine({ store, color, label, showTime, style, suffix }: ClockTextProps) {
+function ClockLine({ store, color, label, showTime, style, suffix, maxFontSizeMultiplier }: ClockTextProps) {
   // the app-wide clock format (time.ts, command #73): whole seconds from 10 s up, tenths under it
   const time = useNowValue((): string => (showTime ? `: ${formatClockSeconds(store.getSeconds(color))}` : ''));
   return (
-    <Text style={style}>
+    <Text style={style} maxFontSizeMultiplier={maxFontSizeMultiplier}>
       {label}
       {time}
       {suffix ?? ''}

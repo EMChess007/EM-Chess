@@ -370,6 +370,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | expo-modules-jsi | 58.0.21 | MIT | production | https://www.npmjs.com/package/expo-modules-jsi |
 | expo-modules-macros | 0.27.1 | MIT | production | https://www.npmjs.com/package/expo-modules-macros |
 | expo-navigation-bar | 58.0.4 | MIT | production | https://www.npmjs.com/package/expo-navigation-bar |
+| expo-screen-orientation | 58.0.4 | MIT | production | https://www.npmjs.com/package/expo-screen-orientation |
 | expo-secure-store | 58.0.2 | MIT | production | https://www.npmjs.com/package/expo-secure-store |
 | expo-server | 58.0.6 | MIT | production | https://www.npmjs.com/package/expo-server |
 | expo-splash-screen | 58.0.12 | MIT | production | https://www.npmjs.com/package/expo-splash-screen |

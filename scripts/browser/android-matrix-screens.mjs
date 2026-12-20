@@ -30,6 +30,9 @@ export const SCREENS = [
   { id: 'engine-vs-engine', title: 'Setup: Engine vs Engine', steps: [PLAY, { text: 'Classic', nth: 2 }] },
   { id: 'ffa-setup', title: 'Setup: 4 Player Chess', steps: [PLAY, { label: '4 Player Chess' }] },
   { id: 'ffa-time', title: 'Time control: 4 Player', steps: [PLAY, { label: '4 Player Chess' }, { text: 'Choose time control' }] },
+  // Capablanca C3 (command #78): the 10 x 8 game is played in LANDSCAPE (the app locks the window; a browser cannot be turned, so the screen is judged only at the matrix's landscape
+  // windows: `orientation`), with its own minimum square (`capablancaLandscape`) instead of the 8 x 8 one. Web only: the phone run's tree check is portrait.
+  { id: 'game-capablanca-landscape', title: 'Game: Capablanca 10 x 8 (landscape)', steps: [PLAY, { text: 'Capablanca' }, { text: '5 min' }], boardKind: 'capablancaLandscape', orientation: 'landscape', webOnly: true },
   { id: 'game-ffa', title: 'Game: 4 Player Chess', steps: [PLAY, { label: '4 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'fourPlayer', pieces: { mode: 'seat' } },
   { id: 'giveaway-setup', title: 'Setup: 4 Player Giveaway', steps: [PLAY, { label: '4 Player Giveaway' }] },
   { id: 'game-giveaway', title: 'Game: 4 Player Giveaway', steps: [PLAY, { label: '4 Player Giveaway' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'fourPlayer', pieces: { mode: 'seat' } },

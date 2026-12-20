@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAGE_CHECKS_SOURCE } from './android-matrix-checks.mjs';
 import { checkPieceColours, evidenceSummary } from './android-matrix-pieces.mjs';
-import { comboId, CRITERIA, fullCombos, GEAR_ZONE, insetSweep, insetsFor, miniCombos, quickCombos, SCREEN_SIZES, viewportFor, FONTS } from './android-matrix-def.mjs';
+import { comboId, CRITERIA, fullCombos, GEAR_ZONE, insetSweep, insetsFor, miniCombos, orientationOf, quickCombos, SCREEN_SIZES, viewportFor, FONTS } from './android-matrix-def.mjs';
 import { openProgress, progressKey } from './android-matrix-progress.mjs';
 import { allScreens } from './android-matrix-screens.mjs';
 
@@ -322,6 +322,8 @@ async function runGroup(browser, baseUrl, group, screens, outerRecord, sheets, p
       }
       for (const combo of group.combos) {
         if (screen.pieceTheme && !isBaseCombo(combo)) continue;
+        // a screen that only exists in one orientation (the landscape Capablanca game, command #78) is judged only at the windows of that orientation
+        if (screen.orientation && orientationOf(combo.size) !== screen.orientation) continue;
         const { insets } = await applyCombo(page, cdp, combo);
         const issues = await runChecks(page, screen, insets);
         // The pixels of the pieces, on both square colours (android-matrix-pieces.mjs): only for the screens that declare `pieces`, and only at the app's own font and at zoom 1: a piece's colour does
