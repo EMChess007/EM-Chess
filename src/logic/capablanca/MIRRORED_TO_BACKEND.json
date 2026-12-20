@@ -1,0 +1,12 @@
+{
+  "_comment": "The files copied (GENERATED, never hand-edited) into the backend repo by backend/scripts/sync-capablanca.mjs, paths relative to src/logic. Every relative import of a listed file must resolve to another listed file and no package may be imported, or the generator refuses to run - so client-only modules can never leak into the server. Entries under capablanca/ are re-exported, in this order, by the generated backend capablanca/index.ts; boardGeometry.ts (the engine's square names) and boardGestures.ts (its Cell type) are the two files outside the folder, generated next to it as src/game/boardGeometry.ts and src/game/boardGestures.ts. All of these files are our own code (rules only, no third-party code): they may go into the backend.",
+  "files": [
+    "capablanca/engine.ts",
+    "capablanca/crc.ts",
+    "capablanca/fen.ts",
+    "capablanca/san.ts",
+    "capablanca/result.ts",
+    "boardGeometry.ts",
+    "boardGestures.ts"
+  ]
+}

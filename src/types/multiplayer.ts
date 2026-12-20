@@ -49,6 +49,10 @@ export interface JoinQueuePayload {
   isTorpedo?: boolean;
   /** Knightmate -- see knightmate.ts. Mutually exclusive with every other variant. */
   isKnightmate?: boolean;
+  /** Capablanca (10 x 8) -- see logic/capablanca. Mutually exclusive with every other variant. Sent once the online UI ships (C6). */
+  isCapablanca?: boolean;
+  /** Capablanca Random (CRC) -- the SERVER picks the start setup per game. Mutually exclusive with every other variant. */
+  isCapablancaRandom?: boolean;
   /** Crazyhouse — see crazyhouse.ts. Mutually exclusive with every other variant. */
   isCrazyhouse?: boolean;
 }
@@ -58,7 +62,7 @@ export interface MakeMovePayload {
   from: string;
   to: string;
   /** 'k' is only ever legal in Giveaway (a pawn may promote to a king there); 'm' (the Commoner) only in Knightmate, where 'n' is never legal. */
-  promotion?: 'n' | 'b' | 'r' | 'q' | 'k' | 'm';
+  promotion?: 'n' | 'b' | 'r' | 'q' | 'k' | 'm' | 'a' | 'c';
   /** Duck Chess only — where the duck goes as the second half of the turn; required with every move that does
    * not capture a king (the server refuses the whole turn otherwise). */
   duckTo?: string;
@@ -116,6 +120,10 @@ export interface MatchFoundPayload {
   isTorpedo?: boolean;
   /** Knightmate -- see knightmate.ts: the royal piece is a knight ('k'), the ordinary king a Commoner ('m'); a pawn promotes to q / r / b / m, never n. */
   isKnightmate?: boolean;
+  /** Capablanca (10 x 8): `fen` is the 10 x 8 start; promotion may also be 'a' (Archbishop) / 'c' (Chancellor). Absent from older servers. */
+  isCapablanca?: boolean;
+  /** Capablanca Random: `fen` is the CRC start the SERVER chose (the same for both players and spectators); rejoin / spectate also send it as `initialFen`. */
+  isCapablancaRandom?: boolean;
   /** Crazyhouse — see crazyhouse.ts: reserves start empty, so match_found needs no state. */
   isCrazyhouse: boolean;
   /** From Position (command #53): a direct challenge that started from the challenger's own FEN (`fen` below IS that start position). Ordinary chess, unrated. Absent otherwise. */
@@ -136,7 +144,7 @@ export interface OpponentMovePayload {
    * arrive, just not what specifically happened. Always present outside Fog of War. */
   from?: string;
   to?: string;
-  promotion?: 'n' | 'b' | 'r' | 'q' | 'k' | 'm';
+  promotion?: 'n' | 'b' | 'r' | 'q' | 'k' | 'm' | 'a' | 'c';
   san?: string;
   /** Duck Chess only — the square the duck was just placed on (absent after a king capture) and where it now
    * stands. */
@@ -200,6 +208,10 @@ export interface RejoinStatePayload {
   isTorpedo?: boolean;
   /** Knightmate -- see knightmate.ts: the royal piece is a knight ('k'), the ordinary king a Commoner ('m'); a pawn promotes to q / r / b / m, never n. */
   isKnightmate?: boolean;
+  /** Capablanca (10 x 8): `fen` is the 10 x 8 start; promotion may also be 'a' (Archbishop) / 'c' (Chancellor). Absent from older servers. */
+  isCapablanca?: boolean;
+  /** Capablanca Random: `fen` is the CRC start the SERVER chose (the same for both players and spectators); rejoin / spectate also send it as `initialFen`. */
+  isCapablancaRandom?: boolean;
   /** Crazyhouse — see crazyhouse.ts: reserves start empty, so match_found needs no state. */
   isCrazyhouse: boolean;
   /** Spell Chess only — charges/cooldowns/pending effects right now. */
@@ -260,6 +272,10 @@ export interface CreateChallengePayload {
   isRacingKings?: boolean;
   isTorpedo?: boolean;
   isKnightmate?: boolean;
+  /** Capablanca (10 x 8) -- see logic/capablanca. Mutually exclusive with every other variant. Sent once the online UI ships (C6). */
+  isCapablanca?: boolean;
+  /** Capablanca Random (CRC) -- the SERVER picks the start setup per game. Mutually exclusive with every other variant. */
+  isCapablancaRandom?: boolean;
   /** Crazyhouse — see crazyhouse.ts. Mutually exclusive with every other variant. */
   isCrazyhouse?: boolean;
   timeControlLabel?: string;

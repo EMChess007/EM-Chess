@@ -1,5 +1,4 @@
 import type { GameVariant } from '../components/VariantSelector';
-import { isLocalOnlyVariant } from './localOnlyVariants';
 
 /** The variant flags exactly as they travel on the wire (join_queue / create_challenge payloads — see
  * backend/src/game/types.ts). Variants are mutually exclusive, so at most one is ever true. */
@@ -17,14 +16,16 @@ export interface OnlineVariantFlags {
   isRacingKings: boolean;
   isTorpedo: boolean;
   isKnightmate: boolean;
+  isCapablanca: boolean;
+  isCapablancaRandom: boolean;
   isCrazyhouse: boolean;
 }
 
 /** Turns the single-select VariantSelector value into the wire flags — one place instead of a
  * positional boolean per variant threaded through every Online screen. */
 export function variantWireFlags(variant: GameVariant): OnlineVariantFlags {
-  // A Local-only variant (Capablanca until C6) has no wire flag: sending it would start a CLASSIC game on the server. It is never offered online (LOCAL_ONLY_VARIANTS).
-  if (isLocalOnlyVariant(variant)) throw new Error(`variantWireFlags: ${variant} cannot be played online yet`);
+  // Capablanca / Capablanca Random have real wire flags since C5 (command #81: the server runs them with its generated copy of logic/capablanca). Their online
+  // UI stays hidden until C6 (LOCAL_ONLY_VARIANTS), so no screen sends them yet.
   return {
     isChess960: variant === 'chess960',
     isKingOfTheHill: variant === 'kingOfTheHill',
@@ -39,6 +40,8 @@ export function variantWireFlags(variant: GameVariant): OnlineVariantFlags {
     isRacingKings: variant === 'racingKings',
     isTorpedo: variant === 'torpedo',
     isKnightmate: variant === 'knightmate',
+    isCapablanca: variant === 'capablanca',
+    isCapablancaRandom: variant === 'capablancaRandom',
     isCrazyhouse: variant === 'crazyhouse',
   };
 }
@@ -63,6 +66,8 @@ export function variantFromWireFlags(flags: Partial<OnlineVariantFlags>): GameVa
   if (flags.isRacingKings) return 'racingKings';
   if (flags.isTorpedo) return 'torpedo';
   if (flags.isKnightmate) return 'knightmate';
+  if (flags.isCapablanca) return 'capablanca';
+  if (flags.isCapablancaRandom) return 'capablancaRandom';
   if (flags.isCrazyhouse) return 'crazyhouse';
   return 'classic';
 }

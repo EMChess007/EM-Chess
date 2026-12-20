@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LOCAL_ONLY_VARIANTS } from '../localOnlyVariants';
-import { variantTitlePrefix, variantWireFlags } from '../onlineVariants';
+import { variantFromWireFlags, variantTitlePrefix, variantWireFlags } from '../onlineVariants';
 
 /**
  * Capablanca C2 (command #77): Capablanca and Capablanca Random are played ONLY in Local until the bot (C4) and the server (C5 / C6) exist. Pinned here:
@@ -16,9 +16,13 @@ describe('Local-only variants (Capablanca, Capablanca Random)', () => {
     expect(LOCAL_ONLY_VARIANTS).toEqual(['capablanca', 'capablancaRandom']);
   });
 
-  it('they have no wire flag: asking for one throws instead of starting a classic game on the server', () => {
-    expect(() => variantWireFlags('capablanca')).toThrow(/cannot be played online/);
-    expect(() => variantWireFlags('capablancaRandom')).toThrow(/cannot be played online/);
+  it('C5 (command #81): they have their OWN wire flags (the server runs them), each alone - never a classic game, never combined', () => {
+    const on = (flags: Record<string, boolean>) => Object.keys(flags).filter((key) => flags[key]);
+    expect(on({ ...variantWireFlags('capablanca') })).toEqual(['isCapablanca']);
+    expect(on({ ...variantWireFlags('capablancaRandom') })).toEqual(['isCapablancaRandom']);
+    expect(variantFromWireFlags({ isCapablanca: true })).toBe('capablanca');
+    expect(variantFromWireFlags({ isCapablancaRandom: true })).toBe('capablancaRandom');
+    expect(on({ ...variantWireFlags('classic') })).toEqual([]);
     expect(variantTitlePrefix('capablanca')).toBe('Capablanca · ');
     expect(variantTitlePrefix('capablancaRandom')).toBe('Capablanca Random · ');
   });

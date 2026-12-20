@@ -33,6 +33,8 @@ describe('Duck Chess wire flags', () => {
       isRacingKings: false,
       isTorpedo: false,
       isKnightmate: false,
+      isCapablanca: false,
+      isCapablancaRandom: false,
       isCrazyhouse: false,
     });
     expect(variantTitlePrefix('duckChess')).toBe('Duck Chess · ');
