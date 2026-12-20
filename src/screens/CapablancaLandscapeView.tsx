@@ -21,6 +21,8 @@ interface CapablancaLandscapeViewProps {
   onExit: () => void;
   /** The two clocks, in the order the board shows their players (top player first). */
   clocks: [ReactNode, ReactNode];
+  /** Each player's captured pieces and "+N" (command #79b), in the clocks' order: drawn in the cell under that player's clock. */
+  captured: [ReactNode, ReactNode];
   statusText: string;
   statusOver: boolean;
   reviewing: boolean;
@@ -65,6 +67,14 @@ export default function CapablancaLandscapeView(props: CapablancaLandscapeViewPr
       <View style={[at(layout.clocks, panelOrigin), styles.clocks]} testID="capablanca-clocks">
         <View style={styles.clockCell}>{props.clocks[0]}</View>
         <View style={styles.clockCell}>{props.clocks[1]}</View>
+      </View>
+      <View style={[at(layout.captured, panelOrigin), styles.clocks]} testID="capablanca-captured">
+        <CapturedCell testID="capablanca-captured-top" styles={styles}>
+          {props.captured[0]}
+        </CapturedCell>
+        <CapturedCell testID="capablanca-captured-bottom" styles={styles}>
+          {props.captured[1]}
+        </CapturedCell>
       </View>
       <View style={[at(layout.status, panelOrigin), styles.statusBox]} testID="capablanca-status-box">
         <Text style={[styles.status, props.statusOver && styles.statusOver]} testID="capablanca-status" maxFontSizeMultiplier={DENSE_MAX_FONT_SIZE_MULTIPLIER}>
@@ -118,6 +128,27 @@ export default function CapablancaLandscapeView(props: CapablancaLandscapeViewPr
 
 type Styles = ReturnType<typeof createStyles>;
 
+/**
+ * One player's captured pieces (command #79b): one line that scrolls sideways inside its cell and follows the newest capture (the "+N" is at the end), so a
+ * long row is never drawn over the status line and never hidden.
+ */
+function CapturedCell({ testID, styles, children }: { testID: string; styles: Styles; children: ReactNode }) {
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  return (
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.capturedCell}
+      contentContainerStyle={styles.capturedContent}
+      onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+      testID={testID}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 /** The move list of the panel: the moves wrap like a line of text and the column SCROLLS (it never grows past its rectangle); it follows the last move unless reviewing. */
 function MoveColumn({ moves, selectedIndex, autoScroll, onSelectMove, styles }: { moves: string[]; selectedIndex: number; autoScroll: boolean; onSelectMove: (index: number) => void; styles: Styles }) {
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -161,6 +192,9 @@ function createStyles(colors: AppColors) {
     title: { flexShrink: 1, fontSize: 13, color: colors.textSecondary },
     clocks: { flexDirection: 'row', gap: 8 },
     clockCell: { flex: 1, justifyContent: 'center' },
+    // A long row of captures scrolls sideways inside its cell, never drawn over the status line below (the layout's no-overlap rule).
+    capturedCell: { flex: 1 },
+    capturedContent: { alignItems: 'center' },
     statusBox: { justifyContent: 'center' },
     status: { fontSize: 15, fontWeight: '600', color: colors.text, textAlign: 'center' },
     statusOver: { color: colors.accent },

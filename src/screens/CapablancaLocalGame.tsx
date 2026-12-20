@@ -23,6 +23,8 @@ import {
   type CapablancaVariant,
 } from '../logic/capablancaGame';
 import { capablancaLandscapeLayout, isLandscapeWindow } from '../logic/capablancaLandscapeLayout';
+import { capablancaFenTurn, capablancaMaterialRows } from '../logic/capablancaMaterial';
+import CapturedPieces from '../components/CapturedPieces';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { useLandscapeLock } from '../logic/screenOrientationLock';
 import { DENSE_MAX_FONT_SIZE_MULTIPLIER } from '../logic/typography';
@@ -141,9 +143,15 @@ export default function CapablancaLocalGame({ variant, timeControl, seed, initia
   const displayLastMove = viewIndex === null ? (moves[moves.length - 1] ?? null) : moves[viewIndex];
   const topColor: PieceColor = flipped ? 'w' : 'b';
   const bottomColor: PieceColor = flipped ? 'b' : 'w';
+  // Command #79b: each player's captured pieces and "+N", counted like the classic vs-Bot screen (logic/capablancaMaterial.ts).
+  const material = useMemo(() => capablancaMaterialRows(moves, capablancaFenTurn(fens[0])), [moves, fens]);
+  const captured = (color: PieceColor, singleLine = false) => (
+    <CapturedPieces pieces={material[color].captured} color={material[color].iconColor} advantage={material[color].advantage} singleLine={singleLine} />
+  );
   const clockRow = (color: PieceColor) => (
     <View style={styles.playerRow}>
       <ClockText store={clock.store} color={color} label={color === 'w' ? 'White' : 'Black'} showTime={clock.hasClock} style={[styles.clock, turn === color && !gameOver && styles.clockActive]} />
+      {captured(color)}
     </View>
   );
 
@@ -168,6 +176,7 @@ export default function CapablancaLocalGame({ variant, timeControl, seed, initia
         title={`${capablancaVariantName(variant)} · ${timeControl.label}`}
         onExit={onExit}
         clocks={[landscapeClock(topColor), landscapeClock(bottomColor)]}
+        captured={[captured(topColor, true), captured(bottomColor, true)]}
         statusText={statusText}
         statusOver={gameOver}
         reviewing={isReviewing}

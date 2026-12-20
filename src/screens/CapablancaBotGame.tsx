@@ -14,7 +14,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import { getBotThinkTimeMs } from '../logic/bots';
 import {
   CAPABLANCA_BOT_MAX_THINK_MS,
-  CAPABLANCA_BOT_SLICE_NODES,
+  CAPABLANCA_BOT_SLICE_MS,
   capablancaBotRng,
   runCapablancaBotSearch,
   startCapablancaBotSearch,
@@ -31,6 +31,8 @@ import {
 } from '../logic/capablancaGame';
 import { parseCapablancaFen } from '../logic/capablanca';
 import { capablancaLandscapeLayout, isLandscapeWindow } from '../logic/capablancaLandscapeLayout';
+import { capablancaFenTurn, capablancaMaterialRows } from '../logic/capablancaMaterial';
+import CapturedPieces from '../components/CapturedPieces';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { logDiagnostic } from '../logic/diagnosticLog';
 import { useLandscapeLock } from '../logic/screenOrientationLock';
@@ -60,7 +62,7 @@ interface CapablancaBotGameProps {
  * The same board, clocks, move list, rules sheet, LANDSCAPE layout and orientation lock as the Local game (CapablancaLocalGame, C2 / C3): portrait again when
  * this screen unmounts (useLandscapeLock). Every rule and the result come from the capablanca engine.
  *
- * The bot never blocks the UI: its search runs in slices of CAPABLANCA_BOT_SLICE_NODES positions, one per timer tick, stopped at a hard cap (the think time the
+ * The bot never blocks the UI: its search runs in slices of CAPABLANCA_BOT_SLICE_MS of work, one per timer tick (command #79b), stopped at a hard cap (the think time the
  * clock allows, at most CAPABLANCA_BOT_MAX_THINK_MS), and its move is shown no sooner than that think time (a realistic pace, the same getBotThinkTimeMs as every
  * other bot). Each game seeds the bot's random source (the weak bots' mistakes) from the game's seed. Not here yet: saving the game, rating, hints, analysis.
  */
@@ -118,10 +120,13 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
     let paceTimer: ReturnType<typeof setTimeout> | null = null;
     const cancel = runCapablancaBotSearch(
       search,
-      { sliceNodes: CAPABLANCA_BOT_SLICE_NODES, hardCapMs: Math.max(100, paceMs), now: () => Date.now(), schedule: (fn) => setTimeout(fn, 0) },
-      (answer) => {
+      { sliceMs: CAPABLANCA_BOT_SLICE_MS, hardCapMs: Math.max(100, paceMs), now: () => Date.now(), schedule: (fn) => setTimeout(fn, 0) },
+      (answer, stats) => {
         if (answer === null) return;
-        logDiagnostic(`[capablanca-bot] elo ${bot.elo} depth ${answer.depth} nodes ${answer.nodes} search ms ${Date.now() - started}`);
+        // busy = time inside the slices, wall = start to answer: wall - busy is the wait between slices (command #79b).
+        logDiagnostic(
+          `[capablanca-bot] elo ${bot.elo} depth ${answer.depth} nodes ${answer.nodes} search ms ${Date.now() - started} slices ${stats.slices} busy ms ${Math.round(stats.busyMs)} wall ms ${Math.round(stats.wallMs)}`,
+        );
         paceTimer = setTimeout(
           () => {
             const scratch = new CapablancaBoardEngine(fen, variant);
@@ -182,6 +187,11 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
   const topColor = botColor;
   const bottomColor = userColor;
   const clockLabel = (c: PieceColor) => `${sideName(c)} (${c === 'w' ? 'White' : 'Black'})`;
+  // Command #79b: each player's captured pieces and "+N", counted like the classic vs-Bot screen (logic/capablancaMaterial.ts).
+  const material = useMemo(() => capablancaMaterialRows(moves, capablancaFenTurn(fens[0])), [moves, fens]);
+  const captured = (c: PieceColor, singleLine = false) => (
+    <CapturedPieces pieces={material[c].captured} color={material[c].iconColor} advantage={material[c].advantage} singleLine={singleLine} />
+  );
   const rulesSheet = <CapablancaRulesSheet variant={variant} visible={rulesOpen} onClose={() => setRulesOpen(false)} />;
   const title = `${capablancaVariantName(variant)} · ${bot.name} (${bot.elo}) · ${timeControl.label}`;
 
@@ -219,6 +229,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
         title={title}
         onExit={onExit}
         clocks={[landscapeClock(topColor), landscapeClock(bottomColor)]}
+        captured={[captured(topColor, true), captured(bottomColor, true)]}
         statusText={statusText}
         statusOver={gameOver}
         reviewing={isReviewing}
@@ -268,10 +279,12 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
         {isReviewing && <Text style={styles.reviewingText}>Reviewing move history (not live)</Text>}
         <View style={styles.playerRow}>
           <ClockText store={clock.store} color={topColor} label={clockLabel(topColor)} showTime={clock.hasClock} style={[styles.clock, turn === topColor && !gameOver && styles.clockActive]} />
+          {captured(topColor)}
         </View>
         {board()}
         <View style={styles.playerRow}>
           <ClockText store={clock.store} color={bottomColor} label={clockLabel(bottomColor)} showTime={clock.hasClock} style={[styles.clock, turn === bottomColor && !gameOver && styles.clockActive]} />
+          {captured(bottomColor)}
         </View>
       </GameScreenBody>
     </View>

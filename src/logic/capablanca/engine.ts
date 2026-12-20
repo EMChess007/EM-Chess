@@ -138,14 +138,32 @@ const leapsLikeKnight = (t: number): boolean => t === KNIGHT || t === ARCHBISHOP
 const slidesOrthogonally = (t: number): boolean => t === ROOK || t === QUEEN || t === CHANCELLOR;
 const slidesDiagonally = (t: number): boolean => t === BISHOP || t === QUEEN || t === ARCHBISHOP;
 
-/** Whether `square` is attacked by a piece of `by` (0 White, 1 Black) on this board. */
+/**
+ * ALIGNED[a * 80 + b] = 1 when b lies on the same rank, file or diagonal as a (a !== b). Command #79b: a move whose piece leaves a square NOT aligned with its own
+ * king cannot uncover a check (only a slider along a rank, file or diagonal can be uncovered), so `legalInternal` skips its make / attacked / unmake test.
+ */
+const ALIGNED = new Uint8Array(SQUARES * SQUARES);
+for (let a = 0; a < SQUARES; a++) {
+  for (let b = 0; b < SQUARES; b++) {
+    const df = fileOf(b) - fileOf(a);
+    const dr = rankOf(b) - rankOf(a);
+    if (a !== b && (df === 0 || dr === 0 || Math.abs(df) === Math.abs(dr))) ALIGNED[a * SQUARES + b] = 1;
+  }
+}
+
+/**
+ * Whether `square` is attacked by a piece of `by` (0 White, 1 Black) on this board. Hot path (every legality test of the bot's search): indexed loops, no
+ * iterator or closure per call (command #79b: Hermes on a phone has no JIT, and an iterator per loop costs there).
+ */
 function attacked(board: Int8Array, square: number, by: number): boolean {
   const off = by * BLACK_OFFSET;
-  for (const s of KNIGHT_JUMPS[square]) {
-    const p = board[s];
+  const knightSquares = KNIGHT_JUMPS[square];
+  for (let i = 0; i < knightSquares.length; i++) {
+    const p = board[knightSquares[i]];
     if (p !== 0 && sideOf(p) === by && leapsLikeKnight(typeOf(p))) return true;
   }
-  for (const s of KING_STEPS[square]) if (board[s] === KING + off) return true;
+  const kingSquares = KING_STEPS[square];
+  for (let i = 0; i < kingSquares.length; i++) if (board[kingSquares[i]] === KING + off) return true;
   // A White pawn attacks from one rank BELOW the square, a Black pawn from one rank above.
   const pawnRank = rankOf(square) + (by === 0 ? -1 : 1);
   if (pawnRank >= 0 && pawnRank < RANKS) {
@@ -153,17 +171,19 @@ function attacked(board: Int8Array, square: number, by: number): boolean {
     if (f > 0 && board[pawnRank * FILES + f - 1] === PAWN + off) return true;
     if (f < FILES - 1 && board[pawnRank * FILES + f + 1] === PAWN + off) return true;
   }
-  for (const dirRays of ORTHOGONAL_RAYS) {
-    for (const s of dirRays[square]) {
-      const p = board[s];
+  for (let d = 0; d < 4; d++) {
+    const ray = ORTHOGONAL_RAYS[d][square];
+    for (let i = 0; i < ray.length; i++) {
+      const p = board[ray[i]];
       if (p === 0) continue;
       if (sideOf(p) === by && slidesOrthogonally(typeOf(p))) return true;
       break;
     }
   }
-  for (const dirRays of DIAGONAL_RAYS) {
-    for (const s of dirRays[square]) {
-      const p = board[s];
+  for (let d = 0; d < 4; d++) {
+    const ray = DIAGONAL_RAYS[d][square];
+    for (let i = 0; i < ray.length; i++) {
+      const p = board[ray[i]];
       if (p === 0) continue;
       if (sideOf(p) === by && slidesDiagonally(typeOf(p))) return true;
       break;
@@ -196,12 +216,22 @@ interface Work {
   halfmove: number;
   fullmove: number;
   kings: number[];
+  /**
+   * Command #79b: a pool of undo records, one per make depth (make / unmake are strictly last-in first-out: perft, legality tests, the bot's search), so a make
+   * allocates nothing once the pool is as deep as the search. `depth` = how many makes are not yet unmade.
+   */
+  undos: Undo[];
+  depth: number;
 }
 
+/** What unmake restores. The castling rights are four numbers (not a copied array): no allocation per make. */
 interface Undo {
   captured: number;
   capturedOn: number;
-  castling: number[];
+  castling0: number;
+  castling1: number;
+  castling2: number;
+  castling3: number;
   ep: number;
   halfmove: number;
   kingFrom: number;
@@ -214,7 +244,22 @@ function toWork(pos: CapablancaPosition): Work {
     if (board[sq] === KING) kings[0] = sq;
     else if (board[sq] === KING + BLACK_OFFSET) kings[1] = sq;
   }
-  return { board, side: pos.turn === 'w' ? 0 : 1, castling: [...pos.castling], ep: pos.epSquare, halfmove: pos.halfmoveClock, fullmove: pos.fullmoveNumber, kings };
+  return {
+    board,
+    side: pos.turn === 'w' ? 0 : 1,
+    castling: [...pos.castling],
+    ep: pos.epSquare,
+    halfmove: pos.halfmoveClock,
+    fullmove: pos.fullmoveNumber,
+    kings,
+    undos: [],
+    depth: 0,
+  };
+}
+
+/** The castling rook file of right `i` as it was before the move `undo` belongs to. */
+function undoCastling(undo: Undo, i: number): number {
+  return i === 0 ? undo.castling0 : i === 1 ? undo.castling1 : i === 2 ? undo.castling2 : undo.castling3;
 }
 
 function fromWork(w: Work): CapablancaPosition {
@@ -239,7 +284,21 @@ function make(w: Work, m: number): Undo {
   const flag = moveFlag(m);
   const us = w.side;
   const off = us * BLACK_OFFSET;
-  const undo: Undo = { captured: 0, capturedOn: -1, castling: w.castling.slice(), ep: w.ep, halfmove: w.halfmove, kingFrom: w.kings[us] };
+  let undo = w.undos[w.depth];
+  if (undo === undefined) {
+    undo = { captured: 0, capturedOn: -1, castling0: -1, castling1: -1, castling2: -1, castling3: -1, ep: -1, halfmove: 0, kingFrom: -1 };
+    w.undos.push(undo);
+  }
+  w.depth++;
+  undo.captured = 0;
+  undo.capturedOn = -1;
+  undo.castling0 = w.castling[0];
+  undo.castling1 = w.castling[1];
+  undo.castling2 = w.castling[2];
+  undo.castling3 = w.castling[3];
+  undo.ep = w.ep;
+  undo.halfmove = w.halfmove;
+  undo.kingFrom = w.kings[us];
   const piece = w.board[from];
   w.ep = -1;
   if (flag === FLAG_CASTLE_K || flag === FLAG_CASTLE_Q) {
@@ -290,7 +349,8 @@ function unmake(w: Work, m: number, undo: Undo): void {
   if (us === 1) w.fullmove--;
   if (flag === FLAG_CASTLE_K || flag === FLAG_CASTLE_Q) {
     const right = us * 2 + (flag === FLAG_CASTLE_K ? 0 : 1);
-    const rookFrom = castlingRookSquare(undo.castling, right);
+    const rookFile = undoCastling(undo, right);
+    const rookFrom = rookFile < 0 ? -1 : (right < 2 ? 0 : RANKS - 1) * FILES + rookFile;
     const rookTo = flag === FLAG_CASTLE_K ? to - 1 : to + 1;
     w.board[to] = 0;
     w.board[rookTo] = 0;
@@ -303,9 +363,13 @@ function unmake(w: Work, m: number, undo: Undo): void {
     if (undo.captured !== 0) w.board[undo.capturedOn] = undo.captured;
   }
   w.kings[us] = undo.kingFrom;
-  w.castling = undo.castling;
+  w.castling[0] = undo.castling0;
+  w.castling[1] = undo.castling1;
+  w.castling[2] = undo.castling2;
+  w.castling[3] = undo.castling3;
   w.ep = undo.ep;
   w.halfmove = undo.halfmove;
+  w.depth--;
 }
 
 function pushPawnMove(out: number[], from: number, to: number, flag: number, lastRank: boolean): void {
@@ -333,17 +397,15 @@ function pseudoMoves(w: Work, out: number[]): void {
         if (rank === startRank && board[one + step] === 0) out.push(encode(from, one + step, 0, FLAG_DOUBLE));
       }
       const f = fileOf(from);
-      for (const df of [-1, 1]) {
-        if (f + df < 0 || f + df >= FILES) continue;
-        const target = one + df;
-        const q = board[target];
-        if (q !== 0 && sideOf(q) === them) pushPawnMove(out, from, target, FLAG_NORMAL, rank === promoRank);
-        else if (target === w.ep) out.push(encode(from, target, 0, FLAG_EP));
-      }
+      // The captures toward the a-file, then toward the j-file (the order perft and the bot's move order were proven with).
+      if (f > 0) pawnCapture(w, out, from, one - 1, them, rank === promoRank);
+      if (f < FILES - 1) pawnCapture(w, out, from, one + 1, them, rank === promoRank);
       continue;
     }
     if (leapsLikeKnight(t)) {
-      for (const to of KNIGHT_JUMPS[from]) {
+      const jumpsFrom = KNIGHT_JUMPS[from];
+      for (let i = 0; i < jumpsFrom.length; i++) {
+        const to = jumpsFrom[i];
         const q = board[to];
         if (q === 0 || sideOf(q) === them) out.push(encode(from, to, 0, FLAG_NORMAL));
       }
@@ -351,7 +413,9 @@ function pseudoMoves(w: Work, out: number[]): void {
     if (slidesOrthogonally(t)) slide(board, from, ORTHOGONAL_RAYS, them, out);
     if (slidesDiagonally(t)) slide(board, from, DIAGONAL_RAYS, them, out);
     if (t === KING) {
-      for (const to of KING_STEPS[from]) {
+      const steps = KING_STEPS[from];
+      for (let i = 0; i < steps.length; i++) {
+        const to = steps[i];
         const q = board[to];
         if (q === 0 || sideOf(q) === them) out.push(encode(from, to, 0, FLAG_NORMAL));
       }
@@ -360,9 +424,17 @@ function pseudoMoves(w: Work, out: number[]): void {
   }
 }
 
+function pawnCapture(w: Work, out: number[], from: number, target: number, them: number, promotes: boolean): void {
+  const q = w.board[target];
+  if (q !== 0 && sideOf(q) === them) pushPawnMove(out, from, target, FLAG_NORMAL, promotes);
+  else if (target === w.ep) out.push(encode(from, target, 0, FLAG_EP));
+}
+
 function slide(board: Int8Array, from: number, dirRays: number[][][], them: number, out: number[]): void {
-  for (const perSquare of dirRays) {
-    for (const to of perSquare[from]) {
+  for (let d = 0; d < dirRays.length; d++) {
+    const ray = dirRays[d][from];
+    for (let i = 0; i < ray.length; i++) {
+      const to = ray[i];
       const q = board[to];
       if (q === 0) {
         out.push(encode(from, to, 0, FLAG_NORMAL));
@@ -415,8 +487,21 @@ function legalInternal(w: Work): number[] {
   const pseudo: number[] = [];
   pseudoMoves(w, pseudo);
   const us = w.side;
+  const king = w.kings[us];
   const legal: number[] = [];
-  for (const m of pseudo) {
+  // Command #79b: when the king is NOT in check, a move that is not a king move, not en passant and leaves a square not aligned with the king cannot expose the
+  // king (nothing else changes which lines reach it), so it is legal without the make / attacked / unmake test. Same list, same order (perft pins it).
+  const shortcut = king >= 0 && !attacked(w.board, king, 1 - us);
+  const alignedRow = king * SQUARES;
+  for (let i = 0; i < pseudo.length; i++) {
+    const m = pseudo[i];
+    if (shortcut) {
+      const from = moveFrom(m);
+      if (from !== king && ALIGNED[alignedRow + from] === 0 && moveFlag(m) !== FLAG_EP) {
+        legal.push(m);
+        continue;
+      }
+    }
     const undo = make(w, m);
     if (!attacked(w.board, w.kings[us], 1 - us)) legal.push(m);
     unmake(w, m, undo);

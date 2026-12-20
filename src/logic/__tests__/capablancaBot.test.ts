@@ -5,7 +5,8 @@ import { parseCapablancaFen } from '../capablanca/fen';
 import {
   CAPABLANCA_BOT_LEVELS,
   CAPABLANCA_BOT_MAX_THINK_MS,
-  CAPABLANCA_BOT_SLICE_NODES,
+  CAPABLANCA_BOT_SLICE_CHECK_NODES,
+  CAPABLANCA_BOT_SLICE_MS,
   DELTA_MARGIN,
   DRAW,
   MATE,
@@ -48,7 +49,8 @@ describe('Capablanca bot: constants (literals)', () => {
     expect(MATE_THRESHOLD).toBe(99000);
     expect(DRAW).toBe(0);
     expect(DELTA_MARGIN).toBe(200);
-    expect(CAPABLANCA_BOT_SLICE_NODES).toBe(150);
+    expect(CAPABLANCA_BOT_SLICE_MS).toBe(12);
+    expect(CAPABLANCA_BOT_SLICE_CHECK_NODES).toBe(8);
     expect(CAPABLANCA_BOT_MAX_THINK_MS).toBe(2500);
   });
 
@@ -258,8 +260,13 @@ describe('Capablanca bot: work is bounded and sliced (nodes, never ms)', () => {
     const queue: (() => void)[] = [];
     let clock = 0;
     let answer: unknown = 'pending';
+    let stats: unknown = null;
     const search = startCapablancaBotSearch([start], 3000, capablancaBotRng(14));
-    runCapablancaBotSearch(search, { sliceNodes: 150, hardCapMs: 1000, now: () => clock, schedule: (fn) => queue.push(fn) }, (r) => (answer = r));
+    // sliceMs 0: every slice ends at its first look at the clock, i.e. after exactly checkNodes (150) positions.
+    runCapablancaBotSearch(search, { sliceMs: 0, checkNodes: 150, hardCapMs: 1000, now: () => clock, schedule: (fn) => queue.push(fn) }, (r, s) => {
+      answer = r;
+      stats = s;
+    });
     let ticks = 0;
     while (queue.length > 0) {
       queue.shift()!();
@@ -269,6 +276,49 @@ describe('Capablanca bot: work is bounded and sliced (nodes, never ms)', () => {
     expect(ticks).toBe(11);
     expect(search.nodes).toBeLessThanOrEqual(150 * 10 + 1);
     expect(isCapablancaLegal(start, (answer as { move: never }).move)).toBe(true);
+    expect(stats).toEqual({ slices: 11, busyMs: 0, wallMs: 1000 });
+  });
+
+  it('a time-bounded slice: work runs until the slice time is used up (looked at every checkNodes positions), then waits for the next tick', () => {
+    const start = capablancaStartPosition();
+    const queue: (() => void)[] = [];
+    let clock = 0;
+    const search = startCapablancaBotSearch([start], STRONG, capablancaBotRng(16), { depth: 3, nodeBudget: 3000, noiseCp: 0, randomMoveChance: 0 });
+    // Every look at the clock "takes" 1 ms: a 10 ms slice ends after 10 looks of 8 positions each (plus the slice's own start and end readings).
+    const now = () => clock++;
+    const perSlice: number[] = [];
+    let previous = 0;
+    let stats: { slices: number; busyMs: number; wallMs: number } | null = null;
+    runCapablancaBotSearch(search, { sliceMs: 10, checkNodes: 8, hardCapMs: 1_000_000, now, schedule: (fn) => queue.push(fn) }, (_r, s) => (stats = s));
+    while (queue.length > 0) {
+      queue.shift()!();
+      perSlice.push(search.nodes - previous);
+      previous = search.nodes;
+    }
+    expect(Math.max(...perSlice)).toBeLessThanOrEqual(8 * 10);
+    expect(search.nodes).toBeGreaterThan(8 * 10 * 3);
+    expect(perSlice.length).toBeGreaterThanOrEqual(Math.ceil(search.nodes / (8 * 10)));
+    expect(stats!.slices).toBe(perSlice.length);
+    expect(stats!.busyMs).toBeLessThanOrEqual(stats!.wallMs);
+  });
+
+  it('where the search pauses never changes the move: same seed + same position, any slice size or time-bounded slices', () => {
+    const histories: CapablancaPosition[][] = [[capablancaStartPosition()], [parseCapablancaFen(crcSetupFromSeed(5).fen)]];
+    for (const history of histories) {
+      for (const elo of [400, 1400, 2400]) {
+        const level = { ...capablancaBotLevel(elo), nodeBudget: 2500 };
+        const whole = chooseCapablancaBotMove(history, elo, capablancaBotRng(31), level)!;
+        for (const slice of [1, 7, 150]) {
+          const search = startCapablancaBotSearch(history, elo, capablancaBotRng(31), level);
+          let looks = 0;
+          while (!search.step(slice, () => ++looks % 3 !== 0)) {
+            /* a slice goes on twice, then pauses */
+          }
+          const r = search.result()!;
+          expect([r.move.uci, r.nodes, r.depth, r.score]).toEqual([whole.move.uci, whole.nodes, whole.depth, whole.score]);
+        }
+      }
+    }
   });
 
   it('cancel drops the answer (a game that ended or a screen that closed)', () => {
@@ -276,7 +326,7 @@ describe('Capablanca bot: work is bounded and sliced (nodes, never ms)', () => {
     let called = false;
     const cancel = runCapablancaBotSearch(
       startCapablancaBotSearch([capablancaStartPosition()], 400, capablancaBotRng(15)),
-      { sliceNodes: 150, hardCapMs: 1000, now: () => 0, schedule: (fn) => queue.push(fn) },
+      { sliceMs: 10, hardCapMs: 1000, now: () => 0, schedule: (fn) => queue.push(fn) },
       () => (called = true),
     );
     cancel();

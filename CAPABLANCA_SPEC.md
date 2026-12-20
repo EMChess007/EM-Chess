@@ -136,7 +136,30 @@ no rule added). Negamax alpha-beta, iterative deepening, ordering = previous bes
 quiescence on captures and Q / C / A promotions (all evasions in check, delta pruning 200 cp). Evaluation: material P 100, N 300, B 325, R 500, A 825, C 875, Q 950
 (OUR OWN TUNING, no published table) + simple piece-square terms. Mate = 100000 - ply; stalemate, 50-move (half-move >= 100) and any repetition of a game / search
 position = 0. Levels `CAPABLANCA_BOT_LEVELS`: one row per ELO band (depth 1..6, node budget 1500..80000; rows below 1600 add score noise and a seeded random-move chance).
-The screen (`CapablancaBotGame`, through `BotGameScreen`'s `capablanca` prop) runs the search in slices of 150 positions per timer tick, hard cap = the think time the
-clock allows, at most 2.5 s (then the best move so far). Each move writes a Diagnostics line `[capablanca-bot] elo .. depth .. nodes .. search ms ..`.
+The screen (`CapablancaBotGame`, through `BotGameScreen`'s `capablanca` prop) runs the search in time-bounded slices (command #79b: `CAPABLANCA_BOT_SLICE_MS` = 12 ms
+of work per timer tick, the clock read every `CAPABLANCA_BOT_SLICE_CHECK_NODES` = 8 positions), hard cap = the think time the clock allows, at most 2.5 s (then the
+best move so far). Where a slice pauses never changes the move (a test pins it). Each move writes a Diagnostics line
+`[capablanca-bot] elo .. depth .. nodes .. search ms .. slices .. busy ms .. wall ms ..` (busy = time inside the slices; wall - busy = waiting for the next tick).
+
+Speed on a phone (command #79b). The phone (Expo Go, Hermes, build a298353) searched ~1,000 positions a second, the VM 40-90k. Two causes:
+- the WORK per position: Hermes has no JIT. V8 with `--jitless` is the closest stand-in we can run (`scripts/bench-capablanca-bot.ts`, opt-in, never in CI): 4.1k
+  positions/s before, 8.0k after (with the JIT: 84k -> 150k), the same moves, node counts and depths on every bench position (its FINGERPRINT line). What changed:
+  a move that cannot uncover a check (not a king move, not en passant, from a square not on a rank / file / diagonal of its own king, king not in check) skips the
+  make / attacked / unmake legality test; make / unmake use a pool of undo records (no array copied per move); indexed loops instead of iterators; one generator
+  per position instead of two; move ordering sorts in place (a stable insertion sort, the same order as before); a one-pass evaluation. Perft pins the move generator.
+- the WAIT between slices: in RN 0.88 (bridgeless) on Android, `setTimeout(fn, 0)` fires only from the Choreographer frame callback (C++ TimerManager ->
+  JavaTimerRegistry::createTimer -> JavaTimerManager.createTimer -> TimerFrameCallback.doFrame): at most one slice per frame. `setImmediate` is shimmed onto
+  `queueMicrotask` there (Libraries/Core/setUpTimers.js) and would freeze touches and frames like one long loop; RN has no MessageChannel. A real task-queue yield
+  exists (`scheduler` / `nativeRuntimeScheduler`), but `scheduler` is react-native's dependency, not ours: using it is a new dependency (not done). So the slice
+  stays on the frame-paced setTimeout(0) and fills the frame (12 of 16.7 ms). The old fixed 150-position slice took ~120 ms of work on the phone (a frozen UI).
+
+## 10. Captured pieces and material (command #79b, `src/logic/capablancaMaterial.ts`)
+
+The Local and Bot games show, next to each player's clock, the opponent pieces that player took and "+N" for the side ahead: the classic vs-Bot screen's component
+(`CapturedPieces`) and counting (`computeCapturedMaterial` + `materialValue`): only captures count; a promoted piece that is taken counts as the piece it became.
+In landscape they sit in one row under the clocks (layout region `captured`, 20 dp, one line that scrolls sideways and follows the newest capture).
+Point values: P 1, N 3, B 3, R 5, Q 9, **archbishop 7, chancellor 8**: OUR OWN CHOICE (the values `logic/analysis.ts` `PIECE_VALUES` already held), between the
+rook and the queen, the chancellor above the archbishop as in the bot's own centipawns. No published table could be read from the session (the encyclopedia pages
+on piece values were outside its network allowlist), so none is cited. Display points only: the bot evaluates with its own centipawns (section 9).
 Mutation (on a copy, one chunk of 18 mutants, 180 s cap each): 16 killed; survivors not yet killed: the check extension (`depth += 1` removed) and the stalemate
 score (0 -> 50) - both need a hand-built puzzle (a mate in 2 whose mating move is quiet; a lost side that can force stalemate).
