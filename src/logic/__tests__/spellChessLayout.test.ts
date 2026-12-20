@@ -21,7 +21,9 @@ describe('the board is the same size in Spell Chess as in Classic', () => {
     const board = read('components/ChessBoard.tsx');
     // Capablanca C0 (command #74): the call now also takes the board's geometry (files x ranks), and still nothing about the variant's spells; for 8 x 8 its numbers are
     // getBoardSize's, pinned with literals in boardGeometry.test.ts.
-    expect(board).toContain('const { squareSize, width: boardSize, height: boardHeight } = getBoardDimensions(width, height, geometry);');
+    // Capablanca C3 (command #78): a caller's own square (squareSizeOverride, the landscape Capablanca layout) replaces it ONLY when passed; every other board keeps this call.
+    expect(board).toContain('const fitted = getBoardDimensions(width, height, geometry);');
+    expect(board).toContain('squareSizeOverride === undefined ? fitted :');
     expect(board).not.toMatch(/getBoard(Size|Dimensions)\([^)]*spell/i);
   });
 });

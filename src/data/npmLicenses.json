@@ -1399,6 +1399,11 @@
   "license": "MIT"
  },
  {
+  "name": "expo-screen-orientation",
+  "version": "58.0.4",
+  "license": "MIT"
+ },
+ {
   "name": "expo-secure-store",
   "version": "58.0.2",
   "license": "MIT"

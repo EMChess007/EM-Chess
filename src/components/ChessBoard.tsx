@@ -162,6 +162,11 @@ interface ChessBoardProps {
    * what every caller uses today. Pass a stable object (a module constant): a new object on every render would rebuild the drawn grid every render.
    */
   geometry?: BoardGeometry;
+  /**
+   * Capablanca C3 (command #78): the square size, in dp, chosen by the caller's own layout (the landscape Capablanca screen: logic/capablancaLandscapeLayout.ts).
+   * Absent: getBoardDimensions (the portrait sizes, its 400 dp width cap included), what every other caller uses.
+   */
+  squareSizeOverride?: number;
 }
 
 const KING_OF_THE_HILL_SQUARES = ['d4', 'd5', 'e4', 'e5'];
@@ -214,6 +219,7 @@ function ChessBoard({
   visibleSquares,
   geometry = STANDARD_BOARD,
   capablanca,
+  squareSizeOverride,
 }: ChessBoardProps) {
   // A Capablanca game is ALWAYS drawn on its engine's 10 x 8 geometry: the caller passes CAPABLANCA_GEOMETRY, and a board that would draw it on another grid fails loudly.
   if (capablanca && geometry !== CAPABLANCA_GEOMETRY) throw new Error('ChessBoard: a Capablanca game needs geometry={CAPABLANCA_GEOMETRY}');
@@ -221,7 +227,9 @@ function ChessBoard({
   // The board is the SAME size in every variant, Spell Chess included — its Freeze/Jump row is made to fit by trimming
   // spacing elsewhere (GameScreenBody's `compact`), never by shrinking this. See SPELL_BAR_HEIGHT below.
   // `boardSize` is the board's WIDTH (`files` squares), `boardHeight` its height (`ranks` squares): the same number on 8 x 8. The square fits both the width and the height budget.
-  const { squareSize, width: boardSize, height: boardHeight } = getBoardDimensions(width, height, geometry);
+  const fitted = getBoardDimensions(width, height, geometry);
+  const { squareSize, width: boardSize, height: boardHeight } =
+    squareSizeOverride === undefined ? fitted : { squareSize: squareSizeOverride, width: squareSizeOverride * geometry.files, height: squareSizeOverride * geometry.ranks };
   const boardTheme = useActiveBoardTheme();
   const pieceTheme = useActivePieceTheme();
 

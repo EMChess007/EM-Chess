@@ -1019,6 +1019,52 @@ async function racingKings2p(dev) {
 }
 
 /**
+ * CAPABLANCA in LANDSCAPE (command #78, Capablanca C3), in the release APK: the game screen locks the window to landscape (expo-screen-orientation) and gives portrait back when
+ * it closes. The display's rotation is read from Android itself (`dumpsys input`: "SurfaceOrientation: n" or a viewport's "orientation=n"; `dumpsys window displays` as a
+ * fallback), never from the app: 1 or 3 while the game is open, 0 again on Home. The board must report its state (the game really opened).
+ */
+function displayRotation(dev) {
+  // (`|| true`: a grep that matches nothing exits 1, and adb passes that on as a thrown error)
+  const input = String(dev.sh('dumpsys input | grep -m1 -E "SurfaceOrientation|orientation=" || true', { timeout: 20_000 }) ?? '');
+  const m = /SurfaceOrientation:\s*(\d)|orientation=(\d)/.exec(input);
+  if (m) return Number(m[1] ?? m[2]);
+  const win = String(dev.sh('dumpsys window displays | grep -m1 -oE "mCurrentRotation=ROTATION_[0-9]+|mRotation=[0-9]" || true', { timeout: 20_000 }) ?? '');
+  const w = /ROTATION_(\d+)|mRotation=(\d)/.exec(win);
+  if (!w) return null;
+  return w[1] !== undefined ? Number(w[1]) / 90 : Number(w[2]);
+}
+
+async function waitRotation(dev, wanted) {
+  let seen = null;
+  for (let i = 0; i < 24; i++) {
+    seen = displayRotation(dev);
+    if (wanted.includes(seen)) return seen;
+    await sleep(500);
+  }
+  return seen;
+}
+
+async function capablancaLandscape2p(dev) {
+  const name = 'Capablanca: landscape while the game is open, portrait after';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    const before = displayRotation(dev);
+    dev.beacon.forget('state-board-2p');
+    await openLocalRow(dev, 'capablanca', 'Capablanca');
+    const state = await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > 50, 40_000);
+    if (!state) issues.push(`the Capablanca board reported no state with a rectangle; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`);
+    const during = await waitRotation(dev, [1, 3]);
+    if (during !== 1 && during !== 3) issues.push(`with the Capablanca game open the display rotation is ${during}, not landscape (1 or 3)`);
+    await dev.snapshot('capablanca-landscape');
+    await toHome(dev);
+    const after = await waitRotation(dev, [0]);
+    if (after !== 0) issues.push(`back on Home the display rotation is ${after}, not portrait (0)`);
+    record(name, issues, `display rotation ${before} -> ${during} (game) -> ${after} (Home)`);
+  });
+}
+
+/**
  * TORPEDO, a Local game (Part 2 of the Torpedo task), modelled on racingKings2p: the board rectangle comes from the app's beacon (`state-board-2p`), a touch is `input tap`, then the lasting 90 ms
  * press when the app did not select the square (waitSelected), and what is judged is what the app SAYS (the beacon). The "Torpedo" row of the Local card is low in the Play menu (the Bots card has
  * a Torpedo row too): it is found with `below: 'Local'`, and when it stands in the bottom quarter of the window the menu is scrolled one more swipe and the row re-found by its shift
@@ -2462,6 +2508,7 @@ try {
       await torpedo2p(dev); // Torpedo (Local), same method: the double step from the 3rd rank (Part 2)
       await knightmate2p(dev); // Knightmate (Local), same method: the royal knight's jump e1-f3 (Part 2)
       await fromPosition2p(dev); // From Position (command #53): a typed FEN with Black to move, vs the real Stockfish and Local
+      await capablancaLandscape2p(dev); // Capablanca C3 (command #78): landscape while the game is open, portrait after, read from Android
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);

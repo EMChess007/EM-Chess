@@ -53,6 +53,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+// expo-screen-orientation (Capablanca C3): a native module; jsdom has no screen to turn. The lock calls are recorded (screenOrientationLock.dom.test.tsx reads them).
+vi.mock('expo-screen-orientation', () => ({
+  lockAsync: vi.fn(async () => {}),
+  OrientationLock: { DEFAULT: 0, ALL: 1, PORTRAIT: 2, PORTRAIT_UP: 3, PORTRAIT_DOWN: 4, LANDSCAPE: 5, LANDSCAPE_LEFT: 6, LANDSCAPE_RIGHT: 7, OTHER: 8, UNKNOWN: 9 },
+}));
+
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaProvider: ({ children }: { children: unknown }) => children,

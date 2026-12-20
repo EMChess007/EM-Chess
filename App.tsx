@@ -74,6 +74,7 @@ import { restoreCustomEngines } from './src/logic/customEngines';
 import { restoreCustomThemes } from './src/logic/customThemes';
 import { restoreAchievements } from './src/logic/achievementStorage';
 import { logDiagnostic, restoreDiagnosticLog } from './src/logic/diagnosticLog';
+import { restorePortraitAtLaunch } from './src/logic/screenOrientationLock';
 import { restoreRatings } from './src/logic/ratingStorage';
 import { restoreRatingHistory } from './src/logic/ratingHistoryStorage';
 import { restoreSoundSetting } from './src/logic/soundSettings';
@@ -331,6 +332,8 @@ export default function App() {
     restoreRatingHistory();
     restoreAchievements();
     recordAppOpen();
+    // Capablanca C3: after a crash or a reload the Activity keeps the last orientation; every screen but a Capablanca game is portrait.
+    void restorePortraitAtLaunch();
   }, []);
 
   // Immersive edge-to-edge on Android: the system nav bar starts hidden and only reappears as a
