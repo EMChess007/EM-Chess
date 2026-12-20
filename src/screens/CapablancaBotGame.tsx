@@ -12,13 +12,15 @@ import GameScreenBody from '../components/GameScreenBody';
 import MoveListStrip from '../components/MoveListStrip';
 import ScreenHeader from '../components/ScreenHeader';
 import { getBotThinkTimeMs } from '../logic/bots';
+import { CAPABLANCA_BOT_MAX_THINK_MS, CAPABLANCA_BOT_SLICE_MS, capablancaBotLevel, capablancaBotRng, runCapablancaBotSearch } from '../logic/capablancaBot';
 import {
-  CAPABLANCA_BOT_MAX_THINK_MS,
-  CAPABLANCA_BOT_SLICE_MS,
-  capablancaBotRng,
-  runCapablancaBotSearch,
-  startCapablancaBotSearch,
-} from '../logic/capablancaBot';
+  CAPABLANCA_BOT_PROTOCOL_VERSION,
+  capablancaBotReplyOf,
+  startCapablancaBotRequestSearch,
+  type CapablancaBotReply,
+} from '../logic/capablancaBotProtocol';
+import CapablancaBotBridge, { type CapablancaBotBridgeHandle } from '../engine/CapablancaBotBridge';
+import type { CapablancaBotJob } from '../engine/capablancaBotClient';
 import {
   CAPABLANCA_GEOMETRY,
   CapablancaBoardEngine,
@@ -29,7 +31,7 @@ import {
   newCrcSeed,
   type CapablancaVariant,
 } from '../logic/capablancaGame';
-import { parseCapablancaFen } from '../logic/capablanca';
+import { legalMoves, parseCapablancaFen, type CapablancaMove } from '../logic/capablanca';
 import { capablancaLandscapeLayout, isLandscapeWindow } from '../logic/capablancaLandscapeLayout';
 import { capablancaFenTurn, capablancaMaterialRows } from '../logic/capablancaMaterial';
 import CapturedPieces from '../components/CapturedPieces';
@@ -110,37 +112,75 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
   // The bot's turn: start a sliced search on the game's positions; cancel it if the position changes or the game ends first.
   const remainingRef = useRef(0);
   remainingRef.current = clock.hasClock ? clock.store.getSeconds(botColor) : timeControl.initialSeconds;
+  // Command #80: the search runs first in the hidden WebView (CapablancaBotBridge: a JIT); when that is unavailable, fails, times out or answers an illegal move,
+  // the in-app sliced JS runner (runCapablancaBotSearch, unchanged) runs the SAME request: the per-move seed below makes both paths give the same move.
+  const bridgeRef = useRef<CapablancaBotBridgeHandle>(null);
   useEffect(() => {
     if (gameOver || turn !== botColor) return;
-    const history = fens.map(parseCapablancaFen);
-    const search = startCapablancaBotSearch(history, bot.elo, botRng);
     const thinkMs = getBotThinkTimeMs({ timeControl, remainingSeconds: remainingRef.current, legalMoveCount: undefined, rng: botRng });
     const paceMs = Math.min(thinkMs, CAPABLANCA_BOT_MAX_THINK_MS);
+    const job: CapablancaBotJob = {
+      fens: [...fens],
+      elo: bot.elo,
+      seed: Math.floor(botRng() * 0x100000000), // one seed per move, drawn from the game's seeded source
+      nodeBudget: capablancaBotLevel(bot.elo).nodeBudget,
+      maxMs: Math.max(100, paceMs),
+    };
     const started = Date.now();
+    let cancelled = false;
+    let cancelJs: (() => void) | null = null;
     let paceTimer: ReturnType<typeof setTimeout> | null = null;
-    const cancel = runCapablancaBotSearch(
-      search,
-      { sliceMs: CAPABLANCA_BOT_SLICE_MS, hardCapMs: Math.max(100, paceMs), now: () => Date.now(), schedule: (fn) => setTimeout(fn, 0) },
-      (answer, stats) => {
-        if (answer === null) return;
-        // busy = time inside the slices, wall = start to answer: wall - busy is the wait between slices (command #79b).
-        logDiagnostic(
-          `[capablanca-bot] elo ${bot.elo} depth ${answer.depth} nodes ${answer.nodes} search ms ${Date.now() - started} slices ${stats.slices} busy ms ${Math.round(stats.busyMs)} wall ms ${Math.round(stats.wallMs)}`,
-        );
-        paceTimer = setTimeout(
-          () => {
-            const scratch = new CapablancaBoardEngine(fen, variant);
-            // Castling is sent "king takes rook" (its rook's square): in Capablanca Random its king square can also be a plain king step (resolveCapablancaTap).
-            const target = answer.move.rookFrom ?? answer.move.to;
-            const played = scratch.move(answer.move.from, target, answer.move.promotion as Move['promotion']);
-            if (played) playMove(played, scratch.getFen());
-          },
-          Math.max(0, paceMs - (Date.now() - started)),
-        );
-      },
-    );
+    const legal = legalMoves(parseCapablancaFen(fen));
+    const legalOf = (move: CapablancaMove | null): CapablancaMove | null => (move === null ? null : (legal.find((m) => m.uci === move.uci && m.kind === move.kind) ?? null));
+
+    const finish = (reply: CapablancaBotReply, move: CapablancaMove, runner: 'webview' | 'js', extra: string) => {
+      logDiagnostic(
+        `[capablanca-bot] runner ${runner} elo ${bot.elo} depth ${reply.depth} nodes ${reply.nodes} budget ${job.nodeBudget} reached ${reply.budgetReached ? 'yes' : 'no'} ms ${reply.ms}${extra}`,
+      );
+      paceTimer = setTimeout(
+        () => {
+          const scratch = new CapablancaBoardEngine(fen, variant);
+          // Castling is sent "king takes rook" (its rook's square): in Capablanca Random its king square can also be a plain king step (resolveCapablancaTap).
+          const target = move.rookFrom ?? move.to;
+          const played = scratch.move(move.from, target, move.promotion as Move['promotion']);
+          if (played) playMove(played, scratch.getFen());
+        },
+        Math.max(0, paceMs - (Date.now() - started)),
+      );
+    };
+    const runJs = (why: string) => {
+      if (cancelled) return;
+      logDiagnostic(`[capablanca-bot] webview not used (${why}) -> runner js`);
+      const search = startCapablancaBotRequestSearch({ v: CAPABLANCA_BOT_PROTOCOL_VERSION, id: 0, ...job });
+      cancelJs = runCapablancaBotSearch(
+        search,
+        { sliceMs: CAPABLANCA_BOT_SLICE_MS, hardCapMs: job.maxMs, now: () => Date.now(), schedule: (fn) => setTimeout(fn, 0) },
+        (answer, stats) => {
+          const move = legalOf(answer?.move ?? null);
+          if (move === null) return;
+          // busy = time inside the slices, wall = start to answer: wall - busy is the wait between slices (command #79b).
+          finish(capablancaBotReplyOf(0, answer, search, Math.round(stats.wallMs)), move, 'js', ` slices ${stats.slices} busy ms ${Math.round(stats.busyMs)}`);
+        },
+      );
+    };
+    const bridge = bridgeRef.current;
+    if (bridge === null) runJs('no bridge');
+    else
+      bridge.request(job).then(
+        (reply) => {
+          if (cancelled) return;
+          const move = legalOf(reply.move);
+          if (move === null) {
+            runJs(`its answer ${reply.move?.uci ?? 'none'} is not a legal move`);
+            return;
+          }
+          finish(reply, move, 'webview', ` roundtrip ms ${Date.now() - started}`);
+        },
+        (error: unknown) => runJs(error instanceof Error ? error.message : String(error)),
+      );
     return () => {
-      cancel();
+      cancelled = true;
+      cancelJs?.();
       if (paceTimer !== null) clearTimeout(paceTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one search per position (fen) and per game; the rest is read when it starts
@@ -194,6 +234,8 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
   );
   const rulesSheet = <CapablancaRulesSheet variant={variant} visible={rulesOpen} onClose={() => setRulesOpen(false)} />;
   const title = `${capablancaVariantName(variant)} · ${bot.name} (${bot.elo}) · ${timeControl.label}`;
+  // FIRST child of both layouts' fragments: React keeps the ONE WebView (and its loaded page) when the window turns between landscape and portrait.
+  const botBridge = <CapablancaBotBridge ref={bridgeRef} />;
 
   const board = (squareSize?: number) => (
     <ChessBoard
@@ -223,6 +265,8 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
       />
     );
     return (
+      <>
+      {botBridge}
       <CapablancaLandscapeView
         layout={layout}
         insets={insets}
@@ -245,10 +289,13 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
         board={board(layout.squareSize)}
         overlays={rulesSheet}
       />
+      </>
     );
   }
 
   return (
+    <>
+    {botBridge}
     <View style={styles.container}>
       <ScreenHeader title="Chess — vs Bot" subtitle={`${capablancaVariantName(variant)} · ${bot.name}`} onBack={onExit} backLabel="‹ Menu" />
       <MoveListStrip moves={moves.map((m) => ({ san: m.san }))} selectedIndex={viewIndex ?? moves.length - 1} autoScroll={!isReviewing} onSelectMove={selectMove} />
@@ -288,6 +335,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
         </View>
       </GameScreenBody>
     </View>
+    </>
   );
 }
 
