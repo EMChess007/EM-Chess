@@ -20,6 +20,17 @@ vi.hoisted(() => {
 vi.mock('expo-clipboard', () => ({ setStringAsync: async () => {}, getStringAsync: async () => '' }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: async () => ({ canceled: true, assets: null }) }));
 vi.mock('react-native-webview', () => ({ WebView: () => null, default: () => null }));
+// Command #80: the bot's WebView is UNAVAILABLE here (every request rejects at once): these tests run the in-app JS runner, the fallback path.
+// capablancaBotWebview.dom.test.tsx covers the WebView path.
+vi.mock('../../engine/CapablancaBotBridge', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return {
+    default: forwardRef(function UnavailableBridge(_props: object, ref) {
+      useImperativeHandle(ref, () => ({ request: () => Promise.reject(new Error('no WebView in this test')) }), []);
+      return null;
+    }),
+  };
+});
 vi.mock('expo-secure-store', () => ({ getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} }));
 vi.mock('expo-font', () => ({ useFonts: () => [true, null], loadAsync: async () => {}, isLoaded: () => true }));
 vi.mock('expo-file-system/legacy', () => ({ documentDirectory: '/tmp/', readAsStringAsync: async () => '', writeAsStringAsync: async () => {}, getInfoAsync: async () => ({ exists: false }) }));
@@ -129,7 +140,9 @@ describe('Capablanca vs the bot, rendered in landscape', () => {
     const { moveToSan } = await import('../../logic/capablanca');
     expect(legalMoves(afterE4).map((m) => moveToSan(afterE4, m))).toContain(played[1]);
     expect(screen.getByTestId('capablanca-status').textContent).toBe('Your move');
-    expect(getDiagnosticLog().some((line) => line.includes('[capablanca-bot] elo 400'))).toBe(true);
+    // command #80: the WebView is unavailable here, so the fallback is logged and the in-app JS runner answers
+    expect(getDiagnosticLog().some((line) => line.includes('[capablanca-bot] webview not used (no WebView in this test) -> runner js'))).toBe(true);
+    expect(getDiagnosticLog().some((line) => /\[capablanca-bot\] runner js elo 400 depth \d+ nodes \d+ budget 1500 reached (yes|no) ms \d+/.test(line))).toBe(true);
   });
 
   it('you play Black: the bot (White) moves first, and the board is turned for you', async () => {

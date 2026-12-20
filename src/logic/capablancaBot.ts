@@ -449,6 +449,8 @@ export interface CapablancaBotSearch {
   /** Ends the search now (the hard time cap): `result()` is then the best move so far. */
   stop(): void;
   readonly nodes: number;
+  /** true when `stop()` ended the search (the time cap) before its own limits (node budget, maximum depth, forced mate) did (command #80: "reached no"). */
+  readonly cutShort: boolean;
   /** The move: final once `step` returned true or after `stop`. null only when the side to move has no legal move. */
   result(): CapablancaBotResult | null;
 }
@@ -486,6 +488,7 @@ export function startCapablancaBotSearch(
   };
 
   let finished = rootMoves.length === 0;
+  let cutShort = false;
   let chosen: CapablancaBotResult | null = null;
   let completed: RootEntry[] | null = null; // the last finished iteration, best first
   let completedDepth = 0;
@@ -573,10 +576,14 @@ export function startCapablancaBotSearch(
       if (finished) return;
       ctx.stopped = true;
       finished = true;
+      cutShort = true;
       chosen = decide();
     },
     get nodes() {
       return ctx.nodes;
+    },
+    get cutShort() {
+      return cutShort;
     },
     result(): CapablancaBotResult | null {
       return chosen;

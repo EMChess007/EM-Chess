@@ -5,6 +5,7 @@
  *   - `expo-haptics`, the move sounds and the haptics module: no device, no audio context. The stubs RECORD their calls, so a test can ask whether a move buzzed.
  *   - `@react-native-async-storage/async-storage`: an in-memory map (the colour scheme, the theme and the sound settings read it).
  *   - `react-native-safe-area-context`: zero insets (there is no notch in jsdom).
+ *   - `react-native-webview`: renders nothing (native-only, and its Flow source cannot be parsed by vite); a suite that needs a bridge mocks the bridge itself.
  * Everything else - the real board, seat strip, result card, sheets and screens, the real engine - is the code the app ships.
  */
 import { cleanup } from '@testing-library/react';
@@ -97,6 +98,11 @@ vi.mock('react-native-svg', async () => {
 
 // The move sounds need an audio context and `require()` of .wav files; a screen only calls `playMoveSound(...)`.
 vi.mock('../logic/moveSounds', () => ({ playMoveSound: vi.fn() }));
+
+// `react-native-webview` is native-only AND ships Flow source (`import typeof`) that vite cannot parse: importing the real file made two suites that never render a WebView fail at
+// IMPORT ("SyntaxError: Unexpected token 'typeof'", PR #66, command #80b) once BotGameScreen -> CapablancaBotGame -> CapablancaBotBridge started to import it. Every dom suite gets a
+// WebView that renders nothing; a suite that needs a behaving one (capablancaBotWebview) still mocks the bridge itself, and a per-file `vi.mock` wins over this one.
+vi.mock('react-native-webview', () => ({ WebView: () => null, default: () => null }));
 
 /**
  * THE ONE SEAM IN THE BOARD. A real tap reaches the board through a PanResponder over measured pixel coordinates (components/useBoardGestures.ts); jsdom has no layout, so
