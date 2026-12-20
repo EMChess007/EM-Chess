@@ -23,15 +23,17 @@ describe('Local-only variants (Capablanca, Capablanca Random)', () => {
     expect(variantTitlePrefix('capablancaRandom')).toBe('Capablanca Random · ');
   });
 
-  it('the shared online selector filters them out; the Play menu has them in the Local card only; Bots, Spectate and the online screens never name them', () => {
+  it('the shared online selector filters them out; the Play menu has them in the Local and (C4) Bots cards; Spectate and the online screens never name them', () => {
     expect(src('src/components/VariantSelector.tsx')).toContain('OPTIONS.filter((o) => !LOCAL_ONLY_VARIANTS.includes(o.value))');
     const menu = src('src/screens/PlayModeSelectScreen.tsx');
     expect(menu).toContain('card="local" variant="capablanca"');
     expect(menu).toContain('card="local" variant="capablancaRandom"');
-    expect(menu).not.toContain('card="bots" variant="capablanca');
+    // C4 (command #79): Bots plays them through CapablancaBotGame (BotGameScreen routes the `capablanca` prop there; the picker is the shared BotSelectScreen)
+    expect(menu).toContain('card="bots" variant="capablanca"');
+    expect(menu).toContain('card="bots" variant="capablancaRandom"');
+    expect(src('src/screens/BotGameScreen.tsx')).toContain('if (props.capablanca) {');
+    expect(menu).not.toMatch(/card="(online|challenge|tournament|spectate)\w*" variant="capablanca/);
     for (const file of [
-      'src/screens/BotSelectScreen.tsx',
-      'src/screens/BotGameScreen.tsx',
       'src/screens/OnlineGameScreen.tsx',
       'src/screens/SpectatorGameScreen.tsx',
       'src/screens/ChallengeScreen.tsx',

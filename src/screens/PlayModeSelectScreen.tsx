@@ -33,6 +33,9 @@ interface PlayModeSelectScreenProps {
   onBotRacingKings: () => void;
   onBotTorpedo: () => void;
   onBotKnightmate: () => void;
+  /** Capablanca (10 x 8) and Capablanca Random vs the bot (C4, command #79: logic/capablancaBot.ts). */
+  onBotCapablanca: () => void;
+  onBotCapablancaRandom: () => void;
   onLocalClassic: () => void;
   onLocalChess960: () => void;
   onLocalKingOfTheHill: () => void;
@@ -63,7 +66,7 @@ interface PlayModeSelectScreenProps {
   onLocalRacingKings: () => void;
   onLocalTorpedo: () => void;
   onLocalKnightmate: () => void;
-  /** Capablanca (10 x 8) and Capablanca Random: Local only until the bot (C4) and online play (C6) exist (LOCAL_ONLY_VARIANTS). */
+  /** Capablanca (10 x 8) and Capablanca Random: Local and Bots only until online play (C6) exists (LOCAL_ONLY_VARIANTS). */
   onLocalCapablanca: () => void;
   onLocalCapablancaRandom: () => void;
   onEngineVsEngineClassic: () => void;
@@ -102,6 +105,8 @@ export default function PlayModeSelectScreen({
   onBotRacingKings,
   onBotTorpedo,
   onBotKnightmate,
+  onBotCapablanca,
+  onBotCapablancaRandom,
   onLocalClassic,
   onLocalChess960,
   onLocalKingOfTheHill,
@@ -207,6 +212,10 @@ export default function PlayModeSelectScreen({
             <PlayVariantButton card="bots" variant="racingKings" label="Racing Kings" onPress={onBotRacingKings} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="bots" variant="torpedo" label="Torpedo" onPress={onBotTorpedo} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="bots" variant="knightmate" label="Knightmate" onPress={onBotKnightmate} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
+          </View>
+          <View style={styles.subButtonRow}>
+            <PlayVariantButton card="bots" variant="capablanca" label="Capablanca" onPress={onBotCapablanca} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
+            <PlayVariantButton card="bots" variant="capablancaRandom" label="Capablanca Random" onPress={onBotCapablancaRandom} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
           </View>
         </View>
 

@@ -94,13 +94,13 @@ import type { TimeControl } from './src/types/timeControl';
 
 type TimeControlFlowMode =
   | { kind: 'local'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean; capablanca?: CapablancaVariant }
-  | { kind: 'bot'; bot: BotPersonality; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean }
+  | { kind: 'bot'; bot: BotPersonality; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean; capablanca?: CapablancaVariant }
   | { kind: 'engineVsEngine'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean };
 
 type Screen =
   | { name: 'main' }
   | { name: 'playModeSelect' }
-  | { name: 'botSelect'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean }
+  | { name: 'botSelect'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean; capablanca?: CapablancaVariant }
   | { name: 'timeControlSelect'; mode: TimeControlFlowMode }
   | {
       name: 'game';
@@ -142,6 +142,8 @@ type Screen =
       torpedo?: boolean;
       knightmate?: boolean;
       crazyhouse: boolean;
+      /** Capablanca (10 x 8) vs the bot: 'capablanca' or 'caparandom'; absent for every 8 x 8 game. Mutually exclusive with every flag above. */
+      capablanca?: CapablancaVariant;
       initialFen?: string;
       fromPosition?: boolean;
       colorChoice: ColorChoice;
@@ -516,6 +518,12 @@ export default function App() {
         onBotKnightmate={() =>
           setScreen({ name: 'botSelect', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, knightmate: true, crazyhouse: false })
         }
+        onBotCapablanca={() =>
+          setScreen({ name: 'botSelect', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, crazyhouse: false, capablanca: 'capablanca' })
+        }
+        onBotCapablancaRandom={() =>
+          setScreen({ name: 'botSelect', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, crazyhouse: false, capablanca: 'caparandom' })
+        }
         onBotTorpedo={() =>
           setScreen({ name: 'botSelect', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, torpedo: true, crazyhouse: false })
         }
@@ -811,9 +819,12 @@ export default function App() {
       />
     );
   } else if (screen.name === 'botSelect') {
-    const { chess960, kingOfTheHill, threeCheck, setupChess, fogOfWar, giveaway, atomic, duckChess, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse } = screen;
+    const { chess960, kingOfTheHill, threeCheck, setupChess, fogOfWar, giveaway, atomic, duckChess, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse, capablanca } = screen;
     content = (
       <BotSelectScreen
+        // Capablanca C4: the 10 x 8 bot is our own search (logic/capablancaBot.ts), never a UCI engine: the card names it and "My Engines" is hidden.
+        subtitle={capablanca ? capablancaVariantName(capablanca) : undefined}
+        engineLabel={capablanca ? 'Capablanca search bot' : undefined}
         chess960={chess960}
         kingOfTheHill={kingOfTheHill}
         threeCheck={threeCheck}
@@ -831,7 +842,7 @@ export default function App() {
         onSelect={(bot) =>
           setScreen({
             name: 'timeControlSelect',
-            mode: { kind: 'bot', bot, chess960, kingOfTheHill, threeCheck, setupChess, fogOfWar, giveaway, atomic, duckChess, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse },
+            mode: { kind: 'bot', bot, chess960, kingOfTheHill, threeCheck, setupChess, fogOfWar, giveaway, atomic, duckChess, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse, capablanca },
           })
         }
         onBack={() => setScreen({ name: 'playModeSelect' })}
@@ -867,7 +878,7 @@ export default function App() {
                               ? 'Knightmate'
                               : mode.kind !== 'engineVsEngine' && mode.crazyhouse
                                 ? 'Crazyhouse'
-                                : mode.kind === 'local' && mode.capablanca
+                                : mode.kind !== 'engineVsEngine' && mode.capablanca
                                   ? capablancaVariantName(mode.capablanca)
                                   : undefined;
     const subtitle =
@@ -937,6 +948,7 @@ export default function App() {
                   torpedo: mode.torpedo,
                   knightmate: mode.knightmate,
                   crazyhouse: mode.crazyhouse,
+                    capablanca: mode.capablanca,
                     colorChoice: colorChoice ?? 'random',
                   }
                 : {
@@ -971,6 +983,7 @@ export default function App() {
                   torpedo: mode.torpedo,
                   knightmate: mode.knightmate,
                   crazyhouse: mode.crazyhouse,
+                  capablanca: mode.capablanca,
                 }
               : { name: 'playModeSelect' }
           )
@@ -1336,6 +1349,7 @@ export default function App() {
         torpedo={screen.torpedo}
         knightmate={screen.knightmate}
         crazyhouse={screen.crazyhouse}
+        capablanca={screen.capablanca}
         initialFen={screen.initialFen}
         fromPosition={screen.fromPosition}
         colorChoice={screen.colorChoice}

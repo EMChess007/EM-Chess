@@ -681,3 +681,54 @@ export function positionToString(pos: CapablancaPosition): string {
 export function capablancaStartPosition(): CapablancaPosition {
   return positionFromString(CAPABLANCA_START);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Search kernel (C4, command #79): the mutable make / unmake state, for the bot's search ONLY (logic/capablancaBot.ts)
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A mutable position for a search: legal moves as internal integers, make / unmake in place. Why: the public API (legalMoves + applyMove) copies the board and
+ * regenerates the legal moves on every applyMove, several times slower per node. Nothing here adds or changes a rule: it is the same make / unmake / legal-move
+ * code perft is proven with. Board codes: 0 empty, 1..8 White P N B R Q K A C, 9..16 Black. A move integer: from | to << 7 | promotion type << 14 | flag << 18.
+ * Never hand a kernel move to anything but the same kernel; turn it into a public move with `toPublic` (taken BEFORE make, it needs the castling rights).
+ */
+export interface CapablancaSearchBoard {
+  readonly board: Int8Array;
+  /** 0 White, 1 Black to move. */
+  side(): number;
+  halfmoveClock(): number;
+  /** Castling rook files [WK, WQ, BK, BQ], -1 = gone; the en-passant square (index) or -1. For the search's position hash. */
+  castling(): readonly number[];
+  epSquare(): number;
+  legal(): number[];
+  inCheck(): boolean;
+  /** Plays a LEGAL kernel move; returns the token unmake needs. */
+  make(move: number): unknown;
+  unmake(move: number, token: unknown): void;
+  toPublic(move: number): CapablancaMove;
+}
+
+/** Fields of a kernel move integer (see CapablancaSearchBoard). */
+export const kernelMoveFrom = moveFrom;
+export const kernelMoveTo = moveTo;
+export const kernelMovePromotion = movePromotion;
+/** True for an en-passant capture (the captured pawn is NOT on the destination square). */
+export const kernelMoveIsEnPassant = (m: number): boolean => moveFlag(m) === FLAG_EP;
+/** True for castling (the destination square holds no captured piece). */
+export const kernelMoveIsCastle = (m: number): boolean => moveFlag(m) === FLAG_CASTLE_K || moveFlag(m) === FLAG_CASTLE_Q;
+
+export function capablancaSearchBoard(pos: CapablancaPosition): CapablancaSearchBoard {
+  const w = toWork(pos);
+  return {
+    board: w.board,
+    side: () => w.side,
+    halfmoveClock: () => w.halfmove,
+    castling: () => w.castling,
+    epSquare: () => w.ep,
+    legal: () => legalInternal(w),
+    inCheck: () => w.kings[w.side] >= 0 && attacked(w.board, w.kings[w.side], 1 - w.side),
+    make: (m) => make(w, m),
+    unmake: (m, token) => unmake(w, m, token as Undo),
+    toPublic: (m) => toPublicMove(m, w.castling, w.side),
+  };
+}
