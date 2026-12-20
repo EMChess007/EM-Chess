@@ -22,6 +22,8 @@ import { useEngineRetry } from '../logic/useEngineRetry';
 import { getEngineRuntime } from '../engine/engineRegistry';
 import StockfishBridge, { type StockfishBridgeHandle } from '../engine/StockfishBridge';
 import { unlockAchievement } from '../logic/achievementStorage';
+import type { CapablancaVariant } from '../logic/capablancaGame';
+import CapablancaBotGame from './CapablancaBotGame';
 import {
   chooseAtomicBotMove,
   chooseDuckBotMove,
@@ -141,12 +143,23 @@ interface BotGameScreenProps {
    * arbitrary position) and no opening name. `colorChoice` may be 'random' here. */
   fromPosition?: boolean;
   colorChoice?: ColorChoice;
+  /** Capablanca (10 x 8) or Capablanca Random: the game is played by CapablancaBotGame (its own engine, board geometry and bot, logic/capablancaBot.ts; no
+   * Stockfish, which plays 8 x 8 only). Mutually exclusive with every other variant. */
+  capablanca?: CapablancaVariant;
   authToken: string | null;
   onExit: () => void;
   onAnalyze: (params: AnalyzeParams) => void;
 }
 
-export default function BotGameScreen({
+/** A Capablanca game has its own 10 x 8 engine, state and bot (CapablancaBotGame); every 8 x 8 variant is the game below. One screen for Bots either way. */
+export default function BotGameScreen(props: BotGameScreenProps) {
+  if (props.capablanca) {
+    return <CapablancaBotGame variant={props.capablanca} bot={props.bot} timeControl={props.timeControl} colorChoice={props.colorChoice ?? 'random'} initialFen={props.initialFen} onExit={props.onExit} />;
+  }
+  return <EightByEightBotGame {...props} />;
+}
+
+function EightByEightBotGame({
   bot,
   timeControl,
   chess960 = false,

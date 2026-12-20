@@ -128,3 +128,15 @@ other non-king piece exists; a knight -> insufficient only if it is the only non
 
 `scripts/mutation/configs/capablanca-c1b.config.cjs` (on a copy, one chunk, ~30 s): 20 mutants over crc / fen / san / result / the castling text: all killed. The
 first run had one survivor (no rejection sampling: a rejected draw happens about once in 90000 seeds); killed by a test with seed 74400, whose first draw is rejected.
+
+## 9. Bot (C4, command #79, `src/logic/capablancaBot.ts`)
+
+Stockfish plays 8 x 8 only, so the bot is our own search over the engine's legal moves (a small make / unmake kernel exported by `engine.ts`, `capablancaSearchBoard`;
+no rule added). Negamax alpha-beta, iterative deepening, ordering = previous best, MVV-LVA captures, promotions, killers, checks (depth >= 2); +1 ply in check;
+quiescence on captures and Q / C / A promotions (all evasions in check, delta pruning 200 cp). Evaluation: material P 100, N 300, B 325, R 500, A 825, C 875, Q 950
+(OUR OWN TUNING, no published table) + simple piece-square terms. Mate = 100000 - ply; stalemate, 50-move (half-move >= 100) and any repetition of a game / search
+position = 0. Levels `CAPABLANCA_BOT_LEVELS`: one row per ELO band (depth 1..6, node budget 1500..80000; rows below 1600 add score noise and a seeded random-move chance).
+The screen (`CapablancaBotGame`, through `BotGameScreen`'s `capablanca` prop) runs the search in slices of 150 positions per timer tick, hard cap = the think time the
+clock allows, at most 2.5 s (then the best move so far). Each move writes a Diagnostics line `[capablanca-bot] elo .. depth .. nodes .. search ms ..`.
+Mutation (on a copy, one chunk of 18 mutants, 180 s cap each): 16 killed; survivors not yet killed: the check extension (`depth += 1` removed) and the stalemate
+score (0 -> 50) - both need a hand-built puzzle (a mate in 2 whose mating move is quiet; a lost side that can force stalemate).

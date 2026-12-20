@@ -32,7 +32,9 @@ export const SCREENS = [
   { id: 'ffa-time', title: 'Time control: 4 Player', steps: [PLAY, { label: '4 Player Chess' }, { text: 'Choose time control' }] },
   // Capablanca C3 (command #78): the 10 x 8 game is played in LANDSCAPE (the app locks the window; a browser cannot be turned, so the screen is judged only at the matrix's landscape
   // windows: `orientation`), with its own minimum square (`capablancaLandscape`) instead of the 8 x 8 one. Web only: the phone run's tree check is portrait.
-  { id: 'game-capablanca-landscape', title: 'Game: Capablanca 10 x 8 (landscape)', steps: [PLAY, { text: 'Capablanca' }, { text: '5 min' }], boardKind: 'capablancaLandscape', orientation: 'landscape', webOnly: true },
+  // C4 (command #79): the Bots card (above Local) has a "Capablanca" row too: nth 0 = Bots, nth 1 = Local.
+  { id: 'game-capablanca-landscape', title: 'Game: Capablanca 10 x 8 (landscape)', steps: [PLAY, { text: 'Capablanca', nth: 1 }, { text: '5 min' }], boardKind: 'capablancaLandscape', orientation: 'landscape', webOnly: true },
+  { id: 'game-capablanca-bot-landscape', title: 'Game: Capablanca 10 x 8 vs the bot (landscape)', steps: [PLAY, { text: 'Capablanca', nth: 0 }, { text: 'Kiddo' }, { text: 'White' }, { text: '5 min' }], boardKind: 'capablancaLandscape', orientation: 'landscape', webOnly: true },
   { id: 'game-ffa', title: 'Game: 4 Player Chess', steps: [PLAY, { label: '4 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'fourPlayer', pieces: { mode: 'seat' } },
   { id: 'giveaway-setup', title: 'Setup: 4 Player Giveaway', steps: [PLAY, { label: '4 Player Giveaway' }] },
   { id: 'game-giveaway', title: 'Game: 4 Player Giveaway', steps: [PLAY, { label: '4 Player Giveaway' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'fourPlayer', pieces: { mode: 'seat' } },

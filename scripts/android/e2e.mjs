@@ -953,7 +953,14 @@ async function touches2p(dev) {
  * RE-FOUND BY ITS TESTID. Shared by Racing Kings, Torpedo, Knightmate.
  */
 async function openLocalRow(dev, variant, what) {
-  const row = playRow('local', variant);
+  await openPlayRow(dev, 'local', variant, what);
+  await dev.waitFor('the Select Time Control screen', (list) => findNodes(list, { text: 'Select Time Control' }).length > 0, 20_000);
+  await dev.runSteps([{ text: '5 min' }]);
+}
+
+/** Home's Play -> the row of `variant` in `card` ('local' / 'bots'), found by its testID and scrolled clear of the bottom quarter (see openLocalRow); touches it. */
+async function openPlayRow(dev, card, variant, what) {
+  const row = playRow(card, variant);
   await dev.runSteps([{ text: 'Play' }]);
   let found = await dev.find(row);
   if (isLowRow(found, dev.display.h)) {
@@ -966,8 +973,6 @@ async function openLocalRow(dev, variant, what) {
     log(`  the ${what} row is now at y ${found.bounds.cy}`);
   }
   dev.tap(found.bounds.cx, found.bounds.cy);
-  await dev.waitFor('the Select Time Control screen', (list) => findNodes(list, { text: 'Select Time Control' }).length > 0, 20_000);
-  await dev.runSteps([{ text: '5 min' }]);
 }
 
 async function racingKings2p(dev) {
@@ -1082,6 +1087,71 @@ async function capablancaLandscape2p(dev) {
     }
     const short = (r) => `wm ${r.win.rotation ?? '?'}/input ${r.input ?? '?'}`;
     record(name, issues, `display rotation ${short(before)} -> ${short(during)}${during.app ? ` app ${during.app.w}x${during.app.h} dp` : ''} (game) -> ${short(after)} (Home)`);
+  });
+}
+
+/** A square's rectangle on the 10 x 8 Capablanca board (files a..j): the 8 x 8 `squareRect` divides by 8. */
+function capablancaSquareRect(board, orientation, square) {
+  const cell = board.w / 10;
+  const file = 'abcdefghij'.indexOf(square[0]);
+  const rank = Number(square.slice(1));
+  const col = orientation === 'w' ? file : 9 - file;
+  const row = orientation === 'w' ? 8 - rank : rank - 1;
+  const x = board.x1 + col * cell;
+  const y = board.y1 + row * cell;
+  return { x, y, w: cell, h: cell, cx: Math.round(x + cell / 2), cy: Math.round(y + cell / 2) };
+}
+
+/**
+ * CAPABLANCA vs the BOT (command #79, Capablanca C4), in the release APK, modelled on capablancaLandscape2p and racingKings2p: Play -> the Bots card's Capablanca row (by testID) -> Kiddo ->
+ * White -> 5 min. The game locks the window to LANDSCAPE (judged as in C3); the human plays e2 -> e4 by real touches on the 10 x 8 board (the rectangle and the turn from the app's beacon,
+ * tap then a 90 ms press as racingKings2p); the bot (logic/capablancaBot.ts, its search in slices on the JS thread) must answer: the app's turn is White again with a new last move. Every
+ * wait ends on that condition; its bound only turns a hang into a failure. Back on Home the screen is portrait again.
+ */
+async function capablancaBot2p(dev) {
+  const name = 'Capablanca vs bot: one move, the bot answers, in landscape';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    dev.beacon.forget('state-board-2p');
+    await openPlayRow(dev, 'bots', 'capablanca', 'Capablanca (Bots)');
+    await dev.runSteps([{ text: 'Kiddo' }, { text: 'White' }, { text: '5 min' }]);
+    let state = await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > 50 && s.turn === 'w', 40_000);
+    if (!state) return record(name, [`the Capablanca bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
+    const appWindow = () => dev.beacon.get('state-board-2p')?.win ?? null;
+    const during = await waitForRotation(dev, 'landscape', appWindow);
+    if (!during.verdict.ok) issues.push(`with the Capablanca bot game open the screen is not landscape: ${during.verdict.why}`);
+    // the landscape board settles after the rotation: read the rectangle again
+    state = (await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > s.rect.h, 20_000)) ?? state;
+    const board = () => rectOfState(dev.beacon.get('state-board-2p') ?? state);
+    if (Math.abs(board().w * 8 - board().h * 10) > 20) issues.push(`the board is not 10 x 8: ${board().w}x${board().h}`);
+    const touch = async (square, until) => {
+      const r = capablancaSquareRect(board(), dev.beacon.get('state-board-2p')?.orientation ?? 'w', square);
+      for (const method of ['tap', 'press']) {
+        if (method === 'tap') dev.tap(r.cx, r.cy);
+        else dev.press(r.cx, r.cy, 90);
+        if (await until()) return method;
+      }
+      return null;
+    };
+    const first = await touch('e2', () => waitSelected(dev, 'state-board-2p', 'e2', 1800));
+    if (first === null) issues.push(`touched e2 (tap, then a 90 ms press): the app selected ${JSON.stringify(dev.beacon.get('state-board-2p')?.selected ?? null)}`);
+    else {
+      const second = await touch('e4', () => dev.beacon.waitFor('state-board-2p', (s) => s.turn === 'b' && JSON.stringify(s.lastMove) === '["e2","e4"]', 2500));
+      if (second === null) issues.push(`after e2 then e4 the app's state is ${JSON.stringify(dev.beacon.get('state-board-2p'))}, not e2-e4 with Black to move`);
+      else {
+        const answered = await dev.beacon.waitFor('state-board-2p', (s) => s.turn === 'w' && Array.isArray(s.lastMove) && JSON.stringify(s.lastMove) !== '["e2","e4"]', 30_000);
+        if (!answered) issues.push(`the bot did not answer 1. e4 within the bound; the app says ${JSON.stringify(dev.beacon.get('state-board-2p'))}`);
+        else log(`Capablanca bot: e2-e4 by ${first}/${second}; the bot answered ${JSON.stringify(answered.lastMove)}; position "${answered.fen}"`);
+        const botLine = rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-bot]" | tail -3 || true', { timeout: 30_000 }) ?? ''), 3);
+        log(`  the bot's own line (logcat): ${botLine || '(none)'}`);
+      }
+    }
+    await dev.snapshot('capablanca-bot-after-answer');
+    await toHome(dev);
+    const after = await waitForRotation(dev, 'portrait', () => null);
+    if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
+    record(name, issues, `board ${board().w}x${board().h} px (from the app's beacon)`);
   });
 }
 
@@ -2530,6 +2600,7 @@ try {
       await knightmate2p(dev); // Knightmate (Local), same method: the royal knight's jump e1-f3 (Part 2)
       await fromPosition2p(dev); // From Position (command #53): a typed FEN with Black to move, vs the real Stockfish and Local
       await capablancaLandscape2p(dev); // Capablanca C3 (command #78): landscape while the game is open, portrait after, read from Android
+      await capablancaBot2p(dev); // Capablanca C4 (command #79): vs the bot in landscape, one move by touch, the bot answers
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);
