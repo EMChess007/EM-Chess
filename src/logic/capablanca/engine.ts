@@ -12,9 +12,11 @@
  *     c (queenside) and the rook on the square next to it, inside (h / d), wherever they started (Fairy-Stockfish castlingKingsideFile / castlingQueensideFile). Every square the king or the rook passes or lands on must be empty (except the
  *     castling king and rook themselves), the king must not be in check and no square from its start to its end may be attacked; the final position is then checked like
  *     any move (that also catches a rook that uncovered a check along the back rank, the CRC case). Classic Capablanca is the case king f, rooks a / j.
- *   - The en-passant square is stored after EVERY double step (as most FEN writers do); Fairy-Stockfish writes it only when a capture is legal. That changes the text of a
- *     FEN, never the legal moves; the full FEN / SAN is step C1b.
- *   - Not here (C1b): 50-move rule, repetition, insufficient material, SAN, CRC setups and their FEN castling letters beyond what positionFromString already reads.
+ *   - The en-passant square is stored after EVERY double step; Fairy-Stockfish keeps it only when a pawn of the side to move attacks it (Position::do_move, not a
+ *     legality check). That changes the text of a FEN and the repetition key, never the legal moves: fen.ts writes and keys it the Fairy-Stockfish way.
+ *   - C1b (command #76) added, in sibling files: CRC setups (crc.ts), the full FEN with Fairy-Stockfish's castling / en-passant text (fen.ts), SAN (san.ts) and
+ *     the game results incl. 50-move rule, repetition and insufficient material (result.ts). Here C1b only added `rookFrom` / moveUci / resolveMove, because in a
+ *     CRC position a castling move can share its from + to text with a king step.
  */
 import { boardGeometry, parseSquare, squareName, type BoardGeometry } from '../boardGeometry';
 
@@ -69,8 +71,14 @@ export interface CapablancaMove {
   readonly to: string;
   readonly promotion?: CapablancaPieceType;
   readonly kind: CapablancaMoveKind;
-  /** from + to + promotion letter, e.g. "e7e8a", "f1i1" (the move format of Fairy-Stockfish's UCI for this variant). */
+  /**
+   * from + to + promotion letter, e.g. "e7e8a", "f1i1" (the move format of Fairy-Stockfish's UCI for classic `capablanca`). In a CRC position a castling move can
+   * have the SAME text as a king step (king h1, rook j1: castling and the step h1 -> i1 are both "h1i1"): use `moveUci(move, 'caparandom')` (king takes rook,
+   * "h1j1", as Fairy-Stockfish writes castling in `caparandom`) or pass the move OBJECT to applyMove.
+   */
   readonly uci: string;
+  /** Castling only: the castling rook's start square. */
+  readonly rookFrom?: string;
 }
 
 export type CapablancaStatus = { readonly kind: 'ongoing' } | { readonly kind: 'checkmate'; readonly winner: CapablancaColor } | { readonly kind: 'stalemate' };
@@ -440,14 +448,41 @@ function indexOf(square: string): number {
   return (parsed.rank - 1) * FILES + parsed.file;
 }
 
-function toPublicMove(m: number): CapablancaMove {
+function toPublicMove(m: number, castling: readonly number[], side: number): CapablancaMove {
   const flag = moveFlag(m);
   const promotion = movePromotion(m);
   const kind: CapablancaMoveKind = (['normal', 'double', 'enPassant', 'castleKingside', 'castleQueenside'] as const)[flag];
   const from = sq(moveFrom(m));
   const to = sq(moveTo(m));
+  if (flag === FLAG_CASTLE_K || flag === FLAG_CASTLE_Q) {
+    const rookFrom = sq(castlingRookSquare(castling, side * 2 + (flag === FLAG_CASTLE_K ? 0 : 1)));
+    return { from, to, kind, uci: from + to, rookFrom };
+  }
   const letter = promotion !== 0 ? (PIECE_LETTERS[promotion - 1] as CapablancaPieceType) : undefined;
   return letter !== undefined ? { from, to, promotion: letter, kind, uci: from + to + letter } : { from, to, kind, uci: from + to };
+}
+
+/**
+ * Which legal move a request names. A move OBJECT matches by uci AND kind (so a CRC castling move is never mistaken for a king step with the same text). A TEXT
+ * matches, in this order: a non-castling move with that uci; a castling move with that uci (king from + king to, the classic form); a castling move written king
+ * takes rook (king from + rook square, Fairy-Stockfish's `caparandom` form). Returns the index into `publicMoves`, or -1.
+ */
+function resolveMove(publicMoves: readonly CapablancaMove[], move: CapablancaMove | string): number {
+  if (typeof move !== 'string') return publicMoves.findIndex((m) => m.uci === move.uci && m.kind === move.kind);
+  const isCastle = (m: CapablancaMove): boolean => m.rookFrom !== undefined;
+  const plain = publicMoves.findIndex((m) => !isCastle(m) && m.uci === move);
+  if (plain >= 0) return plain;
+  const classic = publicMoves.findIndex((m) => isCastle(m) && m.uci === move);
+  if (classic >= 0) return classic;
+  return publicMoves.findIndex((m) => isCastle(m) && m.from + m.rookFrom === move);
+}
+
+/** Variants that share this engine: classic Capablanca and Capablanca Random Chess (CRC; Fairy-Stockfish `caparandom` = `capablanca` + chess960). */
+export type CapablancaVariant = 'capablanca' | 'caparandom';
+
+/** The move as Fairy-Stockfish's UCI writes it in `variant`: castling is king from + king to in `capablanca`, king from + ROOK square in `caparandom`. */
+export function moveUci(move: CapablancaMove, variant: CapablancaVariant): string {
+  return variant === 'caparandom' && move.rookFrom !== undefined ? move.from + move.rookFrom : move.uci;
 }
 
 /** The piece on a square as a FEN letter (uppercase White), or null. */
@@ -460,21 +495,30 @@ export function pieceAt(pos: CapablancaPosition, square: string): string | null 
 
 /** Every legal move of the side to move. */
 export function legalMoves(pos: CapablancaPosition): CapablancaMove[] {
-  return legalInternal(toWork(pos)).map(toPublicMove);
-}
-
-/** The legal move written as `uci` ("e2e4", "f1i1", "b7b8c"), or null when there is none. */
-export function findMove(pos: CapablancaPosition, uci: string): CapablancaMove | null {
-  return legalMoves(pos).find((m) => m.uci === uci) ?? null;
-}
-
-/** The position after a LEGAL move (given as a move of legalMoves or its uci text). Throws on an illegal move. */
-export function applyMove(pos: CapablancaPosition, move: CapablancaMove | string): CapablancaPosition {
-  const uci = typeof move === 'string' ? move : move.uci;
   const w = toWork(pos);
-  const internal = legalInternal(w).find((m) => toPublicMove(m).uci === uci);
-  if (internal === undefined) throw new Error(`capablanca: illegal move "${uci}"`);
-  make(w, internal);
+  return legalInternal(w).map((m) => toPublicMove(m, w.castling, w.side));
+}
+
+/**
+ * The legal move written as `uci` ("e2e4", "f1i1", "b7b8c"; castling also king takes rook, "h1j1"), or null when there is none. When a king step and a CRC
+ * castling move share the text, the text means the king step; castling is then reached by its king-takes-rook form (resolveMove).
+ */
+export function findMove(pos: CapablancaPosition, uci: string): CapablancaMove | null {
+  const moves = legalMoves(pos);
+  const i = resolveMove(moves, uci);
+  return i >= 0 ? moves[i] : null;
+}
+
+/** The position after a LEGAL move (given as a move of legalMoves or its text, see findMove). Throws on an illegal move. */
+export function applyMove(pos: CapablancaPosition, move: CapablancaMove | string): CapablancaPosition {
+  const w = toWork(pos);
+  const internal = legalInternal(w);
+  const i = resolveMove(
+    internal.map((m) => toPublicMove(m, w.castling, w.side)),
+    move,
+  );
+  if (i < 0) throw new Error(`capablanca: illegal move "${typeof move === 'string' ? move : move.uci}"`);
+  make(w, internal[i]);
   return fromWork(w);
 }
 
@@ -496,16 +540,24 @@ export function perft(pos: CapablancaPosition, depth: number): number {
   return depth === 0 ? 1 : perftInternal(toWork(pos), depth);
 }
 
-/** Perft split by first move ("divide"), keyed by uci: the tool for finding where two move generators disagree. */
+/**
+ * Perft split by first move ("divide"), keyed by uci: the tool for finding where two move generators disagree. A castling move whose uci equals a king step's
+ * (CRC only) is keyed king takes rook ("h1j1"), so no two moves share a key.
+ */
 export function perftDivide(pos: CapablancaPosition, depth: number): Record<string, number> {
   if (!Number.isInteger(depth) || depth < 1) throw new RangeError(`capablanca perftDivide: depth must be a whole number >= 1, got ${depth}`);
   const w = toWork(pos);
+  const internal = legalInternal(w);
+  const publicMoves = internal.map((m) => toPublicMove(m, w.castling, w.side));
+  const plain = new Set(publicMoves.filter((m) => m.rookFrom === undefined).map((m) => m.uci));
   const out: Record<string, number> = {};
-  for (const m of legalInternal(w)) {
+  internal.forEach((m, i) => {
+    const pm = publicMoves[i];
+    const key = pm.rookFrom !== undefined && plain.has(pm.uci) ? pm.from + pm.rookFrom : pm.uci;
     const undo = make(w, m);
-    out[toPublicMove(m).uci] = depth === 1 ? 1 : perftInternal(w, depth - 1);
+    out[key] = depth === 1 ? 1 : perftInternal(w, depth - 1);
     unmake(w, m, undo);
-  }
+  });
   return out;
 }
 
