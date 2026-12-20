@@ -19,8 +19,10 @@ describe('the board is the same size in Spell Chess as in Classic', () => {
   it('boardSize.ts knows nothing about Spell Chess, and ChessBoard sizes itself with the plain two-argument call', () => {
     expect(read('components/boardSize.ts')).not.toMatch(/spell/i);
     const board = read('components/ChessBoard.tsx');
-    expect(board).toContain('const boardSize = getBoardSize(width, height);');
-    expect(board).not.toMatch(/getBoardSize\([^)]*spell/i);
+    // Capablanca C0 (command #74): the call now also takes the board's geometry (files x ranks), and still nothing about the variant's spells; for 8 x 8 its numbers are
+    // getBoardSize's, pinned with literals in boardGeometry.test.ts.
+    expect(board).toContain('const { squareSize, width: boardSize, height: boardHeight } = getBoardDimensions(width, height, geometry);');
+    expect(board).not.toMatch(/getBoard(Size|Dimensions)\([^)]*spell/i);
   });
 });
 

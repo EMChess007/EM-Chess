@@ -364,7 +364,11 @@ describe('arrows and premoves on the 4 Player board: shared code, wired in (no R
     const overlay = read('components/BoardAnnotations.tsx');
     expect(overlay).toContain('rows = 8, cols = 8, scale = 1');
     expect(overlay).toContain('strokeWidth={6 * scale}');
-    expect(read('components/ChessBoard.tsx')).not.toMatch(/<BoardAnnotations[^>]*\s(rows|cols|scale)=/); // the classic board passes nothing extra
+    // the classic board passes no scale, and its rows / cols are its geometry's (Capablanca C0, command #74: STANDARD_BOARD, 8 x 8, unless a caller gives another)
+    const classic = read('components/ChessBoard.tsx');
+    expect(classic).not.toMatch(/<BoardAnnotations[^>]*\sscale=/);
+    expect(classic).toContain('<BoardAnnotations squareSize={squareSize} rows={geometry.ranks} cols={geometry.files} arrows={arrows}');
+    expect(classic).toContain('geometry = STANDARD_BOARD,');
   });
 
   it('the 4 Player board maps cells to squares through the view seat in ONE place each way, and stores annotations as squares', () => {

@@ -1,3 +1,5 @@
+import { STANDARD_BOARD, type BoardGeometry } from '../logic/boardGeometry';
+
 // Everything around the board on the tallest of the four GameScreenBody screens (BotGameScreen:
 // header + move list, subtitle, status line, a player row above and below the board, opening
 // name, bottom action bar) in its typical state — not the rare worst case where every optional
@@ -32,8 +34,18 @@ export const editorSquareStyle = (squareSize: number) => ({ width: squareSize, h
  * board at its full width-driven size, pushing the board's own bottom row down behind the
  * screen's bottom action bar. */
 export function getBoardSize(viewportWidth: number, viewportHeight?: number): number {
+  return getBoardDimensions(viewportWidth, viewportHeight).width;
+}
+
+/**
+ * Capablanca C0 (command #74): the size of a ChessBoard of any geometry (logic/boardGeometry.ts). The square is the largest whole number of dp that fits `files` squares in the width budget AND
+ * `ranks` squares in the height budget (a 10 x 8 board must fit both), never below MIN_SQUARE_SIZE; the board is `files` squares wide and `ranks` squares tall.
+ * For 8 x 8 this is exactly the old `getBoardSize` (floor(min(w, h) / 8) === min(floor(w / 8), floor(h / 8)), floor being monotone): pinned by boardSize.test.ts with literals.
+ */
+export function getBoardDimensions(viewportWidth: number, viewportHeight?: number, geometry: BoardGeometry = STANDARD_BOARD): { squareSize: number; width: number; height: number } {
   const widthBudget = Math.min(viewportWidth - 32, 400);
-  const budget = viewportHeight === undefined ? widthBudget : Math.min(widthBudget, viewportHeight - RESERVED_CHROME_HEIGHT);
-  const squareSize = Math.max(Math.floor(budget / 8), MIN_SQUARE_SIZE);
-  return squareSize * 8;
+  const bySquaresAcross = Math.floor(widthBudget / geometry.files);
+  const bySquaresDown = viewportHeight === undefined ? bySquaresAcross : Math.floor((viewportHeight - RESERVED_CHROME_HEIGHT) / geometry.ranks);
+  const squareSize = Math.max(Math.min(bySquaresAcross, bySquaresDown), MIN_SQUARE_SIZE);
+  return { squareSize, width: squareSize * geometry.files, height: squareSize * geometry.ranks };
 }

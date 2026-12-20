@@ -20,7 +20,8 @@ import {
 import { useActiveBoardTheme, useActivePieceTheme } from '../logic/themeHooks';
 import type { ExplodedPiece, Move, PieceColor, Piece as PieceModel, SpellCast } from '../types/chess';
 import BoardAnnotations, { type BoardArrow, type GridPoint } from './BoardAnnotations';
-import { getBoardSize } from './boardSize';
+import { getBoardDimensions } from './boardSize';
+import { cellToSquare, displayGrid, isLightSquare, squareToCell, STANDARD_BOARD, type BoardGeometry } from '../logic/boardGeometry';
 import { getE2ePerf, getE2eStateProbe } from './devOverlayRegistry';
 import PromotionPicker from './PromotionPicker';
 import { useBoardGestures } from './useBoardGestures';
@@ -149,6 +150,11 @@ interface ChessBoardProps {
    * Fog of War (undefined means "nothing is fogged").
    */
   visibleSquares?: Set<string>;
+  /**
+   * The board's files x ranks (logic/boardGeometry.ts; Capablanca C0, command #74): its width and height, its touches, its arrows and its square <-> cell map. Absent: STANDARD_BOARD (8 x 8),
+   * what every caller uses today. Pass a stable object (a module constant): a new object on every render would rebuild the drawn grid every render.
+   */
+  geometry?: BoardGeometry;
 }
 
 const KING_OF_THE_HILL_SQUARES = ['d4', 'd5', 'e4', 'e5'];
@@ -168,26 +174,8 @@ function turnFromFen(fen: string): PieceColor {
   return fen.split(' ')[1] === 'b' ? 'b' : 'w';
 }
 
-function squareToRowCol(square: string, orientation: PieceColor): { row: number; col: number } {
-  const file = square.charCodeAt(0) - 97; // 'a' -> 0
-  const rank = parseInt(square[1], 10);
-  let row = 8 - rank; // 0 = rank 8 (top, unflipped)
-  let col = file; // 0 = file a (left, unflipped)
-  if (orientation === 'b') {
-    row = 7 - row;
-    col = 7 - col;
-  }
-  return { row, col };
-}
-
-/** Inverse of squareToRowCol — the grid cell under a finger back to an algebraic square id. */
-function rowColToSquare(row: number, col: number, orientation: PieceColor): string {
-  const r = orientation === 'b' ? 7 - row : row;
-  const c = orientation === 'b' ? 7 - col : col;
-  const rank = 8 - r;
-  const file = String.fromCharCode(97 + c);
-  return `${file}${rank}`;
-}
+// The square <-> display cell map (and the board's width x height, its touches and its arrows) come from the board's GEOMETRY (logic/boardGeometry.ts, command #74):
+// never a literal 8 / 7 here. Every caller today passes none, i.e. STANDARD_BOARD (8 x 8), so nothing on screen changed (Capablanca C0).
 
 function ChessBoard({
   fen,
@@ -217,12 +205,13 @@ function ChessBoard({
   crazyhouseState,
   spellState,
   visibleSquares,
+  geometry = STANDARD_BOARD,
 }: ChessBoardProps) {
   const { width, height } = useWindowDimensions();
   // The board is the SAME size in every variant, Spell Chess included — its Freeze/Jump row is made to fit by trimming
   // spacing elsewhere (GameScreenBody's `compact`), never by shrinking this. See SPELL_BAR_HEIGHT below.
-  const boardSize = getBoardSize(width, height);
-  const squareSize = boardSize / 8;
+  // `boardSize` is the board's WIDTH (`files` squares), `boardHeight` its height (`ranks` squares): the same number on 8 x 8. The square fits both the width and the height budget.
+  const { squareSize, width: boardSize, height: boardHeight } = getBoardDimensions(width, height, geometry);
   const boardTheme = useActiveBoardTheme();
   const pieceTheme = useActivePieceTheme();
 
@@ -294,14 +283,15 @@ function ChessBoard({
     [shownFen, chess960, initialFen, needsSkipValidation, giveaway, atomic, duckChess, duckSquare, spellChess, horde, racingKings, torpedo, knightmate, crazyhouse, crazyhouseState, spellFrozenSquares, spellJumpSquare, spellFreezeEscapeActive]
   );
   const board = useMemo(() => engine.getBoard(), [engine]);
-  // Reversing both axes together preserves each square's light/dark identity (a 180° rotation
-  // keeps checkerboard parity), so the same `(rowIndex + colIndex) % 2` coloring below still
-  // works unchanged for either orientation — only the render order (and thus what's "at the
-  // bottom") changes; square-id-based logic (selection, legal moves, clicks) is unaffected.
-  const displayRows = useMemo(
-    () => (orientation === 'b' ? [...board].reverse().map((row) => [...row].reverse()) : board),
-    [board, orientation]
-  );
+  // Black's orientation turns the board over (both axes); a square's light/dark colour belongs to the SQUARE (isLightSquare), so it is the same for
+  // either orientation and on any geometry — only the render order (and thus what's "at the bottom") changes; square-id-based logic (selection,
+  // legal moves, clicks) is unaffected.
+  // The cells as drawn come from the geometry (displayGrid), each filled with the engine's square of that name (the SAME object, so an unchanged square stays unchanged), or an empty
+  // square where the engine has none (a 10 x 8 board before C1 gives it a 10 x 8 position). On 8 x 8 this is exactly the engine's board, reversed for Black.
+  const displayRows = useMemo(() => {
+    const bySquare = new Map(board.flat().map((cell) => [cell.square, cell] as const));
+    return displayGrid(geometry, orientation).map((row) => row.map((square) => bySquare.get(square) ?? { square, piece: null }));
+  }, [board, orientation, geometry]);
   const turn = engine.getTurn();
   // Fog of War has no checkmate/stalemate concept at all, and chess.js's own isGameOver() can
   // still (correctly, but irrelevantly) report one once a position reaches such a pattern via
@@ -411,8 +401,9 @@ function ChessBoard({
     }
     if (!movingPiece) return;
 
-    const from = squareToRowCol(lastMove.from, orientation);
-    const to = squareToRowCol(lastMove.to, orientation);
+    const from = squareToCell(geometry, lastMove.from, orientation);
+    const to = squareToCell(geometry, lastMove.to, orientation);
+    if (!from || !to) return; // a square that is not on this board: nothing to slide
     animatedOffset.setValue({ x: from.col * squareSize, y: from.row * squareSize });
     setSlidingMove({ to: lastMove.to, piece: movingPiece });
 
@@ -717,10 +708,13 @@ function ChessBoard({
     clearLiveArrow,
   } = useBoardGestures({
     squareSize,
-    rows: 8,
-    cols: 8,
+    rows: geometry.ranks,
+    cols: geometry.files,
     enableAnnotations,
-    onTap: ({ row, col }) => handleSquarePress(rowColToSquare(row, col, orientation)),
+    onTap: (cell) => {
+      const square = cellToSquare(geometry, cell, orientation);
+      if (square !== null) handleSquarePress(square);
+    },
     onArrow: (from, to) => setArrows((prev) => [...prev, { from, to }]),
     onHighlight: (cell) =>
       setHighlights((prev) =>
@@ -742,7 +736,7 @@ function ChessBoard({
         <View
           ref={boardContainerRef}
           onLayout={onBoardLayout}
-          style={[styles.board, { width: boardSize, height: boardSize }]}
+          style={[styles.board, { width: boardSize, height: boardHeight }]}
           testID="chess-board"
           accessibilityLabel="Chess board"
           {...panHandlers}
@@ -752,7 +746,7 @@ function ChessBoard({
             <Square
               key={square.square || `${rowIndex}-${colIndex}`}
               data={square}
-              isLight={(rowIndex + colIndex) % 2 === 0}
+              isLight={isLightSquare(geometry, square.square)}
               isSelected={square.square === selectedSquare}
               isLegalTarget={legalTargets.includes(square.square)}
               isCapturer={captureSquares.includes(square.square)}
@@ -776,14 +770,16 @@ function ChessBoard({
         )}
 
         {enableAnnotations && (
-          <BoardAnnotations squareSize={squareSize} arrows={arrows} highlights={highlights} liveArrow={liveArrow} />
+          <BoardAnnotations squareSize={squareSize} rows={geometry.ranks} cols={geometry.files} arrows={arrows} highlights={highlights} liveArrow={liveArrow} />
         )}
 
         {/* DEV ONLY, the Android end-to-end build: the board's state for the driver (src/dev/E2eStateProbe.tsx). Null everywhere else. */}
         {E2eProbe && <E2eProbe channel="board-2p" rectOf={boardContainerRef} state={{ fen, turn, selected: selectedSquare, orientation, legal: legalTargets.length, lastMove: lastMove ? [lastMove.from, lastMove.to] : null, arrows: arrows.length, marked: highlights.length }} />}
 
         {explosionCells.map(({ square, piece }) => {
-          const { row, col } = squareToRowCol(square, orientation);
+          const cell = squareToCell(geometry, square, orientation);
+          if (cell === null) return null;
+          const { row, col } = cell;
           return (
             <Animated.View
               key={`explosion-${square}`}
