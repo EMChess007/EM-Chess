@@ -1,7 +1,7 @@
 # Capablanca chess (10 x 8): spec
 
-Steps: C0 board geometry (done, PR #59) - **C1a rules engine + classic Capablanca, proven by perft (this step)** - C1b Capablanca Random (CRC) + SAN / FEN /
-results - C2 pieces + Local UI - C3 landscape - C4 bot - C5 backend (the engine is GENERATED into the backend by a sync script, like fourPlayer) - C6 online.
+Steps: C0 board geometry (done, PR #59) - C1a rules engine + classic Capablanca, proven by perft (done, PR #60) - **C1b Capablanca Random (CRC) + SAN / FEN /
+results (command #76, sections 2, 5 - 8)** - C2 pieces + Local UI - C3 landscape - C4 bot - C5 backend (the engine is GENERATED into the backend by a sync script, like fourPlayer) - C6 online.
 
 ## 1. What changes, what is reused (CHECKLIST.md section 1)
 
@@ -11,6 +11,10 @@ unchanged together with `src/logic/boardGeometry.ts`, its only import). chess.js
 code can reach the engine yet, it cannot interact with any other variant (Classic, 960, KotH, 3-check, Setup Chess, Fog of War, Giveaway, Atomic, Duck, Spell, Horde,
 Crazyhouse, Racing Kings, Knightmate, 4 Player, 4P Giveaway, Chaturaji, Crazy Bughouse). From C2 on, Capablanca is mutually exclusive with all of them; combining it with
 another variant is not planned.
+
+C1b (command #76) adds four more pure files in the same folder (`crc.ts`, `fen.ts`, `san.ts`, `result.ts`, still importing only the engine) and the castling text of
+CRC in `engine.ts`. Reused: the C1a engine for every move. New: CRC setups, the full FEN, SAN, the game results. Still no `GameVariant`, screen, bot, PGN, history or
+backend code reaches them, so the same "no interaction" holds. The existing app PGN / SAN code (chess.js) is untouched; Capablanca PGN import will use `sanToMove` (C2+).
 
 ## 2. Rules (source: Fairy-Stockfish)
 
@@ -30,18 +34,36 @@ https://github.com/fairy-stockfish/Fairy-Stockfish/blob/4779441312a5ddfbee5e340c
 - Checkmate wins; stalemate is a draw (chess base). 50-move rule, threefold repetition and insufficient material are the chess rules of the base: C1b.
 - Move format of Fairy-Stockfish's UCI for this variant: from + to (+ promotion letter), castling as the king's move (`f1i1`, `f8c8`). The engine's `uci` field uses it.
 
-### Capablanca Random Chess (CRC) - for C1b, NOT implemented in C1a
+### Capablanca Random Chess (CRC) - C1b (command #76), `src/logic/capablanca/crc.ts`
 
 - Fairy-Stockfish: `caparandom` = `capablanca` with `chess960 = true` (same pieces, board and promotion). Castling then follows the Chess960 rule with the SAME end squares:
   the king ends on i / c and the rook next to it (h / d), whatever their start files; the squares between king and its end and rook and its end must be empty except for
   those two pieces, and the king may not be in check, pass or land on an attacked square (`Position::legal`, `src/position.cpp`: "After castling, the rook and king final
-  positions are the same in Chess960 as they would be in standard chess"). A castling move that would leave the king in check through a rook that moved away (the 960 case)
-  is illegal. FEN castling then uses the rook's file letter where KQkq would be ambiguous (`src/position.cpp`, Shredder / X-FEN style).
-- The C1a engine already castles this generic way (rights store the rook's FILE) and reads file letters, so C1b adds the setups, the FEN letters and tests, not new castling code.
-- Setup constraints: Fairy-Stockfish takes the start position from the FEN and does not generate CRC setups, so the constraints must come from another source. Could not be
-  read in this session (en.wikipedia.org/wiki/Capablanca_random_chess and chessvariants.com were not reachable). The usually stated ones - both sides the same
-  arrangement mirrored, the king between the two rooks, the bishops on squares of opposite colour, the queen and the archbishop on squares of opposite colour, no pawn
-  undefended in the start position - are **UNPROVEN** here and must be read from a cited source before C1b implements them.
+  positions are the same in Chess960 as they would be in standard chess"). A castling move whose rook shields the king (the rook is a "blocker" for the king,
+  `Position::legal`) is illegal: the engine catches it by checking the final position. **PROVEN** (Fairy-Stockfish source, commit above).
+- The C1a engine already castled this generic way. C1b added only the TEXT of a castling move: in CRC a castling move can share its from + to with a king step (king h1,
+  rook j1: both "h1i1"), so a castling move carries `rookFrom`, `moveUci(move, 'caparandom')` writes it king takes rook ("h1j1", Fairy-Stockfish's UCI in chess960 mode),
+  and `findMove` / `applyMove` read a text as the king step first, then classic castling, then king takes rook (a move OBJECT matches by kind too).
+  `capablancaCrc.test.ts` proves king already on its castling square, rook already on its square, king b1 / c1 with rook a1, the shielding rook, passing an attacked
+  square, the rook crossing one, a blocking piece.
+- Setup rules: Fairy-Stockfish takes the start position from the FEN and does not generate CRC setups. Sources:
+
+  | Rule | Status | Source |
+  |---|---|---|
+  | back rank = K, Q, A, C and two each of R, N, B; Black mirrors White | **PROVEN** | xboard CRC rules page, https://www.gnu.org/software/xboard/whats_new/rules/CRC.html (verified by the user in command #76; www.gnu.org did not resolve from this session, so it was not re-read here) |
+  | the two bishops on squares of different colours | **PROVEN** | same page |
+  | the king between the two rooks | **PROVEN** | same page |
+  | castling: king to c / i toward an unmoved rook, rook to the king's other side, every square either travels through empty, king not in check on start or passed squares | **PROVEN** | same page, and Fairy-Stockfish (above) |
+  | the queen and the archbishop on squares of different colours | **UNPROVEN**, not implemented | only a secondary source could be read: pychess-variants `server/fairy/caparandom.py` (commit f6ca03a35e9acc187db87b57724c77edec4abc20, AGPL-3.0, read only, nothing copied) builds this into its 48000 Scharnagl IDs |
+  | every pawn protected in the start position; "bishops not adjacent" | **UNPROVEN**, not implemented | the same secondary source ("Scharnagl CRC IDs whose starting arrays satisfy the current CRC criteria: every pawn is protected and the bishops are not adjacent") |
+
+  No primary source by Scharnagl could be read (www.chessbox.de, www.chessvariants.com, en.wikipedia.org, www.chessprogramming.org: not resolvable from this session).
+  So C1b implements ONLY the verified minimum: **84000** setups (5 x 5 bishop squares x 56 rook-king-rook placements x 60 orders of Q, A, C, N, N). Adding the UNPROVEN
+  constraints later only removes setups (it changes the count, the index scheme and the pinned seed values).
+- API: `crcSetupProblem(setup)` (the reason a back rank is invalid, or null), `crcSetupFromIndex(0..83999)` / `crcIndexOfSetup(setup)` (a bijection, our own index
+  scheme documented in crc.ts, not Scharnagl's numbering), `crcStartFen(setup)` (castling as rook files, "JAja" for the classic array), `isCrcStartFen(fen)`,
+  `crcIndexFromSeed(seed)` / `crcSetupFromSeed(seed)`: a 32-bit seed -> xorshift32 (Marsaglia 2003; integer-only, the same on every device) with rejection of draws
+  >= 2^32 - (2^32 mod 84000), so a uniformly random seed gives every setup with the same probability. The classic array is index 27928.
 
 ## 3. Engine (C1a)
 
@@ -73,3 +95,36 @@ same moves; C1b settles the text).
 - Mutation check (CHECKLIST.md section 2, on a copy): 11 mutants (archbishop / chancellor without the knight part, no chancellor promotion, castling through an attacked
   square, castling in check, rook landing on the wrong side, rook capture keeping the right, en passant one move late, pawn attacks on the wrong rank, double step over a
   piece, rook path not checked): all killed.
+
+## 5. FEN (C1b, `src/logic/capablanca/fen.ts`)
+
+Written exactly as Fairy-Stockfish's `Position::fen` (src/position.cpp, commit above): castling `K Q k q` for `capablanca`; for `caparandom` (chess960) ALWAYS the rook's
+file letter, kingside before queenside, White before Black ("JAja"). The en-passant square is written only when a pawn of the side to move attacks it
+(`Position::do_move`: no legality check, so a pinned pawn still counts). Reading (`parseCapablancaFen`) accepts both castling forms (K / Q = the outermost rook) and
+drops an en-passant square Fairy-Stockfish's `Position::set` would drop (no attacking pawn, no double-stepped pawn in front, or the square / the pawn's start occupied).
+`capablancaFen(pos, variant)`, `capablancaPositionKey(pos)` (placement, side, castling rights as files, kept ep square = the repetition identity). Reference:
+test.py `get_fen("capablanca", CAPA) == CAPA`. Round trip over seeded random games of both variants in `capablancaFenSan.test.ts`.
+
+## 6. SAN (C1b, `src/logic/capablanca/san.ts`)
+
+Written exactly as Fairy-Stockfish's `SAN::move_to_san` (src/apiutil.h): piece letters K Q R B N A C (none for a pawn); a pawn capture gets its file; otherwise the other
+pieces OF THE SAME TYPE with a legal move to the same square decide: none -> nothing, none on the file -> file, none on the rank -> rank, else the square; "x" for a
+capture (en passant too); promotion "=Q/R/B/N/A/C"; castling "O-O" (the rook's side) / "O-O-O"; "+" for check, "#" for mate. `sanToMove` reads it back (also "0-0",
+promotion without "=", "e.p.", "!" / "?", a superfluous disambiguation, a missing or wrong check mark) and returns null for no move or more than one. References:
+test.py `get_san` (`e4`, `Ci3`); every legal move of 20+ positions round-trips with distinct SANs.
+
+## 7. Results (C1b, `src/logic/capablanca/result.ts`)
+
+`capablancaGameResult(history)` (every position from the start to now), in the order of Fairy-Stockfish's JavaScript `Board::result(claim_draw)` (src/ffishjs.cpp):
+1. insufficient material for BOTH sides -> draw; 2. no legal move -> checkmate / stalemate (draw); 3. half-move clock >= 100 -> draw (`is_optional_game_end`:
+rule50 > 2 * 50 - 1; a mate on the 100th half-move stays a mate); 4. the current position (`capablancaPositionKey`) seen 3 times -> draw (nFoldRule 3). The app will end
+the game automatically on 3 and 4, as for its other variants.
+`capablancaInsufficientMaterial(pos, color)` = `has_insufficient_material` (src/apiutil.h) worked out for capablanca: any pawn, rook, queen, archbishop or chancellor of
+that side -> sufficient (A and C mate alone; a pawn can promote to them); bishops -> insufficient only if every bishop on the board stands on one square colour and no
+other non-king piece exists; a knight -> insufficient only if it is the only non-king piece on the board; a bare king -> insufficient. Reference: test.py
+`variant_positions["chess"]` replayed on 10 x 8, plus KA / KC / KP cases.
+
+## 8. Mutation check (C1b)
+
+`scripts/mutation/configs/capablanca-c1b.config.cjs` (on a copy, one chunk, ~30 s): 20 mutants over crc / fen / san / result / the castling text: all killed. The
+first run had one survivor (no rejection sampling: a rejected draw happens about once in 90000 seeds); killed by a test with seed 74400, whose first draw is rejected.
