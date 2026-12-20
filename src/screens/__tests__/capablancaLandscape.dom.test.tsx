@@ -87,6 +87,7 @@ function sectionBoxes(): Record<string, Box> {
     board: ownBox('capablanca-board-frame'),
     header: inPanel('capablanca-header'),
     clocks: inPanel('capablanca-clocks'),
+    captured: inPanel('capablanca-captured'),
     status: inPanel('capablanca-status-box'),
     moveList: inPanel('capablanca-move-list'),
     buttons: inPanel('capablanca-buttons'),
@@ -136,6 +137,27 @@ describe('Capablanca in landscape, rendered', () => {
       for (const label of ['Flip', 'Rules', 'Undo', 'Resign', 'Draw', 'New Game']) expect(screen.getByText(label)).toBeTruthy();
     });
   }
+
+  it('captured pieces and "+N" sit in the panel under the taker\'s clock (an archbishop counts 7), and the regions still never overlap (640 x 360)', async () => {
+    setWindowSize(640, 360);
+    // White's knight on h3 can take Black's archbishop on g5 (A = 7 points, CAPABLANCA_SPEC.md "Captured pieces and material").
+    renderGame({ initialFen: 'rn1bqkbcnr/pppppppppp/10/6a3/10/7N2/PPPPPPPPPP/RNABQKBC1R w KQkq - 0 1' });
+    await flush(10);
+    const before = sectionBoxes();
+    await play('h3', 'g5');
+    expect(screen.getByTestId('movelist-san-0').textContent).toBe('Nxg5');
+    // the board is White's way up: Black's clock on top (left cell), White's at the bottom (right cell); White took the archbishop
+    const bottom = screen.getByTestId('capablanca-captured-bottom');
+    expect(bottom.querySelector('[aria-label="captured black a"]')).not.toBeNull();
+    expect(bottom.textContent).toContain('+7');
+    expect(screen.getByTestId('capablanca-captured-top').textContent).toBe('');
+    // a long row scrolls sideways inside its cell (react-native-web: an element that scrolls on its own axis) instead of growing over the status line
+    expect(declaredStyle(bottom)['overflow-x'] ?? declaredStyle(bottom).overflow).toMatch(/auto|scroll/);
+    const after = sectionBoxes();
+    expect(after).toEqual(before);
+    const names = Object.keys(after);
+    for (let a = 0; a < names.length; a++) for (let b = a + 1; b < names.length; b++) expect(overlaps(after[names[a]], after[names[b]]), `${names[a]} x ${names[b]}`).toBe(false);
+  });
 
   it('a long move list scrolls inside its rectangle instead of growing (20 plies at 640 x 360)', async () => {
     setWindowSize(640, 360);

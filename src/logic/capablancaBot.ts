@@ -161,27 +161,38 @@ function mirror(sq: number): number {
   return (7 - r) * FILES + f;
 }
 
-/** Static evaluation from the side to move's point of view (centipawns). */
+/**
+ * Static evaluation from the side to move's point of view (centipawns). One pass over the board (command #79b): only the kings' bonus depends on the endgame
+ * test, so their squares are kept and scored after the pass; the sum is the same as scoring every piece after a separate material pass.
+ */
 export function evaluateBoard(board: Int8Array, side: number): number {
   let nonPawn = 0;
-  for (let sq = 0; sq < 80; sq++) {
-    const code = board[sq];
-    if (code === 0) continue;
-    const t = code > BLACK_OFFSET ? code - BLACK_OFFSET : code;
-    if (t !== PAWN && t !== KING) nonPawn += PIECE_VALUES[t];
-  }
-  const endgame = nonPawn <= ENDGAME_MATERIAL;
   let white = 0;
+  let whiteKing = -1;
+  let blackKing = -1;
   for (let sq = 0; sq < 80; sq++) {
     const code = board[sq];
     if (code === 0) continue;
     if (code > BLACK_OFFSET) {
       const t = code - BLACK_OFFSET;
-      white -= PIECE_VALUES[t] + squareBonus(t, mirror(sq), endgame);
+      if (t === KING) {
+        blackKing = sq;
+        continue;
+      }
+      if (t !== PAWN) nonPawn += PIECE_VALUES[t];
+      white -= PIECE_VALUES[t] + squareBonus(t, mirror(sq), false);
     } else {
-      white += PIECE_VALUES[code] + squareBonus(code, sq, endgame);
+      if (code === KING) {
+        whiteKing = sq;
+        continue;
+      }
+      if (code !== PAWN) nonPawn += PIECE_VALUES[code];
+      white += PIECE_VALUES[code] + squareBonus(code, sq, false);
     }
   }
+  const endgame = nonPawn <= ENDGAME_MATERIAL;
+  if (whiteKing >= 0) white += squareBonus(KING, whiteKing, endgame);
+  if (blackKing >= 0) white -= squareBonus(KING, mirror(blackKing), endgame);
   return side === 0 ? white : -white;
 }
 
@@ -249,8 +260,11 @@ interface SearchContext {
   readonly b: CapablancaSearchBoard;
   readonly budget: number;
   nodes: number;
-  /** step() pauses the generator once nodes reaches this. */
+  /** step() pauses the generator once nodes reaches this (unless `keepGoing` says the slice may run another `sliceNodes`). */
   sliceEnd: number;
+  sliceNodes: number;
+  /** The time-bounded slice (command #79b): asked every `sliceNodes` positions whether the slice may go on; null = pause at `sliceEnd`. */
+  keepGoing: (() => boolean) | null;
   stopped: boolean;
   /** Hashes of the game's positions and of the current search path (the last one = the current position). */
   readonly path: number[];
@@ -275,19 +289,50 @@ function orderKey(ctx: SearchContext, m: number, ply: number, checkProbe: boolea
   return 0;
 }
 
+/** Ordering keys, reused by every orderMoves call (the sort below finishes before the next call; no allocation per node). */
+let orderKeys = new Float64Array(256);
+
+/**
+ * Sorts `moves` IN PLACE, highest key first; equal keys keep their generation order (a stable insertion sort: the same order the previous stable
+ * Array.prototype.sort gave, without an object and a closure per move - command #79b). Returns `moves`.
+ */
 function orderMoves(ctx: SearchContext, moves: number[], ply: number, checkProbe: boolean): number[] {
-  const keyed = moves.map((m) => ({ m, k: orderKey(ctx, m, ply, checkProbe) }));
-  keyed.sort((x, y) => y.k - x.k);
-  return keyed.map((x) => x.m);
+  const n = moves.length;
+  if (orderKeys.length < n) orderKeys = new Float64Array(n * 2);
+  const keys = orderKeys;
+  for (let i = 0; i < n; i++) {
+    const m = moves[i];
+    const k = orderKey(ctx, m, ply, checkProbe);
+    let j = i - 1;
+    while (j >= 0 && keys[j] < k) {
+      keys[j + 1] = keys[j];
+      moves[j + 1] = moves[j];
+      j--;
+    }
+    keys[j + 1] = k;
+    moves[j + 1] = m;
+  }
+  return moves;
 }
 
-/** Counts a node; pauses when the slice is used up; stops at the budget. Returns false when the search must unwind. */
-function* tick(ctx: SearchContext): Generator<void, boolean, void> {
+/**
+ * Counts a node and stops the search at the budget. Returns true when the search must unwind. Inlined into the search instead of a `yield*` generator per node
+ * (command #79b: one generator object fewer per position; Hermes on a phone has no JIT).
+ */
+function countNode(ctx: SearchContext): boolean {
   ctx.nodes++;
   if (ctx.nodes >= ctx.budget) ctx.stopped = true;
-  if (ctx.stopped) return false;
-  if (ctx.nodes >= ctx.sliceEnd) yield;
-  return !ctx.stopped;
+  return ctx.stopped;
+}
+
+/** Whether the search must pause now: the slice's node mark is reached and (time-bounded slice) the slice's time is used up. */
+function slicePause(ctx: SearchContext): boolean {
+  if (ctx.nodes < ctx.sliceEnd) return false;
+  if (ctx.keepGoing !== null && ctx.keepGoing()) {
+    ctx.sliceEnd = ctx.nodes + ctx.sliceNodes;
+    return false;
+  }
+  return true;
 }
 
 function isRepetition(ctx: SearchContext, key: number): boolean {
@@ -297,7 +342,11 @@ function isRepetition(ctx: SearchContext, key: number): boolean {
 }
 
 function* quiesce(ctx: SearchContext, alpha: number, beta: number, ply: number, qply: number): Generator<void, number, void> {
-  if (!(yield* tick(ctx))) return 0;
+  if (countNode(ctx)) return 0;
+  if (slicePause(ctx)) {
+    yield;
+    if (ctx.stopped) return 0;
+  }
   const b = ctx.b;
   const moves = b.legal();
   const inCheck = b.inCheck();
@@ -313,18 +362,20 @@ function* quiesce(ctx: SearchContext, alpha: number, beta: number, ply: number, 
     if (stand > alpha) alpha = stand;
     best = stand;
     // Delta pruning: a capture that cannot lift the score to alpha even with a margin is skipped (promotions are always tried).
-    candidates = orderMoves(
-      ctx,
-      moves.filter((m) => {
-        if (isStrongPromotion(kernelMovePromotion(m))) return true;
-        const victim = victimType(b.board, m);
-        return victim !== 0 && stand + PIECE_VALUES[victim] + DELTA_MARGIN > alpha;
-      }),
-      ply,
-      false,
-    );
+    const kept: number[] = [];
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (isStrongPromotion(kernelMovePromotion(m))) {
+        kept.push(m);
+        continue;
+      }
+      const victim = victimType(b.board, m);
+      if (victim !== 0 && stand + PIECE_VALUES[victim] + DELTA_MARGIN > alpha) kept.push(m);
+    }
+    candidates = orderMoves(ctx, kept, ply, false);
   }
-  for (const m of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
     const token = b.make(m);
     const score = -(yield* quiesce(ctx, -beta, -alpha, ply + 1, qply + 1));
     b.unmake(m, token);
@@ -337,7 +388,11 @@ function* quiesce(ctx: SearchContext, alpha: number, beta: number, ply: number, 
 }
 
 function* negamax(ctx: SearchContext, depth: number, alpha: number, beta: number, ply: number): Generator<void, number, void> {
-  if (!(yield* tick(ctx))) return 0;
+  if (countNode(ctx)) return 0;
+  if (slicePause(ctx)) {
+    yield;
+    if (ctx.stopped) return 0;
+  }
   const b = ctx.b;
   const moves = b.legal();
   const inCheck = b.inCheck();
@@ -351,7 +406,9 @@ function* negamax(ctx: SearchContext, depth: number, alpha: number, beta: number
     return yield* quiesce(ctx, alpha, beta, ply, 0);
   }
   let best = -INF;
-  for (const m of orderMoves(ctx, moves, ply, depth >= 2)) {
+  const ordered = orderMoves(ctx, moves, ply, depth >= 2);
+  for (let i = 0; i < ordered.length; i++) {
+    const m = ordered[i];
     const token = b.make(m);
     ctx.path.push(positionHash(b));
     const score = -(yield* negamax(ctx, depth - 1, -beta, -alpha, ply + 1));
@@ -384,8 +441,11 @@ export interface CapablancaBotResult {
 }
 
 export interface CapablancaBotSearch {
-  /** Searches at most about `nodes` more positions (a slice). Returns true once the search is finished (then `result()` is final). */
-  step(nodes: number): boolean;
+  /**
+   * Searches at most about `nodes` more positions (a slice). With `keepGoing` (a time-bounded slice), the slice asks it every `nodes` positions and goes on while
+   * it says true. Returns true once the search is finished (then `result()` is final). Where it pauses never changes the result: same seed, same position, same move.
+   */
+  step(nodes: number, keepGoing?: () => boolean): boolean;
   /** Ends the search now (the hard time cap): `result()` is then the best move so far. */
   stop(): void;
   readonly nodes: number;
@@ -413,7 +473,17 @@ export function startCapablancaBotSearch(
   const b = capablancaSearchBoard(current);
   const rootMoves = b.legal();
   const publicMoves = new Map<number, CapablancaMove>(rootMoves.map((m) => [m, b.toPublic(m)]));
-  const ctx: SearchContext = { b, budget: level.nodeBudget, nodes: 0, sliceEnd: 0, stopped: false, path: history.map((pos) => positionHash(capablancaSearchBoard(pos))), killers: [] };
+  const ctx: SearchContext = {
+    b,
+    budget: level.nodeBudget,
+    nodes: 0,
+    sliceEnd: 0,
+    sliceNodes: 1,
+    keepGoing: null,
+    stopped: false,
+    path: history.map((pos) => positionHash(capablancaSearchBoard(pos))),
+    killers: [],
+  };
 
   let finished = rootMoves.length === 0;
   let chosen: CapablancaBotResult | null = null;
@@ -438,7 +508,7 @@ export function startCapablancaBotSearch(
   // A noisy row needs the exact score of every root move that the noise could still prefer, i.e. within noiseCp of the best so far: the window's floor is
   // alpha - noiseCp. A move below it fails low (an upper bound), and no noise can lift it above the best. The strong rows (noise 0) search a plain alpha window.
   function* iterate(): Generator<void, void, void> {
-    let order = orderMoves(ctx, rootMoves, 0, true);
+    let order = orderMoves(ctx, rootMoves.slice(), 0, true); // a copy: rootMoves[0] stays the first LEGAL move (the fallback in decide)
     for (let depth = 1; depth <= level.depth; depth++) {
       const iteration: RootEntry[] = [];
       let alpha = -INF;
@@ -486,10 +556,13 @@ export function startCapablancaBotSearch(
   }
 
   return {
-    step(nodes: number): boolean {
+    step(nodes: number, keepGoing?: () => boolean): boolean {
       if (finished) return true;
-      ctx.sliceEnd = ctx.nodes + Math.max(1, nodes);
+      ctx.sliceNodes = Math.max(1, nodes);
+      ctx.sliceEnd = ctx.nodes + ctx.sliceNodes;
+      ctx.keepGoing = keepGoing ?? null;
       const r = generator!.next();
+      ctx.keepGoing = null;
       if (r.done || ctx.stopped) {
         finished = true;
         chosen = decide();
@@ -520,31 +593,73 @@ export function chooseCapablancaBotMove(history: readonly CapablancaPosition[], 
   return search.result();
 }
 
-/** How the screen runs a search without freezing the UI: one slice per scheduled tick, a hard cap on the elapsed time. Every input is injected (tests). */
+/**
+ * How the screen runs a search without freezing the UI: one TIME-bounded slice per scheduled tick, a hard cap on the elapsed time. Every input is injected (tests).
+ *
+ * Command #79b, measured on a phone (Diagnostics, build a298353): the old fixed 150-position slice ran ~1,000 positions a second. Two costs: the work per position
+ * (Hermes has no JIT: fixed in the engine and the search, see the bench script) and the WAIT between slices: in React Native 0.88 (bridgeless) on Android,
+ * `setTimeout(fn, 0)` goes C++ TimerManager -> JavaTimerRegistry::createTimer -> JavaTimerManager.createTimer and fires only from the Choreographer frame
+ * callback (TimerFrameCallback.doFrame), i.e. at most one slice per frame (~16.7 ms at 60 Hz), however short the slice. `setImmediate` is no faster way out: in
+ * bridgeless mode it is shimmed onto `queueMicrotask` (Libraries/Core/setUpTimers.js), and a microtask runs before the event loop takes a touch or draws a
+ * frame, so it would freeze the UI exactly like one long loop. RN has no MessageChannel. So the slice keeps the frame-paced setTimeout(0) and fills the frame:
+ * it runs until CAPABLANCA_BOT_SLICE_MS of work, looking at the clock every CAPABLANCA_BOT_SLICE_CHECK_NODES positions.
+ */
 export interface CapablancaBotRunOptions {
-  /** Positions per slice (one slice = one uninterrupted piece of work on the JS thread). */
-  readonly sliceNodes: number;
-  /** The search stops at this elapsed time and answers with the best move so far. */
+  /** The work time of one slice (one uninterrupted piece of work on the JS thread). */
+  readonly sliceMs: number;
+  /** Positions between two looks at the clock inside a slice (default CAPABLANCA_BOT_SLICE_CHECK_NODES). */
+  readonly checkNodes?: number;
+  /** The search stops at this elapsed time and answers with the best move so far (only a safety net: the node budget is the strength). */
   readonly hardCapMs: number;
   readonly now: () => number;
   /** Runs `fn` on a later tick (the app: setTimeout(fn, 0), which lets touches and frames in between). */
   readonly schedule: (fn: () => void) => void;
 }
 
-/** The slice size the app uses: small enough that one slice stays well under a frame budget of work on a phone-class CPU (CHECKLIST 20; measured in the tests' node counts). */
-export const CAPABLANCA_BOT_SLICE_NODES = 150;
-/** The longest any one bot move may think, whatever the clock allows. */
+/** What one run cost, for the Diagnostics line: slices, the time spent inside them (busy) and from start to answer (wall); wall - busy = waiting for ticks. */
+export interface CapablancaBotRunStats {
+  readonly slices: number;
+  readonly busyMs: number;
+  readonly wallMs: number;
+}
+
+/**
+ * The work time of one slice: inside a 60 Hz frame (16.7 ms), so a touch waits at most about this long (CHECKLIST 20), and the slice still ends before the next
+ * frame callback, which runs the next one (a slice that misses it waits a whole extra frame). 12 ms of every 16.7 ms frame = ~70% of the JS thread for the bot.
+ */
+export const CAPABLANCA_BOT_SLICE_MS = 12;
+/** Positions between two looks at the clock inside a slice: a few ms of work on a phone, well under a ms in the VM. */
+export const CAPABLANCA_BOT_SLICE_CHECK_NODES = 8;
+/** The longest any one bot move may think, whatever the clock allows (a safety net; the screen thinks for the clock's think time when it is shorter). */
 export const CAPABLANCA_BOT_MAX_THINK_MS = 2500;
 
 /** Runs `search` in slices. `cancel()` (the screen unmounting, a new game) drops the answer: `onDone` is then never called. */
-export function runCapablancaBotSearch(search: CapablancaBotSearch, options: CapablancaBotRunOptions, onDone: (result: CapablancaBotResult | null) => void): () => void {
-  const start = options.now();
+export function runCapablancaBotSearch(
+  search: CapablancaBotSearch,
+  options: CapablancaBotRunOptions,
+  onDone: (result: CapablancaBotResult | null, stats: CapablancaBotRunStats) => void,
+): () => void {
+  const { now, sliceMs, hardCapMs } = options;
+  const checkNodes = Math.max(1, options.checkNodes ?? CAPABLANCA_BOT_SLICE_CHECK_NODES);
+  const start = now();
   let cancelled = false;
+  let slices = 0;
+  let busyMs = 0;
+  let sliceStart = start;
+  const keepGoing = (): boolean => {
+    const t = now();
+    return t - sliceStart < sliceMs && t - start < hardCapMs;
+  };
   const slice = () => {
     if (cancelled) return;
-    if (options.now() - start >= options.hardCapMs) search.stop();
-    if (search.step(options.sliceNodes)) {
-      onDone(search.result());
+    sliceStart = now();
+    slices++;
+    if (sliceStart - start >= hardCapMs) search.stop();
+    const done = search.step(checkNodes, keepGoing);
+    const end = now();
+    busyMs += end - sliceStart;
+    if (done) {
+      onDone(search.result(), { slices, busyMs, wallMs: end - start });
       return;
     }
     options.schedule(slice);

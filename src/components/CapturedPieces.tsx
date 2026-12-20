@@ -17,9 +17,11 @@ interface CapturedPiecesProps {
   /** This player's material lead in points. Only the side actually ahead shows a badge — 0 (or
    * a trailing side, which this screen never passes a positive number for) renders nothing. */
   advantage: number;
+  /** One line that never wraps (the Capablanca landscape panel puts it in a horizontal scroller, command #79b). Default: wraps at 160 dp, as every other screen. */
+  singleLine?: boolean;
 }
 
-export default function CapturedPieces({ pieces, color, advantage }: CapturedPiecesProps) {
+export default function CapturedPieces({ pieces, color, advantage, singleLine = false }: CapturedPiecesProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   if (pieces.length === 0 && advantage <= 0) return null;
@@ -27,7 +29,7 @@ export default function CapturedPieces({ pieces, color, advantage }: CapturedPie
   const sorted = [...pieces].sort((a, b) => DISPLAY_ORDER.indexOf(a) - DISPLAY_ORDER.indexOf(b));
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, singleLine && styles.singleLine]}>
       {sorted.map((type, i) => (
         <View key={i} style={styles.icon} accessibilityLabel={`captured ${color === 'w' ? 'white' : 'black'} ${type}`}>
           {/* A captured Knightmate Commoner (type 'm') is drawn as the king silhouette, the picture it is built from (Piece.knightmateShape). */}
@@ -46,6 +48,10 @@ function createStyles(colors: AppColors) {
       alignItems: 'center',
       flexWrap: 'wrap',
       maxWidth: 160,
+    },
+    singleLine: {
+      flexWrap: 'nowrap',
+      maxWidth: undefined,
     },
     icon: {
       marginRight: -3,

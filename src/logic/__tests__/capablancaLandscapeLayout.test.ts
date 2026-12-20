@@ -25,6 +25,7 @@ const regions = (l: CapablancaLandscapeLayout): [string, Rect][] => [
   ['board', l.board],
   ['header', l.header],
   ['clocks', l.clocks],
+  ['captured', l.captured],
   ['status', l.status],
   ['moveList', l.moveList],
   ['buttons', l.buttons],
@@ -58,7 +59,11 @@ describe('capablancaLandscapeLayout', () => {
         expect(l.squareSize).toBe(Math.min(byHeight, byWidth));
         // the host's gear (top right, CHECKLIST 21) never covers a button or the move list: only the title text and the clocks reach that corner
         const gear: Rect = { x: size.width - insets.right - GEAR_ZONE.width, y: 0, width: GEAR_ZONE.width, height: insets.top + GEAR_ZONE.below };
-        expect(overlaps(gear, l.buttons) || overlaps(gear, l.moveList) || overlaps(gear, l.board)).toBe(false);
+        expect(overlaps(gear, l.buttons) || overlaps(gear, l.moveList) || overlaps(gear, l.board) || overlaps(gear, l.captured)).toBe(false);
+        // command #79b: the captured row sits right under the clocks, one line of 18 dp icons (literals)
+        expect(l.captured.y).toBe(l.clocks.y + 36 + 6);
+        expect(l.captured.height).toBe(20);
+        expect(l.status.y).toBe(l.captured.y + 20 + 6);
       });
     }
   }
