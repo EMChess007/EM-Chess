@@ -1,10 +1,10 @@
-import type { PieceShapeType } from '../components/pieceArt';
+import type { PieceDrawType } from '../components/pieceArt';
 import type { Move, PieceColor, PieceType } from '../types/chess';
 import type { ChessEngine } from './ChessEngine';
 import { kmApply, kmLegalMoves, kmOnlyRoyalKnight, kmParseFen, kmSan, kmSquareName } from './knightmate';
 
 /** The picture a Knightmate piece is drawn from: the royal knight is the theme's KNIGHT, the commoner the theme's KING (Piece.tsx adds the badge that tells them from the real ones). */
-export function knightmateShape(type: PieceType): PieceShapeType {
+export function knightmateShape(type: PieceType): PieceDrawType {
   if (type === 'k') return 'n';
   if (type === 'm') return 'k';
   return type;

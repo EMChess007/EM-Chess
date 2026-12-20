@@ -44,6 +44,8 @@ const PIECE_ACCUSATIVE: Record<PieceType, string> = {
   q: 'your queen',
   k: 'your king',
   m: 'your commoner',
+  a: 'your archbishop',
+  c: 'your chancellor',
 };
 
 const PIECE_NOMINATIVE: Record<PieceType, string> = {
@@ -54,6 +56,8 @@ const PIECE_NOMINATIVE: Record<PieceType, string> = {
   q: 'the queen',
   k: 'the king',
   m: 'the commoner',
+  a: 'the archbishop',
+  c: 'the chancellor',
 };
 
 // --- Deterministic template selection --------------------------------------

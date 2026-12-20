@@ -8,6 +8,8 @@ import { useEngineRetry } from '../logic/useEngineRetry';
 import { appAlert } from '../components/AppAlert';
 import CapturedPieces from '../components/CapturedPieces';
 import ChessBoard from '../components/ChessBoard';
+import type { CapablancaVariant } from '../logic/capablancaGame';
+import CapablancaLocalGame from './CapablancaLocalGame';
 import GameControlBar from '../components/GameControlBar';
 import GameOptionsMenu from '../components/GameOptionsMenu';
 import RacingKingsRulesSheet from '../components/RacingKingsRulesSheet';
@@ -93,12 +95,22 @@ interface LocalGameScreenProps {
    * variant - no flag above may be set with it. Only differs from a classical game in the header label and in having no opening name (the
    * opening book is keyed on the standard start). */
   fromPosition?: boolean;
+  /** Capablanca (10 x 8) or Capablanca Random: the game is played by CapablancaLocalGame (its own engine and board geometry). Mutually exclusive with every other variant. */
+  capablanca?: CapablancaVariant;
+  /** Capablanca Random only: the seed of the first game's setup (tests); absent = random. */
+  capablancaSeed?: number;
   authToken: string | null;
   onExit: () => void;
   onAnalyze: (params: AnalyzeParams) => void;
 }
 
-export default function LocalGameScreen({
+/** A Capablanca game has its own 10 x 8 engine and state (CapablancaLocalGame); every 8 x 8 variant is the chess.js-based game below. One screen for Local either way. */
+export default function LocalGameScreen(props: LocalGameScreenProps) {
+  if (props.capablanca) return <CapablancaLocalGame variant={props.capablanca} timeControl={props.timeControl} seed={props.capablancaSeed} initialFen={props.initialFen} onExit={props.onExit} />;
+  return <EightByEightLocalGame {...props} />;
+}
+
+function EightByEightLocalGame({
   timeControl,
   chess960 = false,
   kingOfTheHill = false,

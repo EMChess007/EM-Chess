@@ -82,6 +82,15 @@ export const THIRD_PARTY_ASSETS: ThirdPartyAsset[] = [
     notice: 'Puzzles believed to come from the Lichess puzzle database (CC0 1.0) - provenance not recorded.',
   },
   {
+    name: 'Capablanca archbishop and chancellor pieces (modified by EM-Chess)',
+    what: 'The archbishop (A) and chancellor (C) of the Cburnett, Merida and Chess with Checkers themes (assets/pieces-capablanca/<theme>/{wa,wc,ba,bc}.png), made by scripts/generate-capablanca-pieces.mjs: the left half of the theme\'s own knight joined to the right half of its bishop (A) or rook (C). The Cburnett and Merida ones are modified versions of those GPL-2.0-or-later pieces.',
+    author: 'Colin M. L. Burnett (Cburnett), Armando Hernandez Marroquin (Merida); modified by EM-Chess',
+    license: 'GPL-2.0-or-later',
+    source: 'https://github.com/lichess-org/lila/tree/master/public/piece/cburnett and https://github.com/lichess-org/lila/tree/master/public/piece/merida',
+    proof: 'Derived ONLY from the theme images already shipped (src/data/pieceSets.json); the generator reads nothing else (no font, no other set). Licence of the originals: see Cburnett / Merida above.',
+    notice: 'Archbishop and chancellor pieces modified by EM-Chess from the Cburnett (Colin M. L. Burnett) and Merida (Armando Hernandez Marroquin) chess pieces, GPL-2.0-or-later (used under GPL-3.0-or-later).',
+  },
+  {
     name: 'Chess with Checkers pieces',
     what: 'The "Chess with Checkers" piece theme (assets/pieces/checkers), drawn by this project (src/logic/pieceThemes.ts).',
     author: 'EM-Chess',

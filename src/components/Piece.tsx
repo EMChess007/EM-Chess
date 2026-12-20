@@ -3,7 +3,8 @@ import type { Piece as PieceModel } from '../types/chess';
 import type { PieceImageMap } from '../types/theme';
 import { knightmateShape } from '../logic/knightmateGame';
 import KnightmateBadge from './KnightmateBadge';
-import { pieceInk, type PieceShapeType } from './pieceArt';
+import { capablancaImagesFor } from '../logic/pieceThemes';
+import { pieceInk, type PieceDrawType } from './pieceArt';
 import { pieceImageSource } from './pieceImageSource';
 import PieceIcon from './PieceIcon';
 
@@ -27,9 +28,10 @@ const pieceData = (key: string) => ({ dataSet: { piece: key } }) as object;
  * (pieceArt.ts): it used to be a Unicode chess glyph, and on a real phone the glyph came from a fallback font that drew the black king white (command #27b).
  */
 export default function Piece({ piece, images, size, knightmate = false }: PieceProps) {
-  const shape: PieceShapeType = knightmate ? knightmateShape(piece.type) : (piece.type as PieceShapeType);
+  const shape: PieceDrawType = knightmate ? knightmateShape(piece.type) : piece.type === 'm' ? 'k' : piece.type;
   const key = `${piece.color}${piece.type}`;
-  const imageUri = images?.[`${piece.color}${shape}`];
+  // Capablanca's A / C: a built-in image theme has generated pictures of them (capablancaImagesFor); a custom theme has none, so they are drawn as the vector join.
+  const imageUri = shape === 'a' || shape === 'c' ? capablancaImagesFor(images)?.[`${piece.color}${shape}`] : images?.[`${piece.color}${shape}`];
   const label = `${piece.color === 'w' ? 'white' : 'black'} ${knightmate ? KNIGHTMATE_WORDS[piece.type] ?? PIECE_WORDS[shape] : PIECE_WORDS[shape]}`;
   const badge = knightmate && (piece.type === 'k' || piece.type === 'm') ? <KnightmateBadge kind={piece.type === 'k' ? 'royal' : 'commoner'} /> : null;
   if (imageUri) {
@@ -52,7 +54,7 @@ export default function Piece({ piece, images, size, knightmate = false }: Piece
   );
 }
 
-const PIECE_WORDS = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' } as const;
+const PIECE_WORDS = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king', a: 'archbishop', c: 'chancellor' } as const;
 const KNIGHTMATE_WORDS: Partial<Record<PieceModel['type'], string>> = { k: 'royal knight', m: 'commoner' };
 
 const styles = StyleSheet.create({

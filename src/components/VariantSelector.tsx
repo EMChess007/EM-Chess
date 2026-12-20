@@ -3,6 +3,7 @@ import { Pressable } from './AppPressable';
 import { Text } from './AppText';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { FOUR_SEAT_GAMES, type FourSeatGame } from '../logic/onlineGames';
+import { LOCAL_ONLY_VARIANTS } from '../logic/localOnlyVariants';
 
 export type GameVariant =
   | 'classic'
@@ -19,7 +20,9 @@ export type GameVariant =
   | 'racingKings'
   | 'torpedo'
   | 'knightmate'
-  | 'crazyhouse';
+  | 'crazyhouse'
+  | 'capablanca'
+  | 'capablancaRandom';
 
 interface VariantSelectorProps<T extends GameVariant | FourSeatGame = GameVariant> {
   value: T;
@@ -52,10 +55,15 @@ const OPTIONS: { value: GameVariant; label: string }[] = [
   { value: 'torpedo', label: 'Torpedo' },
   { value: 'knightmate', label: 'Knightmate' },
   { value: 'crazyhouse', label: 'Crazyhouse' },
+  { value: 'capablanca', label: 'Capablanca' },
+  { value: 'capablancaRandom', label: 'Capablanca\nRandom' },
 ];
 
 /** Every 2-player variant id, in the selector's order: what `playMenuIds.dom.test.tsx` walks so a new variant cannot reach the selector without a Play-menu row and its testID (command #66). */
 export const TWO_PLAYER_VARIANT_IDS: readonly GameVariant[] = OPTIONS.map((o) => o.value);
+
+/** The 2-player variants a bot or the server can play today: every one except LOCAL_ONLY_VARIANTS. The Bots card and every online selector offer exactly these. */
+export const ONLINE_VARIANT_IDS: readonly GameVariant[] = TWO_PLAYER_VARIANT_IDS.filter((v) => !LOCAL_ONLY_VARIANTS.includes(v));
 
 /** Mutually-exclusive Classic / Chess960 / King of the Hill / Three-Check / Setup Chess picker —
  * shared by every online setup screen that used to be a plain Chess960 checkbox
@@ -64,7 +72,9 @@ export const TWO_PLAYER_VARIANT_IDS: readonly GameVariant[] = OPTIONS.map((o) =>
 export default function VariantSelector<T extends GameVariant | FourSeatGame = GameVariant>({ value, onChange, excludeVariants, includeFourSeat = false }: VariantSelectorProps<T>) {
   const colors = useAppColors();
   const styles = createStyles(colors);
-  const twoPlayer: { value: GameVariant | FourSeatGame; label: string }[] = excludeVariants ? OPTIONS.filter((o) => !excludeVariants.includes(o.value)) : OPTIONS;
+  // Every user of this selector is an ONLINE setup screen: a Local-only variant (no server support yet) is never offered here.
+  const online = OPTIONS.filter((o) => !LOCAL_ONLY_VARIANTS.includes(o.value));
+  const twoPlayer: { value: GameVariant | FourSeatGame; label: string }[] = excludeVariants ? online.filter((o) => !excludeVariants.includes(o.value)) : online;
   const options = includeFourSeat ? [...twoPlayer, ...FOUR_SEAT_GAMES] : twoPlayer;
   return (
     <View style={styles.row}>

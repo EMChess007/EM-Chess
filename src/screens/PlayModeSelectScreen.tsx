@@ -63,6 +63,9 @@ interface PlayModeSelectScreenProps {
   onLocalRacingKings: () => void;
   onLocalTorpedo: () => void;
   onLocalKnightmate: () => void;
+  /** Capablanca (10 x 8) and Capablanca Random: Local only until the bot (C4) and online play (C6) exist (LOCAL_ONLY_VARIANTS). */
+  onLocalCapablanca: () => void;
+  onLocalCapablancaRandom: () => void;
   onEngineVsEngineClassic: () => void;
   onEngineVsEngineChess960: () => void;
   onEngineVsEngineKingOfTheHill: () => void;
@@ -121,6 +124,8 @@ export default function PlayModeSelectScreen({
   onLocalRacingKings,
   onLocalTorpedo,
   onLocalKnightmate,
+  onLocalCapablanca,
+  onLocalCapablancaRandom,
   onEngineVsEngineClassic,
   onEngineVsEngineChess960,
   onEngineVsEngineKingOfTheHill,
@@ -232,6 +237,10 @@ export default function PlayModeSelectScreen({
             <PlayVariantButton card="local" variant="racingKings" label="Racing Kings" onPress={onLocalRacingKings} style={[styles.subButton, styles.localSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="local" variant="torpedo" label="Torpedo" onPress={onLocalTorpedo} style={[styles.subButton, styles.localSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="local" variant="knightmate" label="Knightmate" onPress={onLocalKnightmate} style={[styles.subButton, styles.localSubButton]} textStyle={styles.subButtonText} />
+          </View>
+          <View style={styles.subButtonRow}>
+            <PlayVariantButton card="local" variant="capablanca" label="Capablanca" onPress={onLocalCapablanca} style={[styles.subButton, styles.localSubButton]} textStyle={styles.subButtonText} />
+            <PlayVariantButton card="local" variant="capablancaRandom" label="Capablanca Random" onPress={onLocalCapablancaRandom} style={[styles.subButton, styles.localSubButton]} textStyle={styles.subButtonText} />
           </View>
         </View>
 

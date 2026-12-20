@@ -8,6 +8,7 @@ import type { GameVariant } from './src/components/VariantSelector';
 import { notifyScreenTouch } from './src/logic/screenTouches';
 import { clearActiveGame, loadResumableGame, saveActiveGame, touchActiveGame } from './src/api/activeGameStorage';
 import type { ActiveOnlineGame } from './src/logic/activeGame';
+import { capablancaVariantName, type CapablancaVariant } from './src/logic/capablancaGame';
 import { clearAuthSession, loadAuthSession, type AuthSession } from './src/api/authStorage';
 import AppAlertHost, { appAlert } from './src/components/AppAlert';
 import BottomTabBar, { type MainTab } from './src/components/BottomTabBar';
@@ -91,7 +92,7 @@ import type { ActiveGameSummary, MatchFoundPayload, SetupChessPairedPayload } fr
 import type { TimeControl } from './src/types/timeControl';
 
 type TimeControlFlowMode =
-  | { kind: 'local'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean }
+  | { kind: 'local'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean; capablanca?: CapablancaVariant }
   | { kind: 'bot'; bot: BotPersonality; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean; fogOfWar: boolean; giveaway: boolean; atomic: boolean; duckChess: boolean; spellChess: boolean; horde: boolean; racingKings?: boolean; torpedo?: boolean; knightmate?: boolean; crazyhouse: boolean }
   | { kind: 'engineVsEngine'; chess960: boolean; kingOfTheHill: boolean; threeCheck: boolean; setupChess: boolean };
 
@@ -103,6 +104,8 @@ type Screen =
   | {
       name: 'game';
       timeControl: TimeControl;
+      /** Capablanca (10 x 8): 'capablanca' or 'caparandom' (CRC); absent for every 8 x 8 game. Mutually exclusive with every flag below. */
+      capablanca?: CapablancaVariant;
       chess960: boolean;
       kingOfTheHill: boolean;
       threeCheck: boolean;
@@ -609,6 +612,18 @@ export default function App() {
             mode: { kind: 'local', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, crazyhouse: true },
           })
         }
+        onLocalCapablanca={() =>
+          setScreen({
+            name: 'timeControlSelect',
+            mode: { kind: 'local', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, crazyhouse: false, capablanca: 'capablanca' },
+          })
+        }
+        onLocalCapablancaRandom={() =>
+          setScreen({
+            name: 'timeControlSelect',
+            mode: { kind: 'local', chess960: false, kingOfTheHill: false, threeCheck: false, setupChess: false, fogOfWar: false, giveaway: false, atomic: false, duckChess: false, spellChess: false, horde: false, crazyhouse: false, capablanca: 'caparandom' },
+          })
+        }
         onFourPlayer={() => setScreen({ name: 'fourPlayerSetup', variant: 'ffa', seats: defaultSeatConfig() })}
         onEngineVsEngineClassic={() =>
           setScreen({
@@ -849,7 +864,9 @@ export default function App() {
                               ? 'Knightmate'
                               : mode.kind !== 'engineVsEngine' && mode.crazyhouse
                                 ? 'Crazyhouse'
-                                : undefined;
+                                : mode.kind === 'local' && mode.capablanca
+                                  ? capablancaVariantName(mode.capablanca)
+                                  : undefined;
     const subtitle =
       mode.kind === 'bot'
         ? variantLabel
@@ -896,6 +913,7 @@ export default function App() {
                   torpedo: mode.torpedo,
                   knightmate: mode.knightmate,
                   crazyhouse: mode.crazyhouse,
+                  capablanca: mode.capablanca,
                 }
               : mode.kind === 'bot'
                 ? {
@@ -1385,6 +1403,7 @@ export default function App() {
         torpedo={screen.torpedo}
         knightmate={screen.knightmate}
         crazyhouse={screen.crazyhouse}
+        capablanca={screen.capablanca}
         initialFen={screen.initialFen}
         fromPosition={screen.fromPosition}
         authToken={authSession?.token ?? null}
