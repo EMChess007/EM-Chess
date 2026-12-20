@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { squareToCell } from '../../logic/boardGeometry';
 import { CAPABLANCA_GEOMETRY } from '../../logic/capablancaGame';
 import { capablancaLandscapeLayout } from '../../logic/capablancaLandscapeLayout';
-import { landscapeHolderCount, restorePortraitAtLaunch } from '../../logic/screenOrientationLock';
+import { clearDiagnosticLog, getDiagnosticLog } from '../../logic/diagnosticLog';
+import { landscapeHolderCount, lockLandscape, restorePortraitAtLaunch } from '../../logic/screenOrientationLock';
 import { declaredStyle, setWindowSize } from '../../test/domKit';
 import LocalGameScreen from '../LocalGameScreen';
 
@@ -267,5 +268,77 @@ describe('Capablanca orientation lock (expo-screen-orientation mocked)', () => {
     expect(screen.getByTestId('capablanca-status').textContent).toBe('White to move');
     view.unmount();
     await flush(10);
+  });
+});
+
+// Command #78b: the release APK stayed at rotation 0 and the app logged nothing about its lock. Every request, its outcome and what the native side and the
+// window say once it settled now go to Diagnostics, in the order they happened (the Android run prints that log on a failure).
+describe('Capablanca orientation lock: the evidence in Diagnostics (command #78b)', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.mocked(ScreenOrientation.lockAsync).mockClear();
+    vi.mocked(ScreenOrientation.getOrientationAsync).mockClear();
+    await clearDiagnosticLog();
+  });
+  afterEach(() => {
+    setWindowSize(412, 915);
+    vi.useRealTimers();
+  });
+  // the log lines without their timestamp, only the orientation ones
+  const orientationLines = () =>
+    getDiagnosticLog()
+      .map((line) => line.slice(line.indexOf(' ') + 1))
+      .filter((line) => line.startsWith('[orientation]'));
+
+  it('open: the window, the request, then "applied" with the native orientation and the window; close: the portrait request and its outcome', async () => {
+    setWindowSize(412, 915);
+    const view = renderGame();
+    await flush(10);
+    expect(orientationLines()).toEqual([
+      '[orientation] window 412x915 portrait (Capablanca game open)',
+      '[orientation] landscape lock requested (OrientationLock 5)',
+      '[orientation] landscape lock applied; native orientation PORTRAIT_UP (1); window 412x915 portrait',
+    ]);
+    // the rotation arrives AFTER the lock resolved: the window the screen then gets is logged too
+    setWindowSize(915, 412);
+    await flush(10);
+    expect(orientationLines().slice(3)).toEqual(['[orientation] window 915x412 landscape (Capablanca game open)']);
+    view.unmount();
+    await flush(10);
+    expect(orientationLines().slice(4)).toEqual([
+      '[orientation] portrait lock requested (OrientationLock 3)',
+      '[orientation] portrait lock applied; native orientation PORTRAIT_UP (1); window 915x412 landscape',
+    ]);
+  });
+
+  it('a refused lock logs the error, reads nothing more, and the next lock in the queue still runs', async () => {
+    vi.mocked(ScreenOrientation.lockAsync).mockRejectedValueOnce(new Error('denied'));
+    const view = renderGame();
+    await flush(10);
+    view.unmount();
+    await flush(10);
+    expect(orientationLines()).toEqual([
+      '[orientation] window 412x915 portrait (Capablanca game open)',
+      '[orientation] landscape lock requested (OrientationLock 5)',
+      '[orientation] landscape lock refused: denied',
+      '[orientation] portrait lock requested (OrientationLock 3)',
+      '[orientation] portrait lock applied; native orientation PORTRAIT_UP (1); window 412x915 portrait',
+    ]);
+    expect(vi.mocked(ScreenOrientation.getOrientationAsync).mock.calls.length).toBe(1);
+  });
+
+  it('a native orientation the app cannot read is logged as such, the lock still counts as applied', async () => {
+    vi.mocked(ScreenOrientation.getOrientationAsync).mockRejectedValueOnce(new Error('no activity'));
+    vi.mocked(ScreenOrientation.getOrientationAsync).mockResolvedValueOnce(4);
+    await act(async () => {
+      await restorePortraitAtLaunch();
+      await lockLandscape();
+    });
+    expect(orientationLines()).toEqual([
+      '[orientation] portrait lock requested (OrientationLock 3)',
+      '[orientation] portrait lock applied; native orientation unreadable: no activity; window 412x915 portrait',
+      '[orientation] landscape lock requested (OrientationLock 5)',
+      '[orientation] landscape lock applied; native orientation LANDSCAPE_RIGHT (4); window 412x915 portrait',
+    ]);
   });
 });

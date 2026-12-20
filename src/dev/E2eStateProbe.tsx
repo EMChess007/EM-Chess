@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { PixelRatio, View } from 'react-native';
+import { Dimensions, PixelRatio, View } from 'react-native';
 import { getE2ePerf, type E2eStateProbeProps } from '../components/devOverlayRegistry';
 import { e2eReport } from './e2eBeacon';
 
@@ -21,7 +21,12 @@ export default function E2eStateProbe({ channel, state, rectOf }: E2eStateProbeP
     getE2ePerf()?.end(channel);
   }, [channel, json]);
   useEffect(() => {
-    const report = (rect: Record<string, number> | null) => e2eReport(`state-${channel}`, { ...JSON.parse(json), mount, ...(rect ? { rect } : {}) });
+    // (command #78b) `win`: the app's OWN window in dp at the time of the report (what useWindowDimensions gives the screen). The 1.5 s re-measure below reports it again
+    // when it changes, so a rotation shows here even when the board's rectangle stays: the Capablanca landscape scenario judges the app's window together with Android's rotation.
+    const report = (rect: Record<string, number> | null) => {
+      const window = Dimensions.get('window');
+      e2eReport(`state-${channel}`, { ...JSON.parse(json), mount, win: { w: Math.round(window.width), h: Math.round(window.height) }, ...(rect ? { rect } : {}) });
+    };
     const measure = () => {
       const node = rectOf?.current;
       if (node?.measureInWindow) {

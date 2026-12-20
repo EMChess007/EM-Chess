@@ -36,6 +36,7 @@ import { diagnosticTail, engineDiagnosticLines, filterEngineLogcat } from './lib
 import { judgeLauncherIcon, measureIcon } from './lib/launcher.mjs';
 import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFailureLogcat, parsePid, pidChange } from './lib/failureEvidence.mjs';
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
+import { INPUT_LINES_PATTERN, WINDOW_LINES_PATTERN, judgeRotation, parseInputRotation, parseWindowRotation, rotationEvidence } from './lib/displayRotation.mjs';
 import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
 import { endOnlineGame } from './lib/endGame.mjs';
@@ -1020,47 +1021,67 @@ async function racingKings2p(dev) {
 
 /**
  * CAPABLANCA in LANDSCAPE (command #78, Capablanca C3), in the release APK: the game screen locks the window to landscape (expo-screen-orientation) and gives portrait back when
- * it closes. The display's rotation is read from Android itself (`dumpsys input`: "SurfaceOrientation: n" or a viewport's "orientation=n"; `dumpsys window displays` as a
- * fallback), never from the app: 1 or 3 while the game is open, 0 again on Home. The board must report its state (the game really opened).
+ * it closes. Command #78b: the rotation is read from the WINDOW MANAGER (`dumpsys window displays`: DisplayRotation's mRotation, the app's request it honours, the display's
+ * natural vs current size), `dumpsys input` only for display 0's own viewport (the first "orientation=" of PR #63 could be a touch device with no screen, always 0), and the
+ * app's OWN window from the board's beacon (`win`, dp). Landscape = the display turned a quarter AND the app's window wider than tall (lib/displayRotation.mjs judgeRotation);
+ * portrait on Home = the display not turned. Each wait ends on that condition (bounded: the bound only turns a hang into a failure); a failure prints every source raw.
  */
-function displayRotation(dev) {
+function readRotation(dev) {
   // (`|| true`: a grep that matches nothing exits 1, and adb passes that on as a thrown error)
-  const input = String(dev.sh('dumpsys input | grep -m1 -E "SurfaceOrientation|orientation=" || true', { timeout: 20_000 }) ?? '');
-  const m = /SurfaceOrientation:\s*(\d)|orientation=(\d)/.exec(input);
-  if (m) return Number(m[1] ?? m[2]);
-  const win = String(dev.sh('dumpsys window displays | grep -m1 -oE "mCurrentRotation=ROTATION_[0-9]+|mRotation=[0-9]" || true', { timeout: 20_000 }) ?? '');
-  const w = /ROTATION_(\d+)|mRotation=(\d)/.exec(win);
-  if (!w) return null;
-  return w[1] !== undefined ? Number(w[1]) / 90 : Number(w[2]);
+  const winText = String(dev.sh(`dumpsys window displays | grep -E "${WINDOW_LINES_PATTERN}" || true`, { timeout: 20_000 }) ?? '');
+  const inputText = String(dev.sh(`dumpsys input | grep -E "${INPUT_LINES_PATTERN}" || true`, { timeout: 20_000 }) ?? '');
+  return { win: parseWindowRotation(winText), input: parseInputRotation(inputText), winText, inputText };
 }
 
-async function waitRotation(dev, wanted) {
-  let seen = null;
-  for (let i = 0; i < 24; i++) {
-    seen = displayRotation(dev);
-    if (wanted.includes(seen)) return seen;
+/** Reads until the judge says `want` (or the bound runs out); returns the last reading with its verdict. `appWindow()`: the app's window now, or null. */
+async function waitForRotation(dev, want, appWindow, boundMs = 20_000) {
+  const t0 = Date.now();
+  for (;;) {
+    const reading = readRotation(dev);
+    const app = appWindow();
+    const verdict = judgeRotation(want, reading.win, reading.input, app);
+    if (verdict.ok || Date.now() - t0 > boundMs) return { ...reading, app, verdict, afterMs: Date.now() - t0 };
     await sleep(500);
   }
-  return seen;
 }
+
+const rawLines = (text, max = 8) =>
+  String(text)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, max)
+    .map((l) => l.slice(0, 220))
+    .join(' || ');
 
 async function capablancaLandscape2p(dev) {
   const name = 'Capablanca: landscape while the game is open, portrait after';
   await scenario(dev, name, async () => {
     await toHome(dev);
     const issues = [];
-    const before = displayRotation(dev);
+    const before = readRotation(dev);
     dev.beacon.forget('state-board-2p');
     await openLocalRow(dev, 'capablanca', 'Capablanca');
     const state = await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > 50, 40_000);
     if (!state) issues.push(`the Capablanca board reported no state with a rectangle; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`);
-    const during = await waitRotation(dev, [1, 3]);
-    if (during !== 1 && during !== 3) issues.push(`with the Capablanca game open the display rotation is ${during}, not landscape (1 or 3)`);
+    const appWindow = () => dev.beacon.get('state-board-2p')?.win ?? null;
+    const during = await waitForRotation(dev, 'landscape', appWindow);
+    if (!during.verdict.ok) {
+      issues.push(`with the Capablanca game open the screen is not landscape: ${during.verdict.why}`);
+      log(`  EVIDENCE ${name}: game open, after ${during.afterMs} ms: ${rotationEvidence(during.win, during.input, during.app)}`);
+      log(`  EVIDENCE ${name}: dumpsys window displays: ${rawLines(during.winText) || '(no line)'}`);
+      log(`  EVIDENCE ${name}: dumpsys input: ${rawLines(during.inputText, 14) || '(no line)'}`);
+      log(`  EVIDENCE ${name}: the app's orientation log (logcat): ${rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[orientation]" | tail -12 || true', { timeout: 30_000 }) ?? ''), 12) || '(none)'}`);
+    }
     await dev.snapshot('capablanca-landscape');
     await toHome(dev);
-    const after = await waitRotation(dev, [0]);
-    if (after !== 0) issues.push(`back on Home the display rotation is ${after}, not portrait (0)`);
-    record(name, issues, `display rotation ${before} -> ${during} (game) -> ${after} (Home)`);
+    const after = await waitForRotation(dev, 'portrait', () => null);
+    if (!after.verdict.ok) {
+      issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
+      log(`  EVIDENCE ${name}: Home: ${rotationEvidence(after.win, after.input, null)}; dumpsys window displays: ${rawLines(after.winText) || '(no line)'}`);
+    }
+    const short = (r) => `wm ${r.win.rotation ?? '?'}/input ${r.input ?? '?'}`;
+    record(name, issues, `display rotation ${short(before)} -> ${short(during)}${during.app ? ` app ${during.app.w}x${during.app.h} dp` : ''} (game) -> ${short(after)} (Home)`);
   });
 }
 

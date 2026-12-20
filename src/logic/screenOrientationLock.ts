@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Dimensions, useWindowDimensions } from 'react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { logDiagnostic } from './diagnosticLog';
 
@@ -20,12 +20,46 @@ import { logDiagnostic } from './diagnosticLog';
 let landscapeHolders = 0;
 let queue: Promise<void> = Promise.resolve();
 
+/** ScreenOrientation.Orientation (expo-screen-orientation 58) by number, for the Diagnostics lines. */
+const ORIENTATION_NAMES: Record<number, string> = { 0: 'UNKNOWN', 1: 'PORTRAIT_UP', 2: 'PORTRAIT_DOWN', 3: 'LANDSCAPE_LEFT', 4: 'LANDSCAPE_RIGHT' };
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** "800x360 landscape": the app's own window (dp), as useWindowDimensions reads it. */
+export function describeWindow(width: number, height: number): string {
+  return `${Math.round(width)}x${Math.round(height)} ${width > height ? 'landscape' : 'portrait'}`;
+}
+
+/**
+ * Command #78b: EVIDENCE. The release APK's Capablanca game stayed at display rotation 0 on the emulator and the app said nothing about its lock, so the log could not tell
+ * whether the lock was refused, applied without turning the screen, or turned it after the check. Every request is now written to Diagnostics (More -> Diagnostics, which
+ * the Android run prints on a failure): the request, its outcome (applied or the error), and once it has settled what the native side reports
+ * (ScreenOrientation.getOrientationAsync) and the window the app has at that moment. The window the app gets AFTER the rotation is logged by useLandscapeLock.
+ */
+async function applyLock(lock: ScreenOrientation.OrientationLock, what: string): Promise<void> {
+  logDiagnostic(`[orientation] ${what} lock requested (OrientationLock ${lock})`);
+  try {
+    await ScreenOrientation.lockAsync(lock);
+  } catch (error: unknown) {
+    logDiagnostic(`[orientation] ${what} lock refused: ${errorText(error)}`);
+    return;
+  }
+  let reported: string;
+  try {
+    const orientation = await ScreenOrientation.getOrientationAsync();
+    reported = `${ORIENTATION_NAMES[orientation] ?? 'UNKNOWN'} (${orientation})`;
+  } catch (error: unknown) {
+    reported = `unreadable: ${errorText(error)}`;
+  }
+  const window = Dimensions.get('window');
+  logDiagnostic(`[orientation] ${what} lock applied; native orientation ${reported}; window ${describeWindow(window.width, window.height)}`);
+}
+
 function enqueueLock(lock: ScreenOrientation.OrientationLock, what: string): Promise<void> {
-  queue = queue
-    .then(() => ScreenOrientation.lockAsync(lock))
-    .catch((error: unknown) => {
-      logDiagnostic(`[orientation] ${what} lock refused: ${error instanceof Error ? error.message : String(error)}`);
-    });
+  // applyLock never rejects (it logs instead), so one refused lock never stops the ones queued after it
+  queue = queue.then(() => applyLock(lock, what));
   return queue;
 }
 
@@ -48,6 +82,11 @@ export function landscapeHolderCount(): number {
 }
 
 export function useLandscapeLock(): void {
+  // Command #78b: the window this screen really gets, on mount and on every change (the rotation lands AFTER lockAsync resolves): proof of what the lock did.
+  const { width, height } = useWindowDimensions();
+  useEffect(() => {
+    logDiagnostic(`[orientation] window ${describeWindow(width, height)} (Capablanca game open)`);
+  }, [width, height]);
   useEffect(() => {
     landscapeHolders += 1;
     void lockLandscape();
