@@ -19,6 +19,7 @@ import {
   startCapablancaBotRequestSearch,
   type CapablancaBotReply,
 } from '../logic/capablancaBotProtocol';
+import { formatCapablancaBotLine, type CapablancaBotLineFields } from '../logic/capablancaBotLine';
 import CapablancaBotBridge, { type CapablancaBotBridgeHandle } from '../engine/CapablancaBotBridge';
 import type { CapablancaBotJob } from '../engine/capablancaBotClient';
 import {
@@ -154,12 +155,24 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
     const legal = legalMoves(parseCapablancaFen(fen));
     const legalOf = (move: CapablancaMove | null): CapablancaMove | null => (move === null ? null : (legal.find((m) => m.uci === move.uci && m.kind === move.kind) ?? null));
 
-    const finish = (reply: CapablancaBotReply, move: CapablancaMove, runner: 'webview' | 'js', extra: string) => {
+    const finish = (reply: CapablancaBotReply, move: CapablancaMove, runner: 'webview' | 'js', tail: CapablancaBotLineFields['tail']) => {
       // C6c (command #84): `stop` names the limit that ended the search (capablancaBotStopReason: budget / depth / mate / instant / clock / cap), `think` the
-      // clock's think time that set the time cap (min(think, CAPABLANCA_BOT_MAX_THINK_MS)).
+      // clock's think time that set the time cap (min(think, CAPABLANCA_BOT_MAX_THINK_MS)). The line's format lives in capablancaBotLine.ts (its parser is read by e2e.mjs, command #84b).
       const stop = capablancaBotStopReason(reply, { nodeBudget: job.nodeBudget, maxDepth: capablancaBotLevel(bot.elo).depth, thinkMs });
       logDiagnostic(
-        `[capablanca-bot] runner ${runner} elo ${bot.elo} depth ${reply.depth} nodes ${reply.nodes} budget ${job.nodeBudget} reached ${reply.budgetReached ? 'yes' : 'no'} stop ${stop} think ${thinkMs} cap ${job.maxMs} ms ${reply.ms}${extra}`,
+        formatCapablancaBotLine({
+          runner,
+          elo: bot.elo,
+          depth: reply.depth,
+          nodes: reply.nodes,
+          budget: job.nodeBudget,
+          budgetReached: reply.budgetReached,
+          stop,
+          thinkMs,
+          capMs: job.maxMs,
+          ms: reply.ms,
+          tail,
+        }),
       );
       paceTimer = setTimeout(
         () => {
@@ -183,7 +196,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
           const move = legalOf(answer?.move ?? null);
           if (move === null) return;
           // busy = time inside the slices, wall = start to answer: wall - busy is the wait between slices (command #79b).
-          finish(capablancaBotReplyOf(0, answer, search, Math.round(stats.wallMs)), move, 'js', ` slices ${stats.slices} busy ms ${Math.round(stats.busyMs)}`);
+          finish(capablancaBotReplyOf(0, answer, search, Math.round(stats.wallMs)), move, 'js', { kind: 'js', slices: stats.slices, busyMs: Math.round(stats.busyMs) });
         },
       );
     };
@@ -198,7 +211,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
             runJs(`its answer ${reply.move?.uci ?? 'none'} is not a legal move`);
             return;
           }
-          finish(reply, move, 'webview', ` roundtrip ms ${Date.now() - started}`);
+          finish(reply, move, 'webview', { kind: 'webview', roundtripMs: Date.now() - started });
         },
         (error: unknown) => runJs(error instanceof Error ? error.message : String(error)),
       );

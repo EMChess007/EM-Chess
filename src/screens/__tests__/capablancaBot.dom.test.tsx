@@ -5,6 +5,7 @@ import { squareToCell } from '../../logic/boardGeometry';
 import { CAPABLANCA_GEOMETRY } from '../../logic/capablancaGame';
 import { applyMove, legalMoves, parseCapablancaFen } from '../../logic/capablanca';
 import { getDiagnosticLog } from '../../logic/diagnosticLog';
+import { parseCapablancaBotLine } from '../../../scripts/android/lib/capablancaBotLine.mjs';
 import { declaredStyle, setWindowSize } from '../../test/domKit';
 import type { BotPersonality } from '../../types/bot';
 import BotGameScreen from '../BotGameScreen';
@@ -142,7 +143,9 @@ describe('Capablanca vs the bot, rendered in landscape', () => {
     expect(screen.getByTestId('capablanca-status').textContent).toBe('Your move');
     // command #80: the WebView is unavailable here, so the fallback is logged and the in-app JS runner answers
     expect(getDiagnosticLog().some((line) => line.includes('[capablanca-bot] webview not used (no WebView in this test) -> runner js'))).toBe(true);
-    expect(getDiagnosticLog().some((line) => /\[capablanca-bot\] runner js elo 400 depth \d+ nodes \d+ budget 1500 reached (yes|no) stop (budget|depth|mate|instant|clock|cap) think \d+ cap \d+ ms \d+/.test(line))).toBe(true);
+    // the line is read through the ONE parser (scripts/android/lib/capablancaBotLine.mjs, the one e2e.mjs uses; command #84b)
+    const parsed = getDiagnosticLog().map((line) => parseCapablancaBotLine(line, 400)).filter((p) => p !== null);
+    expect(parsed.some((p) => p.runner === 'js' && p.budget === 1500 && ['budget', 'depth', 'mate', 'instant', 'clock', 'cap'].includes(p.stop) && p.slices !== null)).toBe(true);
   });
 
   it('you play Black: the bot (White) moves first, and the board is turned for you', async () => {

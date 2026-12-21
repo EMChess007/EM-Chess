@@ -46,6 +46,7 @@ import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
+import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -1177,7 +1178,8 @@ async function capablancaBot2p(dev) {
         const botLine = rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-bot]" | tail -3 || true', { timeout: 30_000 }) ?? ''), 3);
         log(`  the bot's own line (logcat): ${botLine || '(none)'}`);
         // command #80: the bot's search runs in the hidden WebView (a JIT), not in the app's JS runner
-        if (!/\[capablanca-bot\] runner webview elo 400 /.test(botLine)) issues.push(`the bot's logcat line does not say "runner webview elo 400": ${botLine || '(none)'}`);
+        const weak = parseCapablancaBotLine(botLine, 400);
+        if (weak === null || weak.runner !== 'webview') issues.push(`the bot's logcat line does not say "runner webview elo 400" in the current format: ${botLine || '(none)'}`);
       }
     }
     await dev.snapshot('capablanca-bot-after-answer');
@@ -1188,13 +1190,12 @@ async function capablancaBot2p(dev) {
     await dev.runSteps([{ text: 'Maestro' }, { text: 'Black' }, { text: '5 min' }]);
     const strong = await dev.beacon.waitFor('state-board-2p', (s) => s.turn === 'b' && Array.isArray(s.lastMove), 40_000);
     const strongLine = rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-bot] runner" | grep -F "elo 2400" | tail -1 || true', { timeout: 30_000 }) ?? ''), 1);
-    const m = /runner (\w+) elo 2400 depth (\d+) nodes (\d+) budget (\d+) reached (yes|no) ms (\d+)/.exec(strongLine);
+    const m = parseCapablancaBotLine(strongLine, 2400); // the ONE parser of the bot's line (lib/capablancaBotLine.mjs; command #84b)
     if (!strong) issues.push(`Maestro (White) did not make its first move within the bound; the app says ${JSON.stringify(dev.beacon.get('state-board-2p'))}`);
     else if (!m) issues.push(`Maestro moved ${JSON.stringify(strong.lastMove)} but no "[capablanca-bot] runner .. elo 2400" line in logcat: ${strongLine || '(none)'}`);
     else {
-      if (m[1] !== 'webview') issues.push(`Maestro's search ran in runner ${m[1]}, not webview: ${strongLine}`);
-      const nodesPerSecond = Math.round((Number(m[3]) / Math.max(1, Number(m[6]))) * 1000);
-      log(`  EVIDENCE capablanca-bot ELO 2400: runner ${m[1]} depth ${m[2]} nodes ${m[3]} of budget ${m[4]} reached ${m[5]} in ${m[6]} ms = ${nodesPerSecond} nodes/s (move ${JSON.stringify(strong.lastMove)})`);
+      if (m.runner !== 'webview') issues.push(`Maestro's search ran in runner ${m.runner}, not webview: ${strongLine}`);
+      log(`  EVIDENCE capablanca-bot ELO 2400: ${capablancaBotEvidence(m)} (move ${JSON.stringify(strong.lastMove)})`);
     }
     await toHome(dev);
     const after = await waitForRotation(dev, 'portrait', () => null);

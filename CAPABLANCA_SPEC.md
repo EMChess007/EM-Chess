@@ -139,7 +139,7 @@ position = 0. Levels `CAPABLANCA_BOT_LEVELS`: one row per ELO band (depth 1..6, 
 The screen (`CapablancaBotGame`, through `BotGameScreen`'s `capablanca` prop) runs the search in time-bounded slices (command #79b: `CAPABLANCA_BOT_SLICE_MS` = 12 ms
 of work per timer tick, the clock read every `CAPABLANCA_BOT_SLICE_CHECK_NODES` = 8 positions), hard cap = the think time the clock allows, at most 2.5 s (then the
 best move so far). Where a slice pauses never changes the move (a test pins it). Each move writes a Diagnostics line
-`[capablanca-bot] elo .. depth .. nodes .. search ms .. slices .. busy ms .. wall ms ..` (busy = time inside the slices; wall - busy = waiting for the next tick).
+`[capablanca-bot] runner <webview|js> elo .. depth .. nodes .. budget .. reached <yes|no> stop <budget|depth|mate|instant|clock|cap> think .. cap .. ms ..` plus ` roundtrip ms ..` (WebView) or ` slices .. busy ms ..` (JS runner; busy = time inside the slices; ms - busy = waiting for the next tick). The format has ONE formatter (`src/logic/capablancaBotLine.ts`) and ONE parser (`scripts/android/lib/capablancaBotLine.mjs`, read by `e2e.mjs` and the dom tests; `capablancaBotLine.test.ts` feeds it the real formatter's output, command #84b).
 
 Speed on a phone (command #79b). The phone (Expo Go, Hermes, build a298353) searched ~1,000 positions a second, the VM 40-90k. Two causes:
 - the WORK per position: Hermes has no JIT. V8 with `--jitless` is the closest stand-in we can run (`scripts/bench-capablanca-bot.ts`, opt-in, never in CI): 4.1k
