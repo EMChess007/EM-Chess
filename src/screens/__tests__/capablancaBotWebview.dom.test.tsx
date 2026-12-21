@@ -110,7 +110,7 @@ describe('Capablanca bot: the WebView runner (bridge mocked)', () => {
     expect(reply).not.toBeNull();
     expect(sans()).toEqual(['e4', sanOf(reply!.move!)]);
     const log = getDiagnosticLog();
-    expect(log.some((line) => /\[capablanca-bot\] runner webview elo 800 depth \d+ nodes \d+ budget 4000 reached yes ms \d+ roundtrip ms \d+/.test(line))).toBe(true);
+    expect(log.some((line) => /\[capablanca-bot\] runner webview elo 800 depth \d+ nodes \d+ budget 4000 reached yes stop (budget|depth|mate|instant) think \d+ cap \d+ ms \d+ roundtrip ms \d+/.test(line))).toBe(true);
     expect(log.some((line) => line.includes('runner js'))).toBe(false);
   });
 
@@ -126,7 +126,7 @@ describe('Capablanca bot: the WebView runner (bridge mocked)', () => {
     expect(legalMoves(afterE4).map(sanOf)).toContain(played[1]);
     const log = getDiagnosticLog();
     expect(log.some((line) => line.includes('[capablanca-bot] webview not used (its answer a1a8 is not a legal move) -> runner js'))).toBe(true);
-    expect(log.some((line) => /\[capablanca-bot\] runner js elo 800 depth \d+ nodes \d+ budget 4000 reached (yes|no) ms \d+ slices \d+ busy ms \d+/.test(line))).toBe(true);
+    expect(log.some((line) => /\[capablanca-bot\] runner js elo 800 depth \d+ nodes \d+ budget 4000 reached (yes|no) stop (budget|depth|mate|instant|clock|cap) think \d+ cap \d+ ms \d+ slices \d+ busy ms \d+/.test(line))).toBe(true);
   });
 
   it('a rejected request (unavailable, timed out, restarted) falls back to the JS runner, which plays the SAME move as the WebView would', async () => {

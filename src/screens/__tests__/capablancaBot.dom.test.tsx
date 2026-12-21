@@ -142,7 +142,7 @@ describe('Capablanca vs the bot, rendered in landscape', () => {
     expect(screen.getByTestId('capablanca-status').textContent).toBe('Your move');
     // command #80: the WebView is unavailable here, so the fallback is logged and the in-app JS runner answers
     expect(getDiagnosticLog().some((line) => line.includes('[capablanca-bot] webview not used (no WebView in this test) -> runner js'))).toBe(true);
-    expect(getDiagnosticLog().some((line) => /\[capablanca-bot\] runner js elo 400 depth \d+ nodes \d+ budget 1500 reached (yes|no) ms \d+/.test(line))).toBe(true);
+    expect(getDiagnosticLog().some((line) => /\[capablanca-bot\] runner js elo 400 depth \d+ nodes \d+ budget 1500 reached (yes|no) stop (budget|depth|mate|instant|clock|cap) think \d+ cap \d+ ms \d+/.test(line))).toBe(true);
   });
 
   it('you play Black: the bot (White) moves first, and the board is turned for you', async () => {

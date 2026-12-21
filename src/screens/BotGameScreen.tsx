@@ -154,7 +154,7 @@ interface BotGameScreenProps {
 /** A Capablanca game has its own 10 x 8 engine, state and bot (CapablancaBotGame); every 8 x 8 variant is the game below. One screen for Bots either way. */
 export default function BotGameScreen(props: BotGameScreenProps) {
   if (props.capablanca) {
-    return <CapablancaBotGame variant={props.capablanca} bot={props.bot} timeControl={props.timeControl} colorChoice={props.colorChoice ?? 'random'} initialFen={props.initialFen} onExit={props.onExit} />;
+    return <CapablancaBotGame variant={props.capablanca} bot={props.bot} timeControl={props.timeControl} colorChoice={props.colorChoice ?? 'random'} initialFen={props.initialFen} authToken={props.authToken} onExit={props.onExit} />;
   }
   return <EightByEightBotGame {...props} />;
 }

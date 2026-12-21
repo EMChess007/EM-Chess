@@ -161,5 +161,18 @@ In landscape they sit in one row under the clocks (layout region `captured`, 20 
 Point values: P 1, N 3, B 3, R 5, Q 9, **archbishop 7, chancellor 8**: OUR OWN CHOICE (the values `logic/analysis.ts` `PIECE_VALUES` already held), between the
 rook and the queen, the chancellor above the archbishop as in the bot's own centipawns. No published table could be read from the session (the encyclopedia pages
 on piece values were outside its network allowlist), so none is cited. Display points only: the bot evaluates with its own centipawns (section 9).
-Mutation (on a copy, one chunk of 18 mutants, 180 s cap each): 16 killed; survivors not yet killed: the check extension (`depth += 1` removed) and the stalemate
-score (0 -> 50) - both need a hand-built puzzle (a mate in 2 whose mating move is quiet; a lost side that can force stalemate).
+Mutation (on a copy, one chunk of 18 mutants, 180 s cap each): 16 killed; the two survivors - the check extension (`depth += 1` removed) and the stalemate
+score (0 -> 50) - are KILLED since C6c (command #84) by hand-built positions in `capablancaBotC6c.test.ts` (a mate in 2 whose mate is quiet: 1.Rb7+ then Ra8#, seen at
+depth 2 only through the extension; a lost side that forces stalemate with a rook sacrifice, score exactly 0): `scripts/mutation/configs/capablanca-c6c.config.cjs`,
+8 mutants, 8 killed.
+
+## 11. History, replay and PGN (C6c, command #84, `src/logic/capablancaPgn.ts`, `screens/CapablancaReplayScreen.tsx`)
+
+A finished Local / Bot game is saved like every other variant (POST /games, or on the device for a guest) with `[Variant "Capablanca"]` / `[Variant "Caparandom"]`,
+`[SetUp "1"]` + `[FEN]` for a CRC game (and for any start other than the classic array), SAN with A / C - the server's own format (backend `buildPgn` +
+`variantPgnTag`; Online games come from the PGN the server stores). The history list names the variant; a tap opens the 10 x 8 replay (landscape, from the game's
+start FEN, first / back / forward / last / flip). Import (`pgnImport.ts` `parseCapablancaImport`) reads such PGNs (also "Capablanca Random" / "CRC", comments,
+NAGs, variations) through the engine's `sanToMove` and opens the same replay. The 8 x 8 analysis refuses them (`parsePgn`, `replayPgn`): no analysis for Capablanca yet.
+
+Bot Diagnostics (C6c): the phone's "reached no" after 430-660 ms was the CLOCK: the screen's time cap is min(think time, 2500 ms) and a bullet think time is
+300-1500 ms (`getBotThinkTimeMs`). The line now says `stop budget | depth | mate | instant | clock | cap`, the think time and the cap (`capablancaBotStopReason`).

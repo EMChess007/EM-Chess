@@ -8,28 +8,41 @@ import { Text, TextInput } from '../components/AppText';
 import { appAlert } from '../components/AppAlert';
 import ScreenHeader from '../components/ScreenHeader';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
-import { parsePgn, type ParsedPgn } from '../logic/pgnImport';
+import { parseCapablancaImport, parsePgn, type ParsedPgn } from '../logic/pgnImport';
+import type { CapablancaReplay } from '../logic/capablancaPgn';
+import { capablancaVariantName } from '../logic/capablancaGame';
 import type { AnalyzeParams } from '../types/history';
 
 interface PgnImportScreenProps {
   onBack: () => void;
   onAnalyze: (params: AnalyzeParams) => void;
+  /** C6c (command #84): a Capablanca / Capablanca Random PGN opens the 10 x 8 replay (it is never analysed). */
+  onReplayCapablanca?: (replay: CapablancaReplay) => void;
 }
 
-export default function PgnImportScreen({ onBack, onAnalyze }: PgnImportScreenProps) {
+export default function PgnImportScreen({ onBack, onAnalyze, onReplayCapablanca }: PgnImportScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [pgnText, setPgnText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedPgn | null>(null);
+  const [capablanca, setCapablanca] = useState<CapablancaReplay | null>(null);
 
   const updatePgnText = (text: string) => {
     setPgnText(text);
     setParsed(null);
+    setCapablanca(null);
     setError(null);
   };
 
   const handleParse = () => {
+    const capablancaImport = parseCapablancaImport(pgnText);
+    if (capablancaImport !== null) {
+      setParsed(null);
+      setCapablanca(capablancaImport.ok ? capablancaImport.replay : null);
+      setError(capablancaImport.ok ? null : capablancaImport.error);
+      return;
+    }
     const result = parsePgn(pgnText);
     if (!result.ok) {
       setParsed(null);
@@ -122,6 +135,20 @@ export default function PgnImportScreen({ onBack, onAnalyze }: PgnImportScreenPr
             <Pressable style={styles.continueButton} onPress={handleContinue}>
               <Text style={styles.continueButtonText}>Analyze this game</Text>
             </Pressable>
+          </View>
+        )}
+
+        {capablanca && (
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryTitle}>
+              {`${capablancaVariantName(capablanca.variant)} — ${capablanca.moves.length}-move game${capablanca.result ? ` — Result: ${capablanca.result}` : ''}`}
+            </Text>
+            <Text style={styles.summarySubtext}>10 x 8 board: replay only (no engine analysis for this variant yet).</Text>
+            {onReplayCapablanca && (
+              <Pressable style={styles.continueButton} onPress={() => onReplayCapablanca(capablanca)}>
+                <Text style={styles.continueButtonText}>Replay this game</Text>
+              </Pressable>
+            )}
           </View>
         )}
       </ScrollView>
