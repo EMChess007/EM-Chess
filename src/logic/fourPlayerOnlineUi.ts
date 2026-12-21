@@ -17,6 +17,7 @@ import type { FourOnlineView } from './fourPlayerOnline';
 import { describeResultNote, rankSeats, statusSuffix } from './fourPlayerVariant';
 import { fourVariantOf, validateFourVariant, type FourActiveGameSummary, type FourGameOverPayload, type FourMatchFoundPayload, type FourQueueUpdatePayload, type FourSeatInfo, type FourVariant } from './fourPlayerWire';
 import type { ActiveGameSummary } from '../types/multiplayer';
+import { variantFromWireFlags, variantTitlePrefix } from './onlineVariants';
 import type { BugActiveGameSummary } from './bughouse/wire';
 
 // --- Seats --------------------------------------------------------------------------------------------------------------------------
@@ -255,5 +256,11 @@ export function buildSpectateRows(
   }
   return rows;
 }
+
+/**
+ * A 2-player row of the Spectate list: "Capablanca · ana vs ben" (command #83). The variant comes from the server's wire flags (variantTitlePrefix: the same words as the
+ * matchmaking title); a plain game has no prefix. An older server sends only `isChess960`, which still names Chess960 and leaves every other game unprefixed.
+ */
+export const describeTwoPlayerGame = (game: ActiveGameSummary): string => `${variantTitlePrefix(variantFromWireFlags(game))}${game.whiteUsername} vs ${game.blackUsername}`;
 
 export const describeFourGame = (game: FourActiveGameSummary): string => game.seats.map((seat) => seat.name).join(' · ');
