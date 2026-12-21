@@ -37,6 +37,7 @@ import { judgeLauncherIcon, measureIcon } from './lib/launcher.mjs';
 import { FAILURE_DIAGNOSTIC_MAX, FAILURE_LOGCAT_MAX, classifyEvidence, filterFailureLogcat, parsePid, pidChange } from './lib/failureEvidence.mjs';
 import { goHome, homeTab, onTabs } from './lib/goHome.mjs';
 import { INPUT_LINES_PATTERN, WINDOW_LINES_PATTERN, judgeRotation, parseInputRotation, parseWindowRotation, rotationEvidence } from './lib/displayRotation.mjs';
+import { landscapeBoardVerdict, touchEvidence } from './lib/landscapeBoard.mjs';
 import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
 import { endOnlineGame } from './lib/endGame.mjs';
@@ -1050,6 +1051,41 @@ async function waitForRotation(dev, want, appWindow, boundMs = 20_000) {
   }
 }
 
+/**
+ * Command #83b: waits until the board on `channel` may be touched in landscape (lib/landscapeBoard.mjs: a landscape window and a rectangle no newer report has replaced for two re-measure
+ * periods). The bound only turns a hang into a failure; the verdict and the state at the end are logged either way, so a red run says which condition was missing.
+ */
+async function waitLandscapeBoard(dev, channel, label, boundMs = 25_000) {
+  const t0 = Date.now();
+  for (;;) {
+    const state = dev.beacon.get(channel);
+    const verdict = landscapeBoardVerdict(state, dev.beacon.ageMs(channel) ?? 0);
+    if (verdict.ok || Date.now() - t0 > boundMs) {
+      log(`  EVIDENCE ${label}: board ready for touches after ${Date.now() - t0} ms: ${verdict.ok ? 'yes' : 'NO'} (${verdict.why}); rect ${JSON.stringify(state?.rect ?? null)}`);
+      return verdict;
+    }
+    await sleep(250);
+  }
+}
+
+/**
+ * Command #83b: a tap, then a 90 ms press, on `square` of a Capablanca board; the point is computed from the LATEST report before EACH attempt (the board may have moved since the first) and
+ * every attempt logs the rectangle, the window, the turn, `disabled` and the selection the app reported at that moment.
+ */
+async function touchCapablancaSquare(dev, channel, square, fallbackOrientation, fallbackState, until) {
+  for (const method of ['tap', 'press']) {
+    const state = dev.beacon.get(channel) ?? fallbackState;
+    const r = capablancaSquareRect(rectOfState(state), state?.orientation ?? fallbackOrientation, square);
+    log(`  ${touchEvidence(square, method, r, state, dev.beacon.ageMs(channel))}`);
+    if (method === 'tap') dev.tap(r.cx, r.cy);
+    else dev.press(r.cx, r.cy, 90);
+    if (await until()) return method;
+  }
+  const after = dev.beacon.get(channel);
+  log(`  after both touches of ${square}: ${touchEvidence(square, 'none', { cx: '-', cy: '-' }, after, dev.beacon.ageMs(channel))}; gestures ${JSON.stringify(dev.beacon.get('gestures-board'))}`);
+  return null;
+}
+
 const rawLines = (text, max = 8) =>
   String(text)
     .split('\n')
@@ -1121,19 +1157,14 @@ async function capablancaBot2p(dev) {
     const appWindow = () => dev.beacon.get('state-board-2p')?.win ?? null;
     const during = await waitForRotation(dev, 'landscape', appWindow);
     if (!during.verdict.ok) issues.push(`with the Capablanca bot game open the screen is not landscape: ${during.verdict.why}`);
-    // the landscape board settles after the rotation: read the rectangle again
-    state = (await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > s.rect.h, 20_000)) ?? state;
+    // the landscape board settles after the rotation (command #83b): a 10 x 8 board is wider than tall in portrait too, so "w > h" proved nothing; wait for a landscape window and a
+    // rectangle that two re-measures have left unchanged (lib/landscapeBoard.mjs)
+    const ready = await waitLandscapeBoard(dev, 'state-board-2p', name);
+    if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
+    state = dev.beacon.get('state-board-2p') ?? state;
     const board = () => rectOfState(dev.beacon.get('state-board-2p') ?? state);
     if (Math.abs(board().w * 8 - board().h * 10) > 20) issues.push(`the board is not 10 x 8: ${board().w}x${board().h}`);
-    const touch = async (square, until) => {
-      const r = capablancaSquareRect(board(), dev.beacon.get('state-board-2p')?.orientation ?? 'w', square);
-      for (const method of ['tap', 'press']) {
-        if (method === 'tap') dev.tap(r.cx, r.cy);
-        else dev.press(r.cx, r.cy, 90);
-        if (await until()) return method;
-      }
-      return null;
-    };
+    const touch = (square, until) => touchCapablancaSquare(dev, 'state-board-2p', square, 'w', state, until);
     const first = await touch('e2', () => waitSelected(dev, 'state-board-2p', 'e2', 1800));
     if (first === null) issues.push(`touched e2 (tap, then a 90 ms press): the app selected ${JSON.stringify(dev.beacon.get('state-board-2p')?.selected ?? null)}`);
     else {
@@ -2019,18 +2050,13 @@ async function capablancaOnline(dev) {
       issues.push(`with the online Capablanca game open the screen is not landscape: ${during.verdict.why}`);
       log(`  EVIDENCE ${name}: ${rotationEvidence(during.win, during.input, during.app)}; dumpsys window displays: ${rawLines(during.winText) || '(no line)'}`);
     }
-    const landscape = (await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > s.rect.h, 20_000)) ?? started;
+    // command #83b: the same landscape-ready condition as capablancaBot2p ("w > h" holds for a 10 x 8 board in portrait too)
+    const ready = await waitLandscapeBoard(dev, CH, name);
+    if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
+    const landscape = dev.beacon.get(CH) ?? started;
     const board = () => rectOfState(dev.beacon.get(CH) ?? landscape);
     if (Math.abs(board().w * 8 - board().h * 10) > 20) issues.push(`the board is not 10 x 8: ${board().w}x${board().h}`);
-    const touch = async (square, until) => {
-      const r = capablancaSquareRect(board(), dev.beacon.get(CH)?.orientation ?? me, square);
-      for (const method of ['tap', 'press']) {
-        if (method === 'tap') dev.tap(r.cx, r.cy);
-        else dev.press(r.cx, r.cy, 90);
-        if (await until()) return method;
-      }
-      return null;
-    };
+    const touch = (square, until) => touchCapablancaSquare(dev, CH, square, me, landscape, until);
     // The phone castles: every move waits for its own turn (the opponent answers 4 s after each phone move), then two touches; the move is taken when the side to move flips.
     for (const [from, to] of CAPABLANCA_CASTLE_PLAN[me]) {
       const mine = await dev.beacon.waitFor(CH, (s) => typeof s.fen === 'string' && s.fen.split(' ')[1] === me, 40_000);

@@ -63,6 +63,12 @@ export class Beacon {
     return this.channels.get(channel)?.state ?? null;
   }
 
+  /** How long ago the channel's latest state arrived (ms), or null when it never reported (command #83b: lib/landscapeBoard.mjs judges a rectangle by its age). */
+  ageMs(channel) {
+    const entry = this.channels.get(channel);
+    return entry ? Date.now() - entry.at : null;
+  }
+
   /** Forgets a channel (before a screen is opened, so the next state is that screen's own). */
   forget(channel) {
     this.channels.delete(channel);
