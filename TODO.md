@@ -3,6 +3,14 @@
 Tracked items that are real but deliberately NOT part of whatever change found them. Each entry says
 what is wrong, how it was verified, and where to start fixing. Remove an entry when it is fixed.
 
+## Capablanca online (command #83, C6b): what is still open
+- Device matrix (CHECKLIST 6b) for the ONLINE and SPECTATOR Capablanca screens (`CapablancaOnlineGame`, `CapablancaSpectatorView`) is NOT added: the matrix
+  (`scripts/browser/android-matrix.mjs`) reaches screens only as a guest without a backend, and both screens need a live room. Next step: a matrix step that answers the
+  socket itself (Playwright `routeWebSocket`, installed before the first load) with a recorded `match_found` / `spectate_game` answer, then two entries with
+  `boardKind: 'capablancaLandscape'`, `orientation: 'landscape'`, `webOnly: true` like `game-capablanca-landscape`.
+- The Android scenario `online: Capablanca game, spectator, rejoin (landscape)` + the CRC one (`scripts/android/e2e.mjs`, `capablancaOnline`) were written without an emulator
+  (the cloud VM has no KVM); the opponent + spectator script (`backend/scripts/capablanca-opponent.mjs`) was proved against a local backend. Their first proof is the PR's `android-e2e` (online slice).
+
 ## Engine bridge watchdog (command #51): what is proved and what is not
 
 **Proved (tests):** `initEngine` rejects after 10 s when BRIDGE_READY never comes and a failed init is not cached (`engineBridgeWatchdog.test.ts`); a lost WebView (synthetic `__EM_BRIDGE_RESTARTED__` / `__EM_BRIDGE_FAILED__:` lines from `bridgeSupervisor.ts`) fails pending waits at once, the restarted bridge re-handshakes, a second loss surfaces an error; `BotGameScreen` retries once on a fresh bridge, then shows the error + Retry (`botGameEngineWatchdog.dom.test.tsx`); the Android harness prints a filtered logcat + the app's engine Diagnostics lines when the bot does not answer (`androidEngineEvidence.test.ts`).

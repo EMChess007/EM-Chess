@@ -249,7 +249,8 @@ export interface SpectatorMovePayload extends OpponentMovePayload {
   mover: PieceColor;
 }
 
-export interface ActiveGameSummary {
+/** A live 2-player game in the Spectate list. Since command #83 the server sends every variant flag; they are optional here because an older server sends only `isChess960`. */
+export interface ActiveGameSummary extends Partial<Omit<OnlineVariantFlags, 'isChess960'>> {
   roomId: string;
   timeControlLabel: string;
   isChess960: boolean;

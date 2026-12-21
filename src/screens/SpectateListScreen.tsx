@@ -8,7 +8,7 @@ import { SERVER_UNREACHABLE_MESSAGE } from '../logic/loadError';
 import { connectSocket, disconnectSocket } from '../api/socket';
 import { emitWithin } from '../api/socketAck';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
-import { buildSpectateRows, describeBughouseGame, describeFourGame, type SpectateRow } from '../logic/fourPlayerOnlineUi';
+import { buildSpectateRows, describeBughouseGame, describeFourGame, describeTwoPlayerGame, type SpectateRow } from '../logic/fourPlayerOnlineUi';
 import type { BugActiveGameSummary, BugAck } from '../logic/bughouse/wire';
 import type { FourActiveGameSummary, FourAck } from '../logic/fourPlayerWire';
 import type { ActiveGameSummary, Ack } from '../types/multiplayer';
@@ -151,14 +151,9 @@ export default function SpectateListScreen({ authToken, onWatch, onWatchFour, on
               );
             }
             return (
-              <Pressable style={styles.row} onPress={() => onWatch(item.game)}>
-                <Text style={styles.rowTitle}>
-                  {item.game.whiteUsername} vs {item.game.blackUsername}
-                </Text>
-                <Text style={styles.rowMeta}>
-                  {item.game.timeControlLabel}
-                  {item.game.isChess960 ? ' · Chess960' : ''}
-                </Text>
+              <Pressable style={styles.row} onPress={() => onWatch(item.game)} testID={`spectate-two-${item.game.roomId}`}>
+                <Text style={styles.rowTitle}>{describeTwoPlayerGame(item.game)}</Text>
+                <Text style={styles.rowMeta}>{item.game.timeControlLabel}</Text>
               </Pressable>
             );
           }}

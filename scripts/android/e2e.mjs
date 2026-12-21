@@ -1923,7 +1923,181 @@ async function onlineSignedIn(dev, account) {
   await fourFriendRoom(dev);
   await freshSignedIn(dev, account, 'after the 4-seat friend room');
   await premoveNotice(dev);
+  await freshSignedIn(dev, account, 'after the premove notice');
+  await capablancaOnline(dev, account);
   return account;
+}
+
+/**
+ * CAPABLANCA ONLINE (command #83, Capablanca C6b), on the run's own backend: the phone creates a Capablanca challenge (Challenge Friend -> Create Challenge -> the "Capablanca" chip -> Rapid
+ * 10 min); `backend.sh capablanca-opponent <code>` joins it with a scripted opponent AND a spectator socket (backend/scripts/capablanca-opponent.mjs; the third client), and rewrites a state
+ * file with what each of them was told. Checked: the phone's game is LANDSCAPE (read from Android as capablancaLandscape2p) on a 10 x 8 board; the phone, the opponent and the spectator start
+ * from the same FEN; the phone castles THREE squares by touch (N, C, a pawn and the bishop out of the way, then the king f -> i; the opponent only pushes queenside pawns); the spectator's FEN is
+ * then the phone's; the app is killed and relaunched and walks back into the game, in landscape, with the same position. Then a Capablanca Random game: the phone, the opponent and the
+ * spectator all get the SERVER's start FEN. Every wait ends on its condition (its bound only turns a hang into a failure); a failure prints EVIDENCE lines. Both games are resigned through
+ * "‹ Menu" so the account is free for what runs next.
+ */
+const CAPABLANCA_OPPONENT_STATE = join(process.env.ANDROID_E2E_STATE ?? join(process.env.RUNNER_TEMP ?? '/tmp', 'android-e2e-state'), 'capablanca-opponent.json');
+// The phone's castling by colour (the white plan is proven against the server by the backend's own run of the opponent: Nj3 Ci3 h3 Bh2 O-O).
+const CAPABLANCA_CASTLE_PLAN = {
+  w: [['i1', 'j3'], ['h1', 'i3'], ['h2', 'h3'], ['g1', 'h2'], ['f1', 'i1']],
+  b: [['i8', 'j6'], ['h8', 'i6'], ['h7', 'h6'], ['g8', 'h7'], ['f8', 'i8']],
+};
+
+function readOpponentState() {
+  try {
+    return existsSync(CAPABLANCA_OPPONENT_STATE) ? JSON.parse(readFileSync(CAPABLANCA_OPPONENT_STATE, 'utf8')) : null;
+  } catch {
+    return null; // (never half a file: the script renames a finished one into place; a read error is simply "not yet")
+  }
+}
+
+async function waitOpponentState(pred, boundMs) {
+  const t0 = Date.now();
+  for (;;) {
+    const s = readOpponentState();
+    if (s && pred(s)) return s;
+    if (Date.now() - t0 > boundMs) return null;
+    await sleep(500);
+  }
+}
+
+/** Creates the phone's challenge for `chipLabel` ("Capablanca" / "Capablanca Random") and starts the opponent + spectator; returns the phone's first board state (or throws). */
+async function startCapablancaChallenge(dev, chipLabel) {
+  const CH = 'state-board-2p';
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await toHome(dev);
+      dev.beacon.forget(CH);
+      await dev.runSteps([{ text: 'Play' }, { text: 'Challenge Friend' }, { text: 'Create Challenge' }]);
+      const chip = await dev.find({ label: chipLabel });
+      dev.tap(chip.bounds.cx, chip.bounds.cy);
+      await sleep(800);
+      await dev.runSteps([{ label: 'Rapid 10 min' }]);
+      break;
+    } catch (e) {
+      log(`  ${chipLabel} online: the way to the challenge failed at try ${attempt} of 2: ${String(e.message).slice(0, 200)}`);
+      if (attempt === 2) throw e;
+    }
+  }
+  const waiting = await dev.waitFor('the challenge code', (list) => list.some((n) => /^[A-HJKMNP-Z2-9]{6}$/.test(n.text ?? '')), 40_000, 1200);
+  const code = waiting.find((n) => /^[A-HJKMNP-Z2-9]{6}$/.test(n.text ?? '')).text;
+  execFileSync('bash', ['scripts/android/backend.sh', 'capablanca-opponent', code], { stdio: 'inherit' });
+  const started = await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > 50 && typeof s.fen === 'string' && s.fen.split(' ').length > 1, 60_000);
+  if (!started) throw new Error(`the ${chipLabel} challenge game never started on the phone (no board reported within 60 s); opponent state ${JSON.stringify(readOpponentState())}`);
+  return started;
+}
+
+/** Leaves a live game through the landscape "‹ Menu" (it asks "Resign and leave?": Resign) and waits until the opponent saw the game end. */
+async function leaveCapablancaGame(dev, issues, label) {
+  try {
+    await dev.runSteps([{ text: '‹ Menu' }, { text: 'Resign' }]);
+  } catch (e) {
+    issues.push(`${label}: the game could not be left through "‹ Menu": ${String(e.message).slice(0, 160)}`);
+    return;
+  }
+  const over = await waitOpponentState((s) => s.gameOver, 20_000);
+  if (!over) issues.push(`${label}: the opponent never saw the game end after the phone resigned; its state ${JSON.stringify(readOpponentState())}`);
+}
+
+async function capablancaOnline(dev) {
+  const CH = 'state-board-2p';
+  const name = 'online: Capablanca game, spectator, rejoin (landscape)';
+  await scenario(dev, name, async () => {
+    const issues = [];
+    const started = await startCapablancaChallenge(dev, 'Capablanca');
+    const me = started.orientation ?? 'w';
+    const opp = await waitOpponentState((s) => s.spectatorStartFen, 30_000);
+    if (!opp) return record(name, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
+    if (opp.isCapablanca !== true) issues.push(`the server did not start a Capablanca game: match_found said isCapablanca ${opp.isCapablanca}, isCapablancaRandom ${opp.isCapablancaRandom}`);
+    if (!(started.fen === opp.startFen && opp.startFen === opp.spectatorStartFen)) {
+      issues.push('the three clients did not start from the same FEN');
+      log(`  EVIDENCE ${name}: phone "${started.fen}" | opponent "${opp.startFen}" | spectator "${opp.spectatorStartFen}"`);
+    }
+    const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
+    if (!during.verdict.ok) {
+      issues.push(`with the online Capablanca game open the screen is not landscape: ${during.verdict.why}`);
+      log(`  EVIDENCE ${name}: ${rotationEvidence(during.win, during.input, during.app)}; dumpsys window displays: ${rawLines(during.winText) || '(no line)'}`);
+    }
+    const landscape = (await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > s.rect.h, 20_000)) ?? started;
+    const board = () => rectOfState(dev.beacon.get(CH) ?? landscape);
+    if (Math.abs(board().w * 8 - board().h * 10) > 20) issues.push(`the board is not 10 x 8: ${board().w}x${board().h}`);
+    const touch = async (square, until) => {
+      const r = capablancaSquareRect(board(), dev.beacon.get(CH)?.orientation ?? me, square);
+      for (const method of ['tap', 'press']) {
+        if (method === 'tap') dev.tap(r.cx, r.cy);
+        else dev.press(r.cx, r.cy, 90);
+        if (await until()) return method;
+      }
+      return null;
+    };
+    // The phone castles: every move waits for its own turn (the opponent answers 4 s after each phone move), then two touches; the move is taken when the side to move flips.
+    for (const [from, to] of CAPABLANCA_CASTLE_PLAN[me]) {
+      const mine = await dev.beacon.waitFor(CH, (s) => typeof s.fen === 'string' && s.fen.split(' ')[1] === me, 40_000);
+      if (!mine) {
+        issues.push(`never the phone's turn before ${from}-${to}: the app's position is "${dev.beacon.get(CH)?.fen}"`);
+        break;
+      }
+      const before = mine.fen;
+      const picked = await touch(from, () => waitSelected(dev, CH, from, 1800));
+      if (picked === null) {
+        issues.push(`touched ${from} (tap, then a 90 ms press): the app selected ${JSON.stringify(dev.beacon.get(CH)?.selected ?? null)}`);
+        break;
+      }
+      const moved = await touch(to, () => dev.beacon.waitFor(CH, (s) => s.fen !== before && s.fen.split(' ')[1] !== me, 3000));
+      if (moved === null) {
+        issues.push(`after ${from} then ${to} the app's state is ${JSON.stringify(dev.beacon.get(CH))}: the move was not made`);
+        break;
+      }
+    }
+    const afterCastle = dev.beacon.get(CH)?.fen ?? '';
+    const backRank = afterCastle.split(' ')[0].split('/')[me === 'w' ? 7 : 0] ?? '';
+    if (issues.length === 0 && !backRank.endsWith(me === 'w' ? 'RK1' : 'rk1')) issues.push(`after f -> i the back rank is "${backRank}": not a three-square castling (king on i, rook on h)`);
+    // the spectator (the third client) sees the phone's position
+    const seen = await waitOpponentState((s) => s.spectatorFen === dev.beacon.get(CH)?.fen, 20_000);
+    if (!seen) {
+      issues.push('the spectator\'s FEN is not the phone\'s after the castling');
+      log(`  EVIDENCE ${name}: phone "${dev.beacon.get(CH)?.fen}" | spectator "${readOpponentState()?.spectatorFen}" | opponent "${readOpponentState()?.playerFen}"`);
+    }
+    await dev.snapshot('capablanca-online-castled');
+    // KILL and RELAUNCH: the app walks back into the saved game (App.tsx: the rejoin record), in landscape, with the server's position.
+    const want = readOpponentState()?.playerFen ?? afterCastle;
+    dev.stop();
+    dev.beacon.forget(CH);
+    dev.launch({ timeoutMs: 60_000 });
+    const back = await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > 50 && s.fen === readOpponentState()?.playerFen, 90_000);
+    if (!back) {
+      issues.push('after a kill and a relaunch the app did not reopen the game with the server\'s position');
+      log(`  EVIDENCE ${name}: rejoin: the app reports ${JSON.stringify(dev.beacon.get(CH) ?? null)}; the server's position (opponent) "${readOpponentState()?.playerFen}" (before the kill "${want}"); on screen: ${visibleWords(await dev.dump().catch(() => []), 30).join(' | ')}`);
+      log(`  EVIDENCE ${name}: the app's rejoin log (logcat): ${rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-online]" | tail -6 || true', { timeout: 30_000 }) ?? ''), 6) || '(none)'}`);
+    } else {
+      const again = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
+      if (!again.verdict.ok) issues.push(`after the rejoin the screen is not landscape: ${again.verdict.why}`);
+      const watched = await waitOpponentState((s) => s.spectatorFen === back.fen, 10_000);
+      if (!watched) issues.push(`after the rejoin the spectator's FEN "${readOpponentState()?.spectatorFen}" is not the phone's "${back.fen}"`);
+    }
+    await dev.snapshot('capablanca-online-rejoined');
+    await leaveCapablancaGame(dev, issues, 'Capablanca');
+    record(name, issues, `phone ${me === 'w' ? 'White' : 'Black'}; board ${board().w}x${board().h} px; final position "${dev.beacon.get(CH)?.fen ?? '?'}"`);
+  });
+
+  const crcName = 'online: Capablanca Random, the same server start for all three clients';
+  await scenario(dev, crcName, async () => {
+    const issues = [];
+    const started = await startCapablancaChallenge(dev, 'Capablanca Random');
+    const opp = await waitOpponentState((s) => s.spectatorStartFen, 30_000);
+    if (!opp) return record(crcName, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
+    if (opp.isCapablancaRandom !== true) issues.push(`the server did not start a CRC game: match_found said isCapablancaRandom ${opp.isCapablancaRandom}, isCapablanca ${opp.isCapablanca}`);
+    if (!(started.fen === opp.startFen && opp.startFen === opp.spectatorStartFen && opp.spectatorInitialFen === opp.startFen)) {
+      issues.push('the phone, the opponent and the spectator did not get the same server start FEN');
+      log(`  EVIDENCE ${crcName}: phone "${started.fen}" | opponent "${opp.startFen}" | spectator "${opp.spectatorStartFen}" (initialFen "${opp.spectatorInitialFen}")`);
+    }
+    const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
+    if (!during.verdict.ok) issues.push(`with the CRC game open the screen is not landscape: ${during.verdict.why}`);
+    await dev.snapshot('capablanca-random-online');
+    await leaveCapablancaGame(dev, issues, 'CRC');
+    record(crcName, issues, `start "${opp.startFen}"`);
+  });
 }
 
 /**
