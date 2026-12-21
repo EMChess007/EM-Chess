@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerE2eOnlineGame, type E2eOnlineGameState } from '../../components/devOverlayRegistry';
 import { squareToCell } from '../../logic/boardGeometry';
 import { applyMove, capablancaFen, parseCapablancaFen } from '../../logic/capablanca';
 import { CAPABLANCA_GEOMETRY } from '../../logic/capablancaGame';
@@ -33,7 +34,11 @@ const sock = vi.hoisted(() => {
     },
     timeout: () => fake,
     disconnect: () => {},
-    io: { on: () => {}, off: () => {} },
+    // (the manager's own events, "reconnect", are kept under an "io:" name)
+    io: {
+      on: (event: string, h: Handler) => fake.on(`io:${event}`, h),
+      off: (event: string, h: Handler) => fake.off(`io:${event}`, h),
+    },
   };
   return { handlers, emitted, fake };
 });
@@ -273,6 +278,105 @@ describe('Online Capablanca, rendered (socket mocked)', () => {
     expect(drawnPiece('j5', 'b')).not.toBeNull();
     expect(drawnPiece('j7', 'b')).toBeNull();
     expect(drawnPiece('a4', 'b')).not.toBeNull();
+  });
+
+  // Command #84c: an opponent move emitted around the rejoin. The server seats the new socket and answers with a snapshot in one step (rooms.rejoin), so a move is either IN the snapshot
+  // or arrives as an opponent_move AFTER the ack on the same socket; both must end on the server's position, whatever the renderer did in between.
+  describe('an opponent move around the rejoin (command #84c)', () => {
+    const F1 = after(START, 'e2e4');
+    const F2 = after(F1, 'd7d5');
+    const F3 = after(F2, 'e4d5');
+    const E4 = { from: 'e2', to: 'e4', san: 'e4' };
+    const D5 = { from: 'd7', to: 'd5', san: 'd5' };
+    const TAKES = { from: 'e4', to: 'd5', san: 'exd5' };
+    const snapshot = (fen: string, turn: 'w' | 'b', moves: unknown[]) => ({
+      ok: true,
+      state: { fen, turn, color: 'b', timeControl: { initialSeconds: 300, incrementSeconds: 0 }, whiteMs: 250_000, blackMs: 240_000, moves, isCapablanca: true, opponentConnected: true },
+    });
+    const takesPayload = { ...TAKES, fen: F3, turn: 'b', whiteMs: 249_000, blackMs: 240_000 };
+    const expectServerPosition = () => {
+      expect([0, 1, 2].map((i) => screen.getByTestId(`movelist-san-${i}`).textContent)).toEqual(['e4', 'd5', 'exd5']);
+      expect(screen.queryByTestId('movelist-san-3')).toBeNull();
+      expect(drawnPiece('e4', 'b')).toBeNull();
+      expect(drawnPiece('d5', 'b')).toBe('wp');
+      expect(screen.getByTestId('capablanca-status').textContent).toBe('Your turn');
+      expect(screen.getByTestId('capablanca-captured-top').textContent).toContain('+1'); // White (the opponent, on top) has taken the pawn
+    };
+
+    it('BEFORE the ack: the move is in the snapshot', async () => {
+      renderOnline(match({ color: 'b' }), { resume: true });
+      await flush(10);
+      act(() => sent('rejoin_game')[0].ack!(snapshot(F3, 'b', [E4, D5, TAKES])));
+      await flush(10);
+      expectServerPosition();
+    });
+
+    it('DURING: the ack and the move arrive back to back, before the screen has drawn the snapshot', async () => {
+      renderOnline(match({ color: 'b' }), { resume: true });
+      await flush(10);
+      act(() => {
+        sent('rejoin_game')[0].ack!(snapshot(F2, 'w', [E4, D5]));
+        for (const h of sock.handlers.get('opponent_move') ?? []) h(takesPayload);
+      });
+      await flush(10);
+      expectServerPosition();
+    });
+
+    it('the end-to-end build is told the start FEN and every applied ply, across the rejoin (scripts/android/lib/plyCompare.mjs reads it)', async () => {
+      const reports: E2eOnlineGameState[] = [];
+      registerE2eOnlineGame((game) => reports.push(game));
+      try {
+        renderOnline(match({ color: 'b' }), { resume: true });
+        await flush(10);
+        expect(reports.at(-1)).toMatchObject({ connected: false, startFen: START, fen: START, moves: [] });
+        act(() => sent('rejoin_game')[0].ack!(snapshot(F2, 'w', [E4, D5])));
+        await flush(1000);
+        serverSays('opponent_move', takesPayload);
+        await flush(10);
+        const last = reports.at(-1)!;
+        expect(last).toMatchObject({ connected: true, startFen: START, fen: F3 });
+        expect(last.moves.map((m) => [m.ply, m.san, m.fen])).toEqual([
+          [1, 'e4', F1],
+          [2, 'd5', F2],
+          [3, 'exd5', F3],
+        ]);
+        expect(last.moves[2].at - last.moves[1].at).toBe(1000); // (the instant each move was first applied, on the fake clock)
+      } finally {
+        registerE2eOnlineGame(null);
+      }
+    });
+
+    it('AFTER: the move arrives once the snapshot is drawn', async () => {
+      renderOnline(match({ color: 'b' }), { resume: true });
+      await flush(10);
+      act(() => sent('rejoin_game')[0].ack!(snapshot(F2, 'w', [E4, D5])));
+      await flush(10);
+      expect(screen.getByTestId('capablanca-status').textContent).toBe("Opponent's turn");
+      serverSays('opponent_move', takesPayload);
+      await flush(10);
+      expectServerPosition();
+    });
+
+    it('the connection drops with the phone`s own move unanswered: the server had it (and the reply), so the snapshot brings both back', async () => {
+      renderOnline(match({ color: 'b', fen: F1 }));
+      await flush(10);
+      await play('d7', 'd5', 'b');
+      const [mine] = sent('make_move');
+      // socket.io-client fails the unanswered ack when the socket closes, then says "disconnect"
+      act(() => {
+        mine.ack!(new Error('socket has been disconnected'));
+        for (const h of sock.handlers.get('disconnect') ?? []) h('transport close');
+      });
+      await flush(10);
+      expect(screen.getByTestId('capablanca-status').textContent).toBe('Reconnecting...');
+      act(() => {
+        for (const h of sock.handlers.get('io:reconnect') ?? []) h();
+      });
+      act(() => sent('rejoin_game')[0].ack!({ ...snapshot(F3, 'b', [E4, D5, TAKES]), state: { ...snapshot(F3, 'b', [E4, D5, TAKES]).state, initialFen: START } }));
+      await flush(10_000); // (past the 8 s answer limit of make_move)
+      expect(drawnPiece('d5', 'b')).toBe('wp');
+      expect(screen.getByTestId('movelist-san-2').textContent).toBe('exd5');
+    });
   });
 });
 

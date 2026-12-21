@@ -9,7 +9,9 @@ what is wrong, how it was verified, and where to start fixing. Remove an entry w
   socket itself (Playwright `routeWebSocket`, installed before the first load) with a recorded `match_found` / `spectate_game` answer, then two entries with
   `boardKind: 'capablancaLandscape'`, `orientation: 'landscape'`, `webOnly: true` like `game-capablanca-landscape`.
 - The Android scenario `online: Capablanca game, spectator, rejoin (landscape)` + the CRC one (`scripts/android/e2e.mjs`, `capablancaOnline`) were written without an emulator
-  (the cloud VM has no KVM); the opponent + spectator script (`backend/scripts/capablanca-opponent.mjs`) was proved against a local backend. Their first proof is the PR's `android-e2e` (online slice).
+  (the cloud VM has no KVM); the opponent + spectator script was proved against a local backend. Their first proof is the PR's `android-e2e` (online slice).
+- Command #84c: the scenario now uses `scripts/android/capablanca-opponent.mjs` (this repo; it can be paused and numbers every move). `backend/scripts/capablanca-opponent.mjs` is no longer
+  called by anything but its own guard test (`backend/scripts/test-premove-opponent.mjs`): remove both parts in the next paired backend change.
 
 ## Engine bridge watchdog (command #51): what is proved and what is not
 

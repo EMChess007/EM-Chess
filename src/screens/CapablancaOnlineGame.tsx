@@ -41,6 +41,7 @@ import { CLOCK_TENTHS_TICK_ONLINE_MS, isUnlimitedClock } from '../logic/time';
 import { TIME_CONTROLS } from '../logic/timeControls';
 import { reattachTournamentParticipant } from '../logic/tournamentReattach';
 import { DENSE_MAX_FONT_SIZE_MULTIPLIER } from '../logic/typography';
+import { useE2eOnlineGameReport } from '../logic/useE2eOnlineGameReport';
 import { useTransientNotice } from '../logic/useTransientNotice';
 import CapablancaLandscapeView, { type LandscapeButton } from './CapablancaLandscapeView';
 import type { Move, PieceColor } from '../types/chess';
@@ -102,6 +103,9 @@ export default function CapablancaOnlineGame({ authToken, match, variant, onExit
   const tournamentIdRef = useRef(tournamentId);
   tournamentIdRef.current = tournamentId;
 
+  // (the Android end-to-end run compares the clients ply by ply; a no-op in every other build)
+  useE2eOnlineGameReport({ startFen, fen, plies, connected: connectionState === 'connected' });
+
   // A one-off line (a refused move, a declined draw offer) goes at the next move or after NOTICE_TTL_MS (command #34).
   useTransientNotice(notice, fen, () => setNotice(null));
 
@@ -126,6 +130,7 @@ export default function CapablancaOnlineGame({ authToken, match, variant, onExit
       const move: Move = found?.move ?? { from: payload.from ?? '', to: payload.to ?? '', san: payload.san ?? '?' };
       if (found === null) logDiagnostic(`[capablanca-online] opponent move ${payload.san ?? '?'} not found on ${fenRef.current}: showing the server's position`);
       setPlies((list) => [...list, { move, fenAfter: payload.fen }]);
+      fenRef.current = payload.fen; // (the next event may come before this one is drawn: command #84c)
       setFen(payload.fen);
       setTurn(payload.turn);
       setClocks(payload.whiteMs, payload.blackMs);
@@ -198,6 +203,8 @@ export default function CapablancaOnlineGame({ authToken, match, variant, onExit
           const start = outcome.state.initialFen ?? match.fen;
           setStartFen(start);
           setPlies(capablancaReplayHistory(start, variant, outcome.state.moves));
+          // An opponent_move can arrive right behind this answer, before the snapshot is drawn: it must be read on the SNAPSHOT's position (command #84c: its capture was lost).
+          fenRef.current = outcome.state.fen;
           setFen(outcome.state.fen);
           setTurn(outcome.state.turn);
           setClocks(outcome.state.whiteMs, outcome.state.blackMs);

@@ -102,12 +102,13 @@ case "${1:-}" in
     head -n 3 "$state/premove-opponent.log" || true
     ;;
   capablanca-opponent)
-    # command #83: the scripted Capablanca / CRC opponent of the phone's challenge AND a spectator socket (backend/scripts/capablanca-opponent.mjs). What each client was told is
-    # rewritten after every event to $state/capablanca-opponent.json (printed path), which the driver reads to compare with the phone's own position.
+    # command #83: the scripted Capablanca / CRC opponent of the phone's challenge AND a spectator socket. What each client was told (every move with its ply) is rewritten after every event
+    # to $state/capablanca-opponent.json (printed path), which the driver compares with the phone's own list. Command #84c: the script lives in THIS repo (scripts/android) and holds its
+    # reply while $state/capablanca-opponent.control says "pause" (the driver writes it around the rejoin).
     code="${2:?usage: backend.sh capablanca-opponent <challenge code>}"
     stop_one "$state/capablanca-opponent.pid"
-    rm -f "$state/capablanca-opponent.json"
-    BACKEND_URL=http://localhost:3000 nohup $tsx scripts/capablanca-opponent.mjs "$code" --state="$state/capablanca-opponent.json" --delay=4000 > "$state/capablanca-opponent.log" 2>&1 &
+    rm -f "$state/capablanca-opponent.json" "$state/capablanca-opponent.control"
+    BACKEND_URL=http://localhost:3000 nohup node ../scripts/android/capablanca-opponent.mjs "$code" --state="$state/capablanca-opponent.json" --control="$state/capablanca-opponent.control" --delay=4000 > "$state/capablanca-opponent.log" 2>&1 &
     echo $! > "$state/capablanca-opponent.pid"
     echo "[backend] the Capablanca opponent + spectator started for the challenge (pid $(cat "$state/capablanca-opponent.pid")); state file $state/capablanca-opponent.json"
     sleep 3
