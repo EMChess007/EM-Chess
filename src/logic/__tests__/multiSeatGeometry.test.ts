@@ -136,6 +136,16 @@ describe('3 seats: lines and knight moves equal the lists of the spec', () => {
     expect(king('0e4')).toBe(byName('0d3 0e3 0f3 0d4 0f4 1e4 2c4 2d4 2e4'));
   });
 
+  it('mobility on the empty board is what the diagrams of Green Chess show (spec source S5): rook always 14, knight up to 10, king 9 at the centre', () => {
+    for (let cell = 0; cell < 96; cell++) expect(new Set(g.orthogonalRays[cell].flatMap((ray) => ray.cells)).size).toBe(14);
+    const withKnightTargets = (count: number): string => names(Array.from({ length: 32 }, (_, cell) => cell).filter((cell) => g.knights[cell].length === count));
+    expect(withKnightTargets(9)).toBe('0d3 0e3 0c4 0f4');
+    expect(withKnightTargets(10)).toBe('0d4 0e4');
+    expect(Math.max(...g.knights.map((targets) => targets.length))).toBe(10);
+    expect(g.kings.filter((targets) => targets.length === 9)).toHaveLength(6);
+    expect(Math.max(...g.kings.map((targets) => targets.length))).toBe(9);
+  });
+
   it('the start files: every queen file (d) runs into the king file (e) of the seat on the left', () => {
     expect(names(g.orthogonalRays[parseCell('0d1', 3)][0].cells)).toBe('0d2 0d3 0d4 1e4 1e3 1e2 1e1');
     expect(names(g.orthogonalRays[parseCell('0e1', 3)][0].cells)).toBe('0e2 0e3 0e4 2d4 2d3 2d2 2d1');
