@@ -27,6 +27,8 @@ import { capablancaFenTurn, capablancaMaterialRows } from '../logic/capablancaMa
 import CapturedPieces from '../components/CapturedPieces';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { useLandscapeLock } from '../logic/screenOrientationLock';
+import { buildCapablancaGamePayload } from '../logic/capablancaPgn';
+import { useSaveGameOnEnd } from '../api/useSaveGameOnEnd';
 import { DENSE_MAX_FONT_SIZE_MULTIPLIER } from '../logic/typography';
 import CapablancaLandscapeView from './CapablancaLandscapeView';
 import { triggerGameEndHaptics, triggerMoveHaptics } from '../logic/haptics';
@@ -42,6 +44,8 @@ interface CapablancaLocalGameProps {
   seed?: number;
   /** A 10 x 8 FEN of this variant to start from (and to restart from on a rematch) instead of the variant's start; absent in the app today (a test passes one). */
   initialFen?: string;
+  /** C6c (command #84): the logged-in player's token - a finished game is saved to the account (POST /games), else on this device (useSaveGameOnEnd). */
+  authToken?: string | null;
   onExit: () => void;
 }
 
@@ -49,9 +53,9 @@ interface CapablancaLocalGameProps {
  * Capablanca C2 (command #77): a LOCAL (one device, two players) game of Capablanca or Capablanca Random on the 10 x 8 board. The board is the shared ChessBoard
  * (its `capablanca` prop: the engine behind the adapter of logic/capablancaGame.ts), the clock the shared useChessClock / ClockText (formatClock), the move list
  * the shared MoveListStrip. Every rule and every result comes from the capablanca engine (capablancaGameResult over the game's FENs, so threefold repetition and
- * Undo are right). Not here yet: saving the game to the account, analysis, a bot (C4), online (C6). Landscape (C3, command #78): see useLandscapeLock below.
+ * Undo are right). A finished game is saved to the history (C6c); analysis is not offered for it. Landscape (C3, command #78): see useLandscapeLock below.
  */
-export default function CapablancaLocalGame({ variant, timeControl, seed, initialFen, onExit }: CapablancaLocalGameProps) {
+export default function CapablancaLocalGame({ variant, timeControl, seed, initialFen, authToken = null, onExit }: CapablancaLocalGameProps) {
   // Capablanca C3 (command #78): the game is played in LANDSCAPE (the window is locked while this screen is mounted; logic/screenOrientationLock.ts). The layout
   // follows the window it really gets: landscape (CapablancaLandscapeView) once the window is wider than tall, the portrait layout below until then or if a lock is refused.
   useLandscapeLock();
@@ -82,6 +86,21 @@ export default function CapablancaLocalGame({ variant, timeControl, seed, initia
   useEffect(() => {
     if (gameOver) triggerGameEndHaptics();
   }, [gameOver]);
+
+  // C6c (command #84): a finished game goes to the history like every other variant ([Variant "Capablanca" / "Caparandom"], logic/capablancaPgn.ts).
+  const savePayload = useMemo(
+    () =>
+      buildCapablancaGamePayload({
+        variant,
+        initialFen: fens[0],
+        moves,
+        ending: { result, timeoutWinner: clock.timeoutWinner, resignedBy, drawAgreed },
+        timeControl,
+        opponentType: 'human',
+      }),
+    [variant, fens, moves, result, clock.timeoutWinner, resignedBy, drawAgreed, timeControl],
+  );
+  useSaveGameOnEnd(authToken, resetCount, savePayload);
 
   const turnLabel = turn === 'w' ? 'White' : 'Black';
   let statusText = engine.getStatus() === 'check' ? `${turnLabel} to move — Check!` : `${turnLabel} to move`;

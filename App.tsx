@@ -39,6 +39,8 @@ import OpenSourceLicensesScreen from './src/screens/OpenSourceLicensesScreen';
 import OnlineGameScreen from './src/screens/OnlineGameScreen';
 import OnlineTimeControlSelectScreen from './src/screens/OnlineTimeControlSelectScreen';
 import PgnImportScreen from './src/screens/PgnImportScreen';
+import CapablancaReplayScreen from './src/screens/CapablancaReplayScreen';
+import type { CapablancaReplay } from './src/logic/capablancaPgn';
 import PlayModeSelectScreen from './src/screens/PlayModeSelectScreen';
 import PuzzleRushScreen from './src/screens/PuzzleRushScreen';
 import PuzzleTrainingScreen from './src/screens/PuzzleTrainingScreen';
@@ -159,6 +161,8 @@ type Screen =
   // From Position online (command #53): ONLY a direct challenge (code to a friend) - the editor's FEN + a time control; never Quick Match, never a tournament.
   | { name: 'fromPositionChallenge'; token: string; fen: string }
   | { name: 'pgnImport' }
+  // Capablanca C6c (command #84): a 10 x 8 game replayed move by move (from the history list or an imported PGN); never analysed.
+  | { name: 'capablancaReplay'; replay: CapablancaReplay; subtitle?: string; backTo: 'main' | 'pgnImport' }
   | { name: 'login' }
   | { name: 'register' }
   | { name: 'onlineTimeControlSelect'; token: string }
@@ -435,6 +439,7 @@ export default function App() {
         <GameHistoryScreen
           authToken={authSession?.token ?? null}
           onAnalyze={(params) => setScreen({ name: 'analysis', params })}
+          onReplayCapablanca={(replay, subtitle) => setScreen({ name: 'capablancaReplay', replay, subtitle, backTo: 'main' })}
           onAuthPress={() => setScreen({ name: 'login' })}
         />
       );
@@ -1070,8 +1075,12 @@ export default function App() {
       <PgnImportScreen
         onBack={() => setScreen({ name: 'playModeSelect' })}
         onAnalyze={(params) => setScreen({ name: 'analysis', params })}
+        onReplayCapablanca={(replay) => setScreen({ name: 'capablancaReplay', replay, backTo: 'pgnImport' })}
       />
     );
+  } else if (screen.name === 'capablancaReplay') {
+    const { backTo } = screen;
+    content = <CapablancaReplayScreen replay={screen.replay} subtitle={screen.subtitle} onExit={() => setScreen(backTo === 'pgnImport' ? { name: 'pgnImport' } : { name: 'main' })} />;
   } else if (screen.name === 'fourPlayerSetup') {
     const { variant, seats } = screen;
     content = (

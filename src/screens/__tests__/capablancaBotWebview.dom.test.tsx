@@ -5,6 +5,7 @@ import { CAPABLANCA_GEOMETRY } from '../../logic/capablancaGame';
 import { applyMove, legalMoves, moveToSan, parseCapablancaFen, type CapablancaMove } from '../../logic/capablanca';
 import { runCapablancaBotRequest, type CapablancaBotReply } from '../../logic/capablancaBotProtocol';
 import { clearDiagnosticLog, getDiagnosticLog } from '../../logic/diagnosticLog';
+import { parseCapablancaBotLine } from '../../../scripts/android/lib/capablancaBotLine.mjs';
 import { setWindowSize } from '../../test/domKit';
 import type { CapablancaBotJob } from '../../engine/capablancaBotClient';
 import type { BotPersonality } from '../../types/bot';
@@ -110,7 +111,9 @@ describe('Capablanca bot: the WebView runner (bridge mocked)', () => {
     expect(reply).not.toBeNull();
     expect(sans()).toEqual(['e4', sanOf(reply!.move!)]);
     const log = getDiagnosticLog();
-    expect(log.some((line) => /\[capablanca-bot\] runner webview elo 800 depth \d+ nodes \d+ budget 4000 reached yes ms \d+ roundtrip ms \d+/.test(line))).toBe(true);
+    // the line is read through the ONE parser (scripts/android/lib/capablancaBotLine.mjs, the one e2e.mjs uses; command #84b)
+    const parsed = log.map((line) => parseCapablancaBotLine(line, 800)).filter((p) => p !== null);
+    expect(parsed.some((p) => p.runner === 'webview' && p.budget === 4000 && p.budgetReached && ['budget', 'depth', 'mate', 'instant'].includes(p.stop) && p.roundtripMs !== null)).toBe(true);
     expect(log.some((line) => line.includes('runner js'))).toBe(false);
   });
 
@@ -126,7 +129,8 @@ describe('Capablanca bot: the WebView runner (bridge mocked)', () => {
     expect(legalMoves(afterE4).map(sanOf)).toContain(played[1]);
     const log = getDiagnosticLog();
     expect(log.some((line) => line.includes('[capablanca-bot] webview not used (its answer a1a8 is not a legal move) -> runner js'))).toBe(true);
-    expect(log.some((line) => /\[capablanca-bot\] runner js elo 800 depth \d+ nodes \d+ budget 4000 reached (yes|no) ms \d+ slices \d+ busy ms \d+/.test(line))).toBe(true);
+    const parsedJs = log.map((line) => parseCapablancaBotLine(line, 800)).filter((p) => p !== null);
+    expect(parsedJs.some((p) => p.runner === 'js' && p.budget === 4000 && ['budget', 'depth', 'mate', 'instant', 'clock', 'cap'].includes(p.stop) && p.slices !== null && p.busyMs !== null)).toBe(true);
   });
 
   it('a rejected request (unavailable, timed out, restarted) falls back to the JS runner, which plays the SAME move as the WebView would', async () => {

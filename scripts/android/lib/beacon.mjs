@@ -31,7 +31,7 @@ export class Beacon {
         req.on('end', () => {
           try {
             const { channel, state } = JSON.parse(body);
-            if (typeof channel === 'string' && state && typeof state === 'object') this.channels.set(channel, { state: this.withKnownRect(channel, state), seq: ++this.seq, at: Date.now() });
+            if (typeof channel === 'string' && state && typeof state === 'object' && !this.overtaken(channel, state)) this.channels.set(channel, { state: this.withKnownRect(channel, state), seq: ++this.seq, at: Date.now() });
             res.writeHead(204).end();
           } catch {
             res.writeHead(400).end();
@@ -51,6 +51,13 @@ export class Beacon {
     const previous = this.channels.get(channel)?.state;
     if (state.rect || !previous?.rect || previous.mount !== state.mount) return state;
     return { ...state, rect: previous.rect };
+  }
+
+  /** A numbered report of one screen (`session` + `n`: the "online-game" channel, command #84c) that a newer one overtook on the way: it must not replace the newer state. */
+  overtaken(channel, state) {
+    const previous = this.channels.get(channel)?.state;
+    if (!previous || typeof state.session !== 'number' || typeof previous.session !== 'number') return false;
+    return state.session < previous.session || (state.session === previous.session && state.n < previous.n);
   }
 
   stop() {

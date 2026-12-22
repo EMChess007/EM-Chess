@@ -106,7 +106,7 @@ interface LocalGameScreenProps {
 
 /** A Capablanca game has its own 10 x 8 engine and state (CapablancaLocalGame); every 8 x 8 variant is the chess.js-based game below. One screen for Local either way. */
 export default function LocalGameScreen(props: LocalGameScreenProps) {
-  if (props.capablanca) return <CapablancaLocalGame variant={props.capablanca} timeControl={props.timeControl} seed={props.capablancaSeed} initialFen={props.initialFen} onExit={props.onExit} />;
+  if (props.capablanca) return <CapablancaLocalGame variant={props.capablanca} timeControl={props.timeControl} seed={props.capablancaSeed} initialFen={props.initialFen} authToken={props.authToken} onExit={props.onExit} />;
   return <EightByEightLocalGame {...props} />;
 }
 

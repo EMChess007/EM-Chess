@@ -2,6 +2,20 @@ import { Chess } from 'chess.js';
 import { START_FEN } from '../types/chess';
 import type { GameHistoryEntry } from '../types/history';
 import { replaySanTokens } from './pgnReplay';
+import { capablancaVariantOfPgn, replayCapablancaPgn, type CapablancaReplay } from './capablancaPgn';
+
+export type CapablancaImportResult = { ok: true; replay: CapablancaReplay } | { ok: false; error: string };
+
+/**
+ * C6c (command #84): an imported Capablanca / Capablanca Random PGN (the app's, the server's or another program's: [Variant "Capablanca" / "Caparandom"]),
+ * replayed through the 10 x 8 engine for the replay screen. null when the text is not such a PGN (the 8 x 8 path, parsePgn, then reads it).
+ */
+export function parseCapablancaImport(pgn: string): CapablancaImportResult | null {
+  const trimmed = pgn.trim();
+  if (capablancaVariantOfPgn(trimmed) === null) return null;
+  const replay = replayCapablancaPgn(trimmed);
+  return replay ? { ok: true, replay } : { ok: false, error: 'Invalid Capablanca PGN — could not read the start position or a move.' };
+}
 
 export interface PgnMetadata {
   event?: string;
@@ -118,6 +132,10 @@ export function parsePgn(pgn: string): PgnParseResult {
   const variant = headers.Variant ?? /^\s*\[Variant\s+"([^"]*)"\s*\]/im.exec(trimmed)?.[1];
   if (variant && /^\s*(atomic|antichess|duck|duck chess|horde|racing kings|torpedo|knightmate|crazyhouse)\s*$/i.test(variant)) {
     return { ok: false, error: `${variant.trim()} games can't be analysed — only standard chess and Chess960.` };
+  }
+  // Capablanca / Capablanca Random (10 x 8): never analysed (roadmap "analysis for all variants"); the import screen replays them with parseCapablancaImport below.
+  if (capablancaVariantOfPgn(trimmed) !== null) {
+    return { ok: false, error: `${variant?.trim() ?? 'Capablanca'} games can't be analysed — they open in the 10 x 8 replay.` };
   }
   const initialFen = headers.FEN ?? START_FEN;
   const chess960 = detectChess960(headers);

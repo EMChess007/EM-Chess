@@ -12,13 +12,14 @@ import GameScreenBody from '../components/GameScreenBody';
 import MoveListStrip from '../components/MoveListStrip';
 import ScreenHeader from '../components/ScreenHeader';
 import { getBotThinkTimeMs } from '../logic/bots';
-import { CAPABLANCA_BOT_MAX_THINK_MS, CAPABLANCA_BOT_SLICE_MS, capablancaBotLevel, capablancaBotRng, runCapablancaBotSearch } from '../logic/capablancaBot';
+import { CAPABLANCA_BOT_MAX_THINK_MS, CAPABLANCA_BOT_SLICE_MS, capablancaBotLevel, capablancaBotRng, capablancaBotStopReason, runCapablancaBotSearch } from '../logic/capablancaBot';
 import {
   CAPABLANCA_BOT_PROTOCOL_VERSION,
   capablancaBotReplyOf,
   startCapablancaBotRequestSearch,
   type CapablancaBotReply,
 } from '../logic/capablancaBotProtocol';
+import { formatCapablancaBotLine, type CapablancaBotLineFields } from '../logic/capablancaBotLine';
 import CapablancaBotBridge, { type CapablancaBotBridgeHandle } from '../engine/CapablancaBotBridge';
 import type { CapablancaBotJob } from '../engine/capablancaBotClient';
 import {
@@ -46,6 +47,8 @@ import { useChessClock } from '../logic/useChessClock';
 import type { BotPersonality } from '../types/bot';
 import type { ColorChoice, Move, PieceColor } from '../types/chess';
 import type { TimeControl } from '../types/timeControl';
+import { buildCapablancaGamePayload } from '../logic/capablancaPgn';
+import { useSaveGameOnEnd } from '../api/useSaveGameOnEnd';
 
 interface CapablancaBotGameProps {
   variant: CapablancaVariant;
@@ -56,6 +59,8 @@ interface CapablancaBotGameProps {
   seed?: number;
   /** A 10 x 8 FEN to start from instead of the variant's start (tests). */
   initialFen?: string;
+  /** C6c (command #84): the logged-in player's token - a finished game is saved to the account (POST /games), else on this device (useSaveGameOnEnd). */
+  authToken?: string | null;
   onExit: () => void;
 }
 
@@ -66,9 +71,10 @@ interface CapablancaBotGameProps {
  *
  * The bot never blocks the UI: its search runs in slices of CAPABLANCA_BOT_SLICE_MS of work, one per timer tick (command #79b), stopped at a hard cap (the think time the
  * clock allows, at most CAPABLANCA_BOT_MAX_THINK_MS), and its move is shown no sooner than that think time (a realistic pace, the same getBotThinkTimeMs as every
- * other bot). Each game seeds the bot's random source (the weak bots' mistakes) from the game's seed. Not here yet: saving the game, rating, hints, analysis.
+ * other bot). Each game seeds the bot's random source (the weak bots' mistakes) from the game's seed. A finished game is saved to the history (C6c). Not here: rating,
+ * hints, analysis.
  */
-export default function CapablancaBotGame({ variant, bot, timeControl, colorChoice, seed, initialFen, onExit }: CapablancaBotGameProps) {
+export default function CapablancaBotGame({ variant, bot, timeControl, colorChoice, seed, initialFen, authToken = null, onExit }: CapablancaBotGameProps) {
   useLandscapeLock();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -93,6 +99,22 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
   const clock = useChessClock(timeControl, turn, rulesOver);
   const gameOver = rulesOver || clock.timeoutWinner !== null || resignedBy !== null;
   const isReviewing = viewIndex !== null;
+
+  // C6c (command #84): a finished game goes to the history like every other bot game ([Variant "Capablanca" / "Caparandom"], logic/capablancaPgn.ts).
+  const savePayload = useMemo(
+    () =>
+      buildCapablancaGamePayload({
+        variant,
+        initialFen: fens[0],
+        moves,
+        ending: { result, timeoutWinner: clock.timeoutWinner, resignedBy, drawAgreed: false },
+        timeControl,
+        opponentType: 'bot',
+        opponentElo: bot.elo,
+      }),
+    [variant, fens, moves, result, clock.timeoutWinner, resignedBy, timeControl, bot.elo],
+  );
+  useSaveGameOnEnd(authToken, resetCount, savePayload);
 
   useEffect(() => {
     if (gameOver) triggerGameEndHaptics();
@@ -133,9 +155,24 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
     const legal = legalMoves(parseCapablancaFen(fen));
     const legalOf = (move: CapablancaMove | null): CapablancaMove | null => (move === null ? null : (legal.find((m) => m.uci === move.uci && m.kind === move.kind) ?? null));
 
-    const finish = (reply: CapablancaBotReply, move: CapablancaMove, runner: 'webview' | 'js', extra: string) => {
+    const finish = (reply: CapablancaBotReply, move: CapablancaMove, runner: 'webview' | 'js', tail: CapablancaBotLineFields['tail']) => {
+      // C6c (command #84): `stop` names the limit that ended the search (capablancaBotStopReason: budget / depth / mate / instant / clock / cap), `think` the
+      // clock's think time that set the time cap (min(think, CAPABLANCA_BOT_MAX_THINK_MS)). The line's format lives in capablancaBotLine.ts (its parser is read by e2e.mjs, command #84b).
+      const stop = capablancaBotStopReason(reply, { nodeBudget: job.nodeBudget, maxDepth: capablancaBotLevel(bot.elo).depth, thinkMs });
       logDiagnostic(
-        `[capablanca-bot] runner ${runner} elo ${bot.elo} depth ${reply.depth} nodes ${reply.nodes} budget ${job.nodeBudget} reached ${reply.budgetReached ? 'yes' : 'no'} ms ${reply.ms}${extra}`,
+        formatCapablancaBotLine({
+          runner,
+          elo: bot.elo,
+          depth: reply.depth,
+          nodes: reply.nodes,
+          budget: job.nodeBudget,
+          budgetReached: reply.budgetReached,
+          stop,
+          thinkMs,
+          capMs: job.maxMs,
+          ms: reply.ms,
+          tail,
+        }),
       );
       paceTimer = setTimeout(
         () => {
@@ -159,7 +196,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
           const move = legalOf(answer?.move ?? null);
           if (move === null) return;
           // busy = time inside the slices, wall = start to answer: wall - busy is the wait between slices (command #79b).
-          finish(capablancaBotReplyOf(0, answer, search, Math.round(stats.wallMs)), move, 'js', ` slices ${stats.slices} busy ms ${Math.round(stats.busyMs)}`);
+          finish(capablancaBotReplyOf(0, answer, search, Math.round(stats.wallMs)), move, 'js', { kind: 'js', slices: stats.slices, busyMs: Math.round(stats.busyMs) });
         },
       );
     };
@@ -174,7 +211,7 @@ export default function CapablancaBotGame({ variant, bot, timeControl, colorChoi
             runJs(`its answer ${reply.move?.uci ?? 'none'} is not a legal move`);
             return;
           }
-          finish(reply, move, 'webview', ` roundtrip ms ${Date.now() - started}`);
+          finish(reply, move, 'webview', { kind: 'webview', roundtripMs: Date.now() - started });
         },
         (error: unknown) => runJs(error instanceof Error ? error.message : String(error)),
       );

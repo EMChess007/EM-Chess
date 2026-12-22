@@ -14,7 +14,7 @@
  * Profiles: `small` = 360 x 640 dp at font scale 1.3 (the cramped phone), `large` = the emulator's own large screen at 1.0. Failures never stop the run: every check is recorded, the run ends
  * with a list and a non-zero exit code if any failed, and every screen's screenshot and accessibility tree are saved for the artifact.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -46,6 +46,8 @@ import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
+import { comparePlies, fenAtPly, lastPly, moveListLines } from './lib/plyCompare.mjs';
+import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -1177,7 +1179,8 @@ async function capablancaBot2p(dev) {
         const botLine = rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-bot]" | tail -3 || true', { timeout: 30_000 }) ?? ''), 3);
         log(`  the bot's own line (logcat): ${botLine || '(none)'}`);
         // command #80: the bot's search runs in the hidden WebView (a JIT), not in the app's JS runner
-        if (!/\[capablanca-bot\] runner webview elo 400 /.test(botLine)) issues.push(`the bot's logcat line does not say "runner webview elo 400": ${botLine || '(none)'}`);
+        const weak = parseCapablancaBotLine(botLine, 400);
+        if (weak === null || weak.runner !== 'webview') issues.push(`the bot's logcat line does not say "runner webview elo 400" in the current format: ${botLine || '(none)'}`);
       }
     }
     await dev.snapshot('capablanca-bot-after-answer');
@@ -1188,13 +1191,12 @@ async function capablancaBot2p(dev) {
     await dev.runSteps([{ text: 'Maestro' }, { text: 'Black' }, { text: '5 min' }]);
     const strong = await dev.beacon.waitFor('state-board-2p', (s) => s.turn === 'b' && Array.isArray(s.lastMove), 40_000);
     const strongLine = rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-bot] runner" | grep -F "elo 2400" | tail -1 || true', { timeout: 30_000 }) ?? ''), 1);
-    const m = /runner (\w+) elo 2400 depth (\d+) nodes (\d+) budget (\d+) reached (yes|no) ms (\d+)/.exec(strongLine);
+    const m = parseCapablancaBotLine(strongLine, 2400); // the ONE parser of the bot's line (lib/capablancaBotLine.mjs; command #84b)
     if (!strong) issues.push(`Maestro (White) did not make its first move within the bound; the app says ${JSON.stringify(dev.beacon.get('state-board-2p'))}`);
     else if (!m) issues.push(`Maestro moved ${JSON.stringify(strong.lastMove)} but no "[capablanca-bot] runner .. elo 2400" line in logcat: ${strongLine || '(none)'}`);
     else {
-      if (m[1] !== 'webview') issues.push(`Maestro's search ran in runner ${m[1]}, not webview: ${strongLine}`);
-      const nodesPerSecond = Math.round((Number(m[3]) / Math.max(1, Number(m[6]))) * 1000);
-      log(`  EVIDENCE capablanca-bot ELO 2400: runner ${m[1]} depth ${m[2]} nodes ${m[3]} of budget ${m[4]} reached ${m[5]} in ${m[6]} ms = ${nodesPerSecond} nodes/s (move ${JSON.stringify(strong.lastMove)})`);
+      if (m.runner !== 'webview') issues.push(`Maestro's search ran in runner ${m.runner}, not webview: ${strongLine}`);
+      log(`  EVIDENCE capablanca-bot ELO 2400: ${capablancaBotEvidence(m)} (move ${JSON.stringify(strong.lastMove)})`);
     }
     await toHome(dev);
     const after = await waitForRotation(dev, 'portrait', () => null);
@@ -1961,15 +1963,19 @@ async function onlineSignedIn(dev, account) {
 
 /**
  * CAPABLANCA ONLINE (command #83, Capablanca C6b), on the run's own backend: the phone creates a Capablanca challenge (Challenge Friend -> Create Challenge -> the "Capablanca" chip -> Rapid
- * 10 min); `backend.sh capablanca-opponent <code>` joins it with a scripted opponent AND a spectator socket (backend/scripts/capablanca-opponent.mjs; the third client), and rewrites a state
- * file with what each of them was told. Checked: the phone's game is LANDSCAPE (read from Android as capablancaLandscape2p) on a 10 x 8 board; the phone, the opponent and the spectator start
- * from the same FEN; the phone castles THREE squares by touch (N, C, a pawn and the bishop out of the way, then the king f -> i; the opponent only pushes queenside pawns); the spectator's FEN is
- * then the phone's; the app is killed and relaunched and walks back into the game, in landscape, with the same position. Then a Capablanca Random game: the phone, the opponent and the
+ * 10 min); `backend.sh capablanca-opponent <code>` joins it with a scripted opponent AND a spectator socket (scripts/android/capablanca-opponent.mjs; the third client), and rewrites a state
+ * file with every move each of them was told. Checked: the phone's game is LANDSCAPE (read from Android as capablancaLandscape2p) on a 10 x 8 board; the phone, the opponent and the spectator
+ * received the same start FEN; the phone castles THREE squares by touch (N, C, a pawn and the bishop out of the way, then the king f -> i; the opponent only pushes queenside pawns); the three
+ * move lists agree PLY BY PLY; the opponent then holds its reply, the app is killed and relaunched and walks back into the game, in landscape, at the server's ply and position; the opponent
+ * is let go, and its move must reach the phone too. (Command #84c: positions read at different moments are never compared.) Then a Capablanca Random game: the phone, the opponent and the
  * spectator all get the SERVER's start FEN. Every wait ends on its condition (its bound only turns a hang into a failure); a failure prints EVIDENCE lines. Both games are resigned through
  * "‹ Menu" so the account is free for what runs next.
  */
 const CAPABLANCA_OPPONENT_STATE = join(process.env.ANDROID_E2E_STATE ?? join(process.env.RUNNER_TEMP ?? '/tmp', 'android-e2e-state'), 'capablanca-opponent.json');
-// The phone's castling by colour (the white plan is proven against the server by the backend's own run of the opponent: Nj3 Ci3 h3 Bh2 O-O).
+const CAPABLANCA_OPPONENT_CONTROL = CAPABLANCA_OPPONENT_STATE.replace(/\.json$/, '.control');
+// The channel on which the online screen reports the start FEN it received and every move it applied (src/logic/useE2eOnlineGameReport.ts, command #84c).
+const ONLINE_GAME = 'online-game';
+// The phone's castling by colour (both plans are legal against the opponent's replies: Nj3 Ci3 h3 Bh2 O-O).
 const CAPABLANCA_CASTLE_PLAN = {
   w: [['i1', 'j3'], ['h1', 'i3'], ['h2', 'h3'], ['g1', 'h2'], ['f1', 'i1']],
   b: [['i8', 'j6'], ['h8', 'i6'], ['h7', 'h6'], ['g8', 'h7'], ['f8', 'i8']],
@@ -1993,6 +1999,32 @@ async function waitOpponentState(pred, boundMs) {
   }
 }
 
+/** "pause": the scripted opponent holds its next reply; "go": it sends it (a temporary file, then a rename: the script never reads half a word). */
+function tellOpponent(word) {
+  writeFileSync(`${CAPABLANCA_OPPONENT_CONTROL}.tmp`, word);
+  renameSync(`${CAPABLANCA_OPPONENT_CONTROL}.tmp`, CAPABLANCA_OPPONENT_CONTROL);
+}
+
+/** The three clients' own move lists right now (lib/plyCompare.mjs): the readings may be of different moments, so they are only ever compared at the same ply. */
+function capablancaClients(dev) {
+  const opp = readOpponentState();
+  return { phone: dev.beacon.get(ONLINE_GAME), opponent: opp?.opponent ?? null, spectator: opp?.spectator ?? null };
+}
+
+/**
+ * Waits until all three clients have reached the ply `atLeast`, then compares them ply by ply (command #84c). Strict: a client that never reaches it has lost a move, and the same ply must
+ * give the same FEN. Any disagreement prints the three move lists with the time each client had each move.
+ */
+async function checkSamePlies(dev, name, issues, when, atLeast, boundMs = 20_000) {
+  const t0 = Date.now();
+  while (Object.values(capablancaClients(dev)).some((c) => lastPly(c) < atLeast) && Date.now() - t0 < boundMs) await sleep(250);
+  const clients = capablancaClients(dev);
+  const found = comparePlies(clients, { atLeast });
+  issues.push(...found.map((issue) => `${when}: ${issue}`));
+  if (found.length > 0) for (const line of moveListLines(clients)) log(`  EVIDENCE ${name}: ${when}: ${line}`);
+  return found.length === 0;
+}
+
 /** Creates the phone's challenge for `chipLabel` ("Capablanca" / "Capablanca Random") and starts the opponent + spectator; returns the phone's first board state (or throws). */
 async function startCapablancaChallenge(dev, chipLabel) {
   const CH = 'state-board-2p';
@@ -2000,6 +2032,7 @@ async function startCapablancaChallenge(dev, chipLabel) {
     try {
       await toHome(dev);
       dev.beacon.forget(CH);
+      dev.beacon.forget(ONLINE_GAME);
       await dev.runSteps([{ text: 'Play' }, { text: 'Challenge Friend' }, { text: 'Create Challenge' }]);
       const chip = await dev.find({ label: chipLabel });
       dev.tap(chip.bounds.cx, chip.bounds.cy);
@@ -2038,13 +2071,10 @@ async function capablancaOnline(dev) {
     const issues = [];
     const started = await startCapablancaChallenge(dev, 'Capablanca');
     const me = started.orientation ?? 'w';
-    const opp = await waitOpponentState((s) => s.spectatorStartFen, 30_000);
+    const opp = await waitOpponentState((s) => s.spectator.startFen, 30_000);
     if (!opp) return record(name, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
     if (opp.isCapablanca !== true) issues.push(`the server did not start a Capablanca game: match_found said isCapablanca ${opp.isCapablanca}, isCapablancaRandom ${opp.isCapablancaRandom}`);
-    if (!(started.fen === opp.startFen && opp.startFen === opp.spectatorStartFen)) {
-      issues.push('the three clients did not start from the same FEN');
-      log(`  EVIDENCE ${name}: phone "${started.fen}" | opponent "${opp.startFen}" | spectator "${opp.spectatorStartFen}"`);
-    }
+    await checkSamePlies(dev, name, issues, 'at the start', 0);
     const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
     if (!during.verdict.ok) {
       issues.push(`with the online Capablanca game open the screen is not landscape: ${during.verdict.why}`);
@@ -2058,13 +2088,16 @@ async function capablancaOnline(dev) {
     if (Math.abs(board().w * 8 - board().h * 10) > 20) issues.push(`the board is not 10 x 8: ${board().w}x${board().h}`);
     const touch = (square, until) => touchCapablancaSquare(dev, CH, square, me, landscape, until);
     // The phone castles: every move waits for its own turn (the opponent answers 4 s after each phone move), then two touches; the move is taken when the side to move flips.
-    for (const [from, to] of CAPABLANCA_CASTLE_PLAN[me]) {
+    const plan = CAPABLANCA_CASTLE_PLAN[me];
+    for (const [from, to] of plan) {
       const mine = await dev.beacon.waitFor(CH, (s) => typeof s.fen === 'string' && s.fen.split(' ')[1] === me, 40_000);
       if (!mine) {
         issues.push(`never the phone's turn before ${from}-${to}: the app's position is "${dev.beacon.get(CH)?.fen}"`);
         break;
       }
       const before = mine.fen;
+      // The reply to the castling is held until the rejoin has been compared (it is the phone's turn: no reply is due now, so the next one is that one).
+      if (from === plan[plan.length - 1][0]) tellOpponent('pause');
       const picked = await touch(from, () => waitSelected(dev, CH, from, 1800));
       if (picked === null) {
         issues.push(`touched ${from} (tap, then a 90 ms press): the app selected ${JSON.stringify(dev.beacon.get(CH)?.selected ?? null)}`);
@@ -2079,29 +2112,38 @@ async function capablancaOnline(dev) {
     const afterCastle = dev.beacon.get(CH)?.fen ?? '';
     const backRank = afterCastle.split(' ')[0].split('/')[me === 'w' ? 7 : 0] ?? '';
     if (issues.length === 0 && !backRank.endsWith(me === 'w' ? 'RK1' : 'rk1')) issues.push(`after f -> i the back rank is "${backRank}": not a three-square castling (king on i, rook on h)`);
-    // the spectator (the third client) sees the phone's position
-    const seen = await waitOpponentState((s) => s.spectatorFen === dev.beacon.get(CH)?.fen, 20_000);
-    if (!seen) {
-      issues.push('the spectator\'s FEN is not the phone\'s after the castling');
-      log(`  EVIDENCE ${name}: phone "${dev.beacon.get(CH)?.fen}" | spectator "${readOpponentState()?.spectatorFen}" | opponent "${readOpponentState()?.playerFen}"`);
-    }
+    // The opponent answers no more until it is told to: `waiting` = its next move is due and held, so the server's position stands still from here to "go".
+    if (issues.length === 0 && !(await waitOpponentState((s) => s.waiting, 20_000))) issues.push(`the opponent never held its reply to the castling; its state ${JSON.stringify(readOpponentState())}`);
+    // the opponent (the server's own positions) and the spectator have every move the phone made and saw
+    const castledPly = Math.max(lastPly(readOpponentState()?.opponent), lastPly(dev.beacon.get(ONLINE_GAME)));
+    await checkSamePlies(dev, name, issues, 'after the castling', castledPly);
     await dev.snapshot('capablanca-online-castled');
     // KILL and RELAUNCH: the app walks back into the saved game (App.tsx: the rejoin record), in landscape, with the server's position.
-    const want = readOpponentState()?.playerFen ?? afterCastle;
     dev.stop();
     dev.beacon.forget(CH);
+    dev.beacon.forget(ONLINE_GAME);
     dev.launch({ timeoutMs: 60_000 });
-    const back = await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > 50 && s.fen === readOpponentState()?.playerFen, 90_000);
+    const back = await dev.beacon.waitFor(ONLINE_GAME, (s) => s.connected === true, 90_000);
     if (!back) {
-      issues.push('after a kill and a relaunch the app did not reopen the game with the server\'s position');
-      log(`  EVIDENCE ${name}: rejoin: the app reports ${JSON.stringify(dev.beacon.get(CH) ?? null)}; the server's position (opponent) "${readOpponentState()?.playerFen}" (before the kill "${want}"); on screen: ${visibleWords(await dev.dump().catch(() => []), 30).join(' | ')}`);
+      issues.push('after a kill and a relaunch the app did not get back into the game');
+      log(`  EVIDENCE ${name}: rejoin: the app reports ${JSON.stringify(dev.beacon.get(CH) ?? null)}; on screen: ${visibleWords(await dev.dump().catch(() => []), 30).join(' | ')}`);
+      for (const line of moveListLines(capablancaClients(dev))) log(`  EVIDENCE ${name}: rejoin: ${line}`);
       log(`  EVIDENCE ${name}: the app's rejoin log (logcat): ${rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-online]" | tail -6 || true', { timeout: 30_000 }) ?? ''), 6) || '(none)'}`);
     } else {
       const again = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
       if (!again.verdict.ok) issues.push(`after the rejoin the screen is not landscape: ${again.verdict.why}`);
-      const watched = await waitOpponentState((s) => s.spectatorFen === back.fen, 10_000);
-      if (!watched) issues.push(`after the rejoin the spectator's FEN "${readOpponentState()?.spectatorFen}" is not the phone's "${back.fen}"`);
+      const same = await checkSamePlies(dev, name, issues, 'after the rejoin', castledPly);
+      // what the BOARD draws is that same position
+      const serverFen = fenAtPly(readOpponentState()?.opponent, castledPly);
+      const drawn = await dev.beacon.waitFor(CH, (s) => s.rect && s.rect.w > 50 && s.fen === serverFen, 10_000);
+      if (!drawn) issues.push(`after the rejoin the board draws "${dev.beacon.get(CH)?.fen}", the server's position is "${serverFen}" (ply ${castledPly})`);
+      // "go": the held move is played now, and it must reach the phone that came back
+      if (same && drawn) {
+        tellOpponent('go');
+        await checkSamePlies(dev, name, issues, 'the first move after the rejoin', castledPly + 1);
+      }
     }
+    tellOpponent('go'); // (whatever failed above: the opponent is never left waiting)
     await dev.snapshot('capablanca-online-rejoined');
     await leaveCapablancaGame(dev, issues, 'Capablanca');
     record(name, issues, `phone ${me === 'w' ? 'White' : 'Black'}; board ${board().w}x${board().h} px; final position "${dev.beacon.get(CH)?.fen ?? '?'}"`);
@@ -2110,19 +2152,16 @@ async function capablancaOnline(dev) {
   const crcName = 'online: Capablanca Random, the same server start for all three clients';
   await scenario(dev, crcName, async () => {
     const issues = [];
-    const started = await startCapablancaChallenge(dev, 'Capablanca Random');
-    const opp = await waitOpponentState((s) => s.spectatorStartFen, 30_000);
+    await startCapablancaChallenge(dev, 'Capablanca Random');
+    const opp = await waitOpponentState((s) => s.spectator.startFen, 30_000);
     if (!opp) return record(crcName, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
     if (opp.isCapablancaRandom !== true) issues.push(`the server did not start a CRC game: match_found said isCapablancaRandom ${opp.isCapablancaRandom}, isCapablanca ${opp.isCapablanca}`);
-    if (!(started.fen === opp.startFen && opp.startFen === opp.spectatorStartFen && opp.spectatorInitialFen === opp.startFen)) {
-      issues.push('the phone, the opponent and the spectator did not get the same server start FEN');
-      log(`  EVIDENCE ${crcName}: phone "${started.fen}" | opponent "${opp.startFen}" | spectator "${opp.spectatorStartFen}" (initialFen "${opp.spectatorInitialFen}")`);
-    }
+    await checkSamePlies(dev, crcName, issues, 'at the start', 0);
     const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
     if (!during.verdict.ok) issues.push(`with the CRC game open the screen is not landscape: ${during.verdict.why}`);
     await dev.snapshot('capablanca-random-online');
     await leaveCapablancaGame(dev, issues, 'CRC');
-    record(crcName, issues, `start "${opp.startFen}"`);
+    record(crcName, issues, `start "${opp.opponent.startFen}"`);
   });
 }
 

@@ -640,6 +640,27 @@ export const CAPABLANCA_BOT_SLICE_CHECK_NODES = 8;
 /** The longest any one bot move may think, whatever the clock allows (a safety net; the screen thinks for the clock's think time when it is shorter). */
 export const CAPABLANCA_BOT_MAX_THINK_MS = 2500;
 
+/**
+ * Which limit ended a bot search (C6c, command #84: the Diagnostics line names it instead of only "reached yes / no"):
+ *   'budget' = the node budget; 'depth' = the row's maximum depth; 'mate' = a forced mate (deeper search cannot change it); 'instant' = no search (one legal move,
+ *   or a weak row's random move); 'clock' = the time cap, and that cap was the think time the CLOCK allowed (getBotThinkTimeMs, shorter than
+ *   CAPABLANCA_BOT_MAX_THINK_MS); 'cap' = the time cap at CAPABLANCA_BOT_MAX_THINK_MS itself.
+ * Proven cause of the phone's "depth 3, reached no, 430-660 ms" lines (command #80): the screen's time cap is min(think time, 2500 ms), and the think time of a
+ * fast time control (bullet 300-1500 ms, a share of the remaining time) is far below 2500 ms - so it was the clock's think time that stopped those searches.
+ */
+export type CapablancaBotStopReason = 'budget' | 'depth' | 'mate' | 'instant' | 'clock' | 'cap';
+
+export function capablancaBotStopReason(
+  reply: { readonly budgetReached: boolean; readonly depth: number; readonly nodes: number },
+  limits: { readonly nodeBudget: number; readonly maxDepth: number; readonly thinkMs: number },
+): CapablancaBotStopReason {
+  if (!reply.budgetReached) return limits.thinkMs >= CAPABLANCA_BOT_MAX_THINK_MS ? 'cap' : 'clock';
+  if (reply.nodes >= limits.nodeBudget) return 'budget';
+  if (reply.depth >= limits.maxDepth) return 'depth';
+  if (reply.depth === 0) return 'instant';
+  return 'mate';
+}
+
 /** Runs `search` in slices. `cancel()` (the screen unmounting, a new game) drops the answer: `onDone` is then never called. */
 export function runCapablancaBotSearch(
   search: CapablancaBotSearch,

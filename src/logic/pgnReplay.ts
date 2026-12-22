@@ -117,7 +117,8 @@ export function replayPgn(pgn: string, chess960: boolean): { initialFen: string;
   // Atomic (explosions, adjacent kings never in check) is refused for the same reason.
   // Horde (no White king, a rank-1 double step) is refused too: ordinary chess rules cannot replay it. So is Crazyhouse: its
   // "N@f3" drops are not moves, and the reserves and promoted pieces are not in a PGN (a replay would lose them).
-  if (/\[Variant\s+"(Antichess|Atomic|Duck|Horde|Racing Kings|Torpedo|Knightmate|Crazyhouse)"\]/i.test(pgn)) return null;
+  // Capablanca / Capablanca Random (10 x 8, archbishop, chancellor) are replayed by their own engine instead (logic/capablancaPgn.ts replayCapablancaPgn).
+  if (/\[Variant\s+"(Antichess|Atomic|Duck|Horde|Racing Kings|Torpedo|Knightmate|Crazyhouse|Capablanca|Caparandom|Capablanca Random|CRC)"\]/i.test(pgn)) return null;
   const initialFen = extractInitialFen(pgn);
   const history = replaySanTokens(initialFen, chess960, extractSanTokens(pgn));
   return history ? { initialFen, history } : null;

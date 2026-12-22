@@ -141,7 +141,15 @@ describe('it exists only in the end-to-end build', () => {
 
   it('is registered only when EXPO_PUBLIC_E2E is on in a development build', () => {
     const registration = code(join(root, 'src/dev/registerE2e.ts'));
-    expect(registration).toMatch(/if \(isE2eBuild\(\)\) \{\s*registerE2eStateProbe\(E2eStateProbe\);\s*registerE2eGestureCounter\(e2eCount\);\s*registerE2ePerf\(createE2ePerf\(\)\);\s*let noticeReports = 0;\s*registerE2eNotice\(\(name, shown\) => e2eReport\('notice', \{ name, shown, n: \+\+noticeReports \}\)\);\s*const clocks = bughouseClockReporter\(\);\s*if \(clocks\) registerE2eBughouseClocks\(clocks\);\s*\}/);
+    expect(registration).toMatch(/if \(isE2eBuild\(\)\) \{\s*registerE2eStateProbe\(E2eStateProbe\);\s*registerE2eGestureCounter\(e2eCount\);\s*registerE2ePerf\(createE2ePerf\(\)\);\s*let noticeReports = 0;\s*registerE2eNotice\(\(name, shown\) => e2eReport\('notice', \{ name, shown, n: \+\+noticeReports \}\)\);\s*const clocks = bughouseClockReporter\(\);\s*if \(clocks\) registerE2eBughouseClocks\(clocks\);\s*let gameReports = 0;\s*registerE2eOnlineGame\(\(game\) => e2eReport\('online-game', \{ \.\.\.game, n: \+\+gameReports \}\)\);\s*\}/);
+  });
+
+  it('the online game report (command #84c) is reached through the registry by ONE hook, guarded, and only the online Capablanca screen calls the hook', () => {
+    const callers = files.filter((f) => /getE2eOnlineGame\(\)/.test(code(f)) && !rel(f).endsWith('devOverlayRegistry.ts')).map(rel).sort();
+    expect(callers).toEqual(['src/logic/useE2eOnlineGameReport.ts']);
+    expect(code(join(root, 'src/logic/useE2eOnlineGameReport.ts'))).toContain('if (report === null) return;');
+    const hookUsers = files.filter((f) => /useE2eOnlineGameReport\(/.test(code(f)) && !rel(f).endsWith('useE2eOnlineGameReport.ts')).map(rel).sort();
+    expect(hookUsers).toEqual(['src/screens/CapablancaOnlineGame.tsx']);
   });
 
   it('the notice report (command #35b) is reached through the registry by ONE hook, guarded, and only the 2-player online screen calls the hook', () => {

@@ -1,5 +1,5 @@
 import { LogBox } from 'react-native';
-import { registerE2eBughouseClocks, registerE2eGestureCounter, registerE2eNotice, registerE2ePerf, registerE2eStateProbe } from '../components/devOverlayRegistry';
+import { registerE2eBughouseClocks, registerE2eGestureCounter, registerE2eNotice, registerE2eOnlineGame, registerE2ePerf, registerE2eStateProbe } from '../components/devOverlayRegistry';
 import E2eStateProbe from './E2eStateProbe';
 import { e2eCount, e2eReport, isE2eBuild } from './e2eBeacon';
 import { bughouseClockReporter } from './e2eBughouseClocks';
@@ -27,4 +27,7 @@ if (isE2eBuild()) {
   // Command #69: the Bughouse clocks (channel "bughouse-clocks"): the evidence printed next to a "could not get idle state" (src/dev/e2eBughouseClocks.ts).
   const clocks = bughouseClockReporter();
   if (clocks) registerE2eBughouseClocks(clocks);
+  // Command #84c: the moves the online Capablanca screen has applied (channel "online-game"; `n` lets the driver drop a report that another one overtook).
+  let gameReports = 0;
+  registerE2eOnlineGame((game) => e2eReport('online-game', { ...game, n: ++gameReports }));
 }

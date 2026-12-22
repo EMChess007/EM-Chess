@@ -12,11 +12,22 @@ import { listLocalGames } from '../logic/localGameHistory';
 import { replayPgn } from '../logic/pgnReplay';
 import { sharePgn } from '../logic/pgnShare';
 import type { AnalyzeParams } from '../types/history';
+import { capablancaVariantOfPgn, replayCapablancaPgn, type CapablancaReplay } from '../logic/capablancaPgn';
+import { capablancaVariantName } from '../logic/capablancaGame';
 
 interface GameHistoryScreenProps {
   authToken: string | null;
   onAnalyze: (params: AnalyzeParams) => void;
+  /** C6c (command #84): a Capablanca / Capablanca Random game opens its 10 x 8 replay instead (no analysis for it). The second argument is the row's subtitle. */
+  onReplayCapablanca?: (replay: CapablancaReplay, subtitle: string) => void;
   onAuthPress: () => void;
+}
+
+/** The variant a row names after the opponent: Chess960 by its flag, Capablanca / Capablanca Random by the PGN's [Variant] tag (the server's and the app's). */
+export function historyVariantLabel(game: Pick<StoredGame, 'pgn' | 'isChess960'>): string | null {
+  if (game.isChess960) return 'Chess960';
+  const capablanca = capablancaVariantOfPgn(game.pgn);
+  return capablanca !== null ? capablancaVariantName(capablanca) : null;
 }
 
 const RESULT_LABELS: Record<string, string> = {
@@ -52,7 +63,7 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export default function GameHistoryScreen({ authToken, onAnalyze, onAuthPress }: GameHistoryScreenProps) {
+export default function GameHistoryScreen({ authToken, onAnalyze, onReplayCapablanca, onAuthPress }: GameHistoryScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [games, setGames] = useState<StoredGame[] | null>(null);
@@ -104,6 +115,16 @@ export default function GameHistoryScreen({ authToken, onAnalyze, onAuthPress }:
   };
 
   const handleSelectGame = (game: StoredGame) => {
+    if (capablancaVariantOfPgn(game.pgn) !== null) {
+      // A 10 x 8 game: replayed by its own engine (logic/capablancaPgn.ts), never by the 8 x 8 analysis.
+      const replay = replayCapablancaPgn(game.pgn);
+      if (!replay || !onReplayCapablanca) {
+        appAlert('Replay unavailable', 'This game could not be replayed.');
+        return;
+      }
+      onReplayCapablanca(replay, `${formatOpponent(game)} · ${game.timeControl}`);
+      return;
+    }
     const replayed = replayPgn(game.pgn, game.isChess960);
     if (!replayed || replayed.history.length === 0) {
       appAlert('Analysis unavailable', 'This game could not be replayed for analysis.');
@@ -157,7 +178,7 @@ export default function GameHistoryScreen({ authToken, onAnalyze, onAuthPress }:
                 <View style={styles.rowTop}>
                   <Text style={styles.rowOpponent}>
                     {formatOpponent(item)}
-                    {item.isChess960 ? ' · Chess960' : ''}
+                    {historyVariantLabel(item) !== null ? ` · ${historyVariantLabel(item)}` : ''}
                   </Text>
                   <Text style={styles.rowResult}>{formatResult(item)}</Text>
                 </View>

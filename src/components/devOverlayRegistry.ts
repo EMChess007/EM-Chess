@@ -87,6 +87,28 @@ export function getE2eBughouseClocks(): E2eBughouseClockHook | null {
   return registeredClocks;
 }
 
+/**
+ * The end-to-end build's report of the moves an online Capablanca screen has applied, ply by ply (command #84c), so the driver compares the phone with the opponent and the spectator at the
+ * same ply. Null in every other build; the one call site is `useE2eOnlineGameReport`.
+ */
+export interface E2eOnlineGameState {
+  session: number;
+  connected: boolean;
+  startFen: string;
+  fen: string;
+  moves: { ply: number; san: string; fen: string; at: number }[];
+}
+export type E2eOnlineGameHook = (game: E2eOnlineGameState) => void;
+let registeredOnlineGame: E2eOnlineGameHook | null = null;
+
+export function registerE2eOnlineGame(hook: E2eOnlineGameHook | null): void {
+  registeredOnlineGame = hook;
+}
+
+export function getE2eOnlineGame(): E2eOnlineGameHook | null {
+  return registeredOnlineGame;
+}
+
 /** The end-to-end build's counter of gesture events (a board's responder granted / released / resolved a tap): the driver compares them with what it injected. Null everywhere else. */
 export type E2eGestureCounter = (channel: string, event: string, extra?: Record<string, unknown>) => void;
 let registeredCounter: E2eGestureCounter | null = null;
