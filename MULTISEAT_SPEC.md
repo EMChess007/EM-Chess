@@ -1,7 +1,7 @@
 # Multi-seat chess on fused half-boards (3 players, then 5 and 6): spec (v1)
 
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. No rules engine, no screen, no bot, no backend yet.**
-The open choices are in section 10, each with a proposed answer; they are answered before T1. Written per CHECKLIST.md section 1 ("spec before code").
+The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
 
@@ -13,11 +13,13 @@ eliminated player's pieces turn grey and stay as inert obstacles that can be cap
 4 Player, Chaturaji, Bughouse...), and it has no points. Until T1 nothing in the app imports it: no `GameVariant`, no menu entry.
 
 **User decisions (2026-12-22):** fused half-boards; last player standing wins; eliminated pieces grey, inert, capturable; first 3 players, then 5 and 6.
+**User decisions (2026-12-23):** every proposal of section 10 except Q7, which stays open; each is marked "USER DECISION 2026-12-23" where its rule stands.
 
 ## 1. Sources
 
 There is no official rule set: "three-player chess" is a family of games. Marks used below: **SOURCE [n]** = a source says it;
-**HOUSE** = what our 4 Player Chess already does (file named); **USER** = decided above; **OUR CHOICE** = nothing binding exists, we choose.
+**HOUSE** = what our 4 Player Chess already does (file named); **USER** = decided above; **USER DECISION** (with date and question) = decided in section 10;
+**OUR CHOICE** = nothing binding exists, we choose.
 
 | # | Source | What it settles |
 |---|---|---|
@@ -65,9 +67,12 @@ A direction is given in the frame of the cell's owner; crossing a seam turns it 
 2. **Bishop lines** leave a cell through the corner opposite to the one they entered. At every corner except the centre there is exactly one way on. SOURCE S5.
 3. **A bishop line through the centre branches.** It arrives on d4 (from a1-b2-c3) or on e4 (from h1-g2-f3) and goes on in **every other half, on the
    same colour**: from `0d4` to the d4 of any other seat and then c3, b2, a1 there; from `0e4` to any other e4 and then f3, g2, h1. The player picks the
-   branch; each branch is a separate line for blocking, checks and pins. SOURCE S2, S3, S5 (for N = 3 this is exactly "two paths, same colour"). For N = 5
-   and 6 (4 and 5 branches) OUR CHOICE. S4 differs (colour changes). -> Q1
-4. **Queen** = rook lines + bishop lines, with the same branching. SOURCE S2, S5.
+   branch; each branch is a separate line for blocking, checks and pins. The same holds for every **diagonal** move that reaches a branching point: the
+   bishop, the queen moving diagonally, the capturing pawn (rule 9). SOURCE S2, S3, S5 (for N = 3 this is exactly "two paths, same colour"; for N = 5
+   and 6 there are 4 and 5 branches). S4 differs (colour changes). USER DECISION 2026-12-23 (Q1), for every N.
+4. **Queen** = rook lines + bishop lines: her diagonal moves branch as in rule 3. SOURCE S2, S5. **"Same colour" is a property of diagonal moves
+   only:** the queen's **orthogonal** moves follow the rook rule (rule 1) through the centre, with no choice of branch, and change colour cell by cell
+   as usual. USER DECISION 2026-12-23 (Q1).
 5. Two centre cells of **different** colour that are not side by side (3 players: `0d4` and `2e4`) touch only at the point. They are **not adjacent**:
    no king, queen or bishop moves between them. SOURCE S5 for N = 3; the same rule for 5 and 6 is OUR CHOICE.
 6. **King**: one step along any rook or bishop line, including through the centre (from `0d4` to every other d4). SOURCE S5.
@@ -84,12 +89,14 @@ A direction is given in the frame of the cell's owner; crossing a seam turns it 
    among all the other halves (3 players: `0d4` captures on `1f4`, `1d4`, `2d4`). SOURCE S2, S5.
 10. Double step from its own rank 2 if both cells are empty. SOURCE S5 (as in chess).
 11. **En passant**: only on the very next move of the game (the next player, whoever it is), by an enemy pawn that could capture on the skipped cell (always
-    a rank-3 cell). SOURCE S5 ("on the very next move"), and HOUSE (`fourPlayer/moves.ts`). -> Q6
+    a rank-3 cell). So only the player who moves immediately after the double step may take en passant. SOURCE S5 ("on the very next move"), and HOUSE
+    (`fourPlayer/moves.ts`). USER DECISION 2026-12-23 (Q6).
 12. **Promotion** on rank 1 of **any** other half (always the sixth cell forward from rank 2), to queen, rook, bishop or knight, the player's choice. SOURCE S5
     ("to one of the opponents' bases"); that the half of an eliminated player counts too is OUR CHOICE.
 
-**Start position**: a1-h1 = R N B Q K B N R in every half, pawns on rank 2. The queen is on d1, left of the king: SOURCE S2, S5 (diagram). The board is the same for every
-seat, so all queens start on light cells and every d-file runs into the **left neighbour's king file** (unlike the 8 x 8 board, where queens face each other). -> Q4
+**Start position**: a1-h1 = R N B Q K B N R in every half, pawns on rank 2. Every player has the queen on d1 and the king on e1, each in their own half
+(the queen left of the king): SOURCE S2, S5 (diagram), USER DECISION 2026-12-23 (Q4). The board is the same for every
+seat, so all queens start on light cells and every d-file runs into the **left neighbour's king file** (unlike the 8 x 8 board, where queens face each other).
 
 **Castling**: as in chess (SOURCE S5), inside rank 1: king e1 to g1 or c1, rook h1 to f1 or a1 to d1; neither has moved, nothing in between, the king not in check
 and not passing or landing on a cell attacked by **any** active opponent.
@@ -116,20 +123,22 @@ King on `0d4`: 0c3 0d3 0e3 0c4 0e4 1d4 1e4 1f4 2d4 (nine cells).
 2. **Check**: a king attacked by a piece of any **active** opponent. Grey pieces attack nothing. A move is illegal if it leaves the mover's own king attacked by
    anyone; leaving or putting **another** king in check is always legal. SOURCE S5, HOUSE.
 3. **A living king is never captured**, not even when seat 0's move opens seat 2's king to seat 1, who moves before seat 2 can answer: seat 1 may add to the attack, and
-   seat 2 answers it at its own turn. HOUSE (`fourPlayer/moves.ts`, `isCapturable`). S5 lets seat 1 win at once; S1 captures kings. -> Q8
+   seat 2 answers it at its own turn (mate if it cannot). HOUSE (`fourPlayer/moves.ts`, `isCapturable`: "a king can never be captured"). S5 lets
+   seat 1 win at once; S1 captures kings. USER DECISION 2026-12-23 (Q8). (A **grey** king is not a living king: section 6.)
 4. **Mate and stalemate are decided only when that player's turn arrives** (SOURCE S5; HOUSE: `fourPlayer/elimination.ts`, header; FOUR_PLAYER_GIVEAWAY_SPEC.md lists it as the
    part Giveaway replaces). In between, the others may dissolve the mate by capturing or blocking, or by being eliminated themselves (their checks end).
    Players are looked at one at a time, in turn order.
 5. **Checkmated** (in check, no legal move): eliminated on the spot; that uses up the turn. USER, S1, S3.
-6. **Stalemated** (not in check, no legal move): with 3 or more active players the turn is **passed** and the player stays in the game; with 2 left the game is a
-   **draw** between them. SOURCE S3. This differs from HOUSE (4 Player eliminates the stalemated player but pays 20 points; here there are no points to pay). -> Q2
+6. **Stalemated** (not in check, no legal move): with 3 or more active players the turn is **passed**, the player stays in the game and plays again on a
+   later turn when a legal move exists; with 2 left the game is a **draw** between them. SOURCE S3, USER DECISION 2026-12-23 (Q2). This differs from HOUSE
+   (4 Player eliminates the stalemated player but pays 20 points; here there are no points to pay).
 
 ## 6. Elimination
 
 - Causes: checkmate, resignation, time out. All three do the same thing. USER for mate; for the other two the command says "also grey".
 - **All** pieces of the player, the king included, turn grey at once: they do not move, attack, check or defend; they block lines and can be captured by anyone.
   Unlike 4 Player Chess **no king keeps walking** after a resignation or time out. USER ("inert").
-- The grey **king** can be captured like any other grey piece. OUR CHOICE (S1: the pieces of an eliminated player may be captured). -> Q3
+- The grey **king** is captured like any other grey piece (S1: the pieces of an eliminated player may be captured). USER DECISION 2026-12-23 (Q3).
 - Resigning is possible at any moment, also out of turn. A resignation or time out never credits anyone. HOUSE.
 - An eliminated player's castling rights vanish; a pending en passant capture of its pawn stays possible for its one move. HOUSE.
 
@@ -137,9 +146,12 @@ King on `0d4`: 0c3 0d3 0e3 0c4 0e4 1d4 1e4 1f4 2d4 (nine cells).
 
 1. **One active player left: that player wins.** The others are ranked by elimination, the last eliminated is second. USER; ranking OUR CHOICE.
 2. With **two** left the game simply goes on with the same rules (grey pieces stay on the board); it is not a new game and gives no bonus.
-3. **Draws end the game for all active players, who share the first place** (the eliminated keep their places). SOURCE S5 for "draws as in chess, shared, fifty **rounds**"; it has no eliminated players, so the rest is OUR CHOICE. -> Q5
+3. **Draws end the game for all active players, who share the first place** (the eliminated keep their places). The draws are threefold repetition,
+   50 full rounds without a capture or a pawn move, and kings only: USER DECISION 2026-12-23 (Q5). SOURCE S5 for "draws as in chess, shared, fifty
+   **rounds**"; it has no eliminated players. The details below, and the case "everybody stalemated", are how this spec applies it:
    - *Threefold repetition*, automatic: the same cells (grey pieces included), the same active seats, the same player to move, the same castling and usable en passant rights.
    - *50 moves*: 50 rounds without a pawn move, a capture (grey pieces count) or an elimination, i.e. 50 x (number of active players) turns; a pass counts as a turn.
+     (The restart on an elimination is part of the Q5 proposal as this spec applies it; the short wording of the decision names captures and pawn moves.)
    - *Dead position*: every active player has a bare king. HOUSE (`isDeadPosition`). King + bishop or knight is **not** declared dead: other pieces and grey obstacles can help a mate.
    - *Everybody stalemated*: all active players pass one after the other.
    - *Stalemate with two players left* (section 5.6).
@@ -157,7 +169,7 @@ you came in"); the mobility counts of the S5 diagrams (rook always 14, knight up
 
 **A warning for 5 and 6 players: the cells are narrow.** On a board 360 dp wide a back-rank cell is about 22 x 39 dp with 3 players, but only 14 dp wide with 5 and 12 dp with 6 (a
 phone's comfortable touch target is about 48 dp; our 4 Player board of 14 columns has cells of about 26 dp). 5 and 6 players will need zoom or another drawing of the same
-cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7
+cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 (open)
 
 ## 9. Test positions for T1 (each becomes a named test)
 
@@ -171,18 +183,18 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7
 8. A grey rook next to a king gives no check, blocks a file and can be captured, also by the king if the cell is not attacked by an active player.
 9. Seat 0 moves a piece away and opens a line from seat 1's rook to seat 2's king: legal; seat 1 cannot capture the king; seat 2 must answer the check.
 
-## 10. QUESTIONS FOR THE USER (answer before T1; the proposed answer is what sections 3-7 already say)
+## 10. Decisions, and the one open question
 
-| # | Question | Proposed | Alternatives |
-|---|---|---|---|
-| Q1 | A bishop / queen / capturing pawn at the centre | Chooses any other half, on the same colour (3 players: 2 paths; 5: 4; 6: 5). Three sources agree for 3 players. | (a) with 5 / 6 players only the 2 nearest same-colour paths; (b) Dekle: the bishop changes colour at the centre |
-| Q2 | A stalemated player | Loses the turn while 3 or more play; draw when 2 are left (3-chess.com). | (a) eliminated, as in our 4 Player; (b) the whole game is a draw |
-| Q3 | The grey king | Can be captured like every grey piece, for nothing. | Stays for ever as a wall |
-| Q4 | King and queen at the start | Queen d1, king e1 for everybody (Yalta: queen left of the king). Your queen's file then points at the left neighbour's king. | King d1, queen e1 for everybody (your queen's file points at the right neighbour's king) |
-| Q5 | Draws | Threefold, 50 rounds, bare kings: the players still in the game share first place. | (a) no repetition / 50 rule, only a move limit as in 4 Player; (b) all three share, the eliminated too |
-| Q6 | En passant | Only on the very next move, as in our 4 Player. | Every opponent may do it until the pawn's owner moves again |
-| Q7 | 5 and 6 players on a phone (not needed for T1) | Decide after 3 players works on the phone; the likely answer is zoom. | A stretched, not regular drawing; tablet / web only |
-| Q8 | A's move opens C's king to B, and B moves before C | The king cannot be captured; C answers at its own turn, as in our 4 Player. | B captures the king and C is eliminated on the spot (Green Chess) |
+| # | Question | Answer | Status | Not chosen / alternatives |
+|---|---|---|---|---|
+| Q1 | A bishop, a queen moving diagonally or a capturing pawn at the centre | Continues into any other half, chosen by the mover (3 players: either of the two; 5: any of 4; 6: any of 5), always on the same colour. "Same colour" holds for diagonal moves only: the queen's orthogonal moves follow the rook rule and change colour as usual. | USER DECISION 2026-12-23 | (a) with 5 / 6 players only the 2 nearest same-colour paths; (b) Dekle: the bishop changes colour at the centre |
+| Q2 | A stalemated player | With 3 or more active players: the turn is skipped, the player plays again when a move exists. With 2 left: draw. | USER DECISION 2026-12-23 | (a) eliminated, as in our 4 Player; (b) the whole game is a draw |
+| Q3 | The grey king | Captured like any grey piece. | USER DECISION 2026-12-23 | Stays for ever as a wall |
+| Q4 | King and queen at the start | Queen d1, king e1 for every player, each in their own half. | USER DECISION 2026-12-23 | King d1, queen e1 for everybody |
+| Q5 | Draws | Threefold repetition, 50 full rounds without a capture or a pawn move, or kings only: the players still active share first place. | USER DECISION 2026-12-23 | (a) only a move limit, as in 4 Player; (b) all three share, the eliminated too |
+| Q6 | En passant | Only the player who moves immediately after the double step, as in our 4 Player. | USER DECISION 2026-12-23 | Every opponent may do it until the pawn's owner moves again |
+| Q7 | 5 and 6 players on a phone (not needed for T1) | **Open** until the 3-player game works. Proposed then: decide on the phone, likely zoom. | QUESTION FOR THE USER | A stretched, not regular drawing; tablet / web only |
+| Q8 | A third player's move exposes a king, and the attacker moves before its owner | The king is not captured; its owner must answer the check on their turn (mate if they cannot), as in our 4 Player (`isCapturable`: "a king can never be captured"). | USER DECISION 2026-12-23 | The attacker captures the king and its owner is eliminated on the spot (Green Chess) |
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
