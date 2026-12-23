@@ -1,6 +1,7 @@
 # Multi-seat chess on fused half-boards (3 players, then 5 and 6): spec (v1)
 
-Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. No rules engine, no screen, no bot, no backend yet.**
+Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
+No screen, no bot, no backend yet.**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -10,7 +11,7 @@ cells, 5 make a decagon of 160, 6 a dodecagon of 192. Normal chess pieces and mo
 eliminated player's pieces turn grey and stay as inert obstacles that can be captured. **New:** the board geometry and, in T1, a rules engine on it.
 **Reused as ideas, not as code:** the turn-passing of our 4 Player Chess (mate is decided when the mated player's turn arrives:
 `src/logic/fourPlayer/elimination.ts`). **Independent of everything else:** it is a mode of its own, combinable with no other variant (960, Fog, Duck,
-4 Player, Chaturaji, Bughouse...), and it has no points. Until T1 nothing in the app imports it: no `GameVariant`, no menu entry.
+4 Player, Chaturaji, Bughouse...), and it has no points. Until the screens (T3) nothing in the app imports it: no `GameVariant`, no menu entry.
 
 **User decisions (2026-12-22):** fused half-boards; last player standing wins; eliminated pieces grey, inert, capturable; first 3 players, then 5 and 6.
 **User decisions (2026-12-23):** every proposal of section 10 except Q7, which stays open; each is marked "USER DECISION 2026-12-23" where its rule stands.
@@ -198,4 +199,22 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine for 3 seats (pure, with the positions of section 9). T2 bot. T3 Local screens. T4 backend mirror and online rooms. T5 the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 bot. T3 Local screens. T4 backend mirror and online rooms. T5 the same with 5 and 6 seats.
+
+## 12. The engine (built in T1)
+
+`src/logic/multiSeat/`: `state.ts` (state, start, position string), `moves.ts` (moves, attacks, castling, move string), `game.ts` (turns, elimination, results), `index.ts`. No import from outside
+the folder, plain-JSON immutable state, so T4 can mirror it unchanged. `startGame(3)`, `legalMoves`, `findMove(state, text)`, `playMove`, `removeSeat(state, seat, 'resignation' | 'timeout')`.
+
+- **Move string**: `0d2-0d4`; promotion `1b2-1b1=Q`; castling is the king's move, `0e1-0g1`. The branch taken at the centre is the half of the target cell (`0b2-1c3` or `0b2-2c3`):
+  a piece reaches a cell by one route only (tested in T0), so from + to is never ambiguous.
+- **Position string** (like a FEN): `<placement> <turn> <castling> <ep> <eliminated> <quiet>`. Halves of seat 0, 1, 2 separated by `|`, ranks 4 to 1 by `/`, files a-h by `,`: a piece is its owner
+  and its letter (`0K`), a number is that many empty cells. Castling by corner (`0a0h1a`), the skipped cell (`1d3`), the eliminated in order with the cause (`2m1r`; m = mate, r = resigned,
+  t = time), turns since the last pawn move, capture or elimination. `-` = none. Each position has one spelling. Like a FEN it does not hold the repetition history.
+- **How two rules of the spec are applied.** (1) En passant waits for the next *move*: when the next player is stalemated (passes), is mated or resigns instead of moving, the one after may
+  capture (section 3.11 "the player who moves immediately after"; HOUSE does the same). Nobody captures their own pawn that way. (2) When several ends fall together: mate, then stalemate with
+  two left, then threefold, then the 50 rounds.
+- **Two seats** exist for the tests only: ordinary chess, so there seat 1's king starts on its own d1 (= e8). Q4 holds for every real game.
+- **Proof**: with 2 seats equal to chess.js at every ply of seeded random games and to the published perft numbers (`multiSeatOracle.test.ts`); with 3, 5 and 6 seats equal to a second, naive
+  generator, unchanged by turning the board, and every position of section 9 (`multiSeatRules.test.ts`). Perft from the start with 3 seats: 20 / 400 / 8000 / 178080.
+  Mutants: `scripts/mutation/configs/multiseat-t1-engine.config.cjs`.
