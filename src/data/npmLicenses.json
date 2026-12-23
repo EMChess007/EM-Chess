@@ -980,7 +980,7 @@
  },
  {
   "name": "boolbase",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "ISC"
  },
  {
@@ -1155,7 +1155,7 @@
  },
  {
   "name": "css-select",
-  "version": "5.2.2",
+  "version": "7.0.0",
   "license": "BSD-2-Clause"
  },
  {
@@ -1220,22 +1220,22 @@
  },
  {
   "name": "dom-serializer",
-  "version": "2.0.0",
+  "version": "3.2.0",
   "license": "MIT"
  },
  {
   "name": "domelementtype",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "license": "BSD-2-Clause"
  },
  {
   "name": "domhandler",
-  "version": "5.0.3",
+  "version": "6.0.1",
   "license": "BSD-2-Clause"
  },
  {
   "name": "domutils",
-  "version": "3.2.2",
+  "version": "4.1.2",
   "license": "BSD-2-Clause"
  },
  {
@@ -1280,7 +1280,7 @@
  },
  {
   "name": "entities",
-  "version": "4.5.0",
+  "version": "9.0.0",
   "license": "BSD-2-Clause"
  },
  {
@@ -1790,6 +1790,11 @@
  },
  {
   "name": "lru-cache",
+  "version": "10.4.3",
+  "license": "ISC"
+ },
+ {
+  "name": "lru-cache",
   "version": "5.1.1",
   "license": "ISC"
  },
@@ -2015,7 +2020,7 @@
  },
  {
   "name": "nth-check",
-  "version": "2.1.1",
+  "version": "3.0.1",
   "license": "BSD-2-Clause"
  },
  {
@@ -2120,7 +2125,7 @@
  },
  {
   "name": "plist",
-  "version": "3.1.1",
+  "version": "5.2.2",
   "license": "MIT"
  },
  {

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -97,7 +98,34 @@ describe('what the zero depends on', () => {
     expect(cssWhat).toBe(1);
   });
 
-  it('css-select 5 (react-native-svg 15, its "react-native-svg/css" entry) still selects with the overridden css-what 8 (an ESM-only major), and the app never imports that entry', async () => {
+  it('command #86: css-select (for domutils) and plist are pinned at a fixed major, jsdom is one that asks for the fixed parse5, and the lock holds no vulnerable copy', () => {
+    // the advisories: domutils <= 4.0.2 (css-select <= 6.0.0 asks for it), plist < 5.0.1, parse5 7.0.0 - 8.1.0 (jsdom 20.0.0 - 27.0.0 asks for it)
+    // css-select is the pin, not domutils: css-select 5 calls functions that domutils 4 no longer exports (isTag), so only the pair 7 + 4 works
+    expect(pkg.overrides?.['css-select']).toBe('^7.0.0');
+    expect(pkg.overrides?.domutils).toBeUndefined();
+    expect(pkg.overrides?.plist).toBe('^5.2.2');
+    expect(pkg.devDependencies.jsdom).toBe('^27.4.0');
+    const versions = (name: string) => Object.entries(lock.packages).filter(([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`)).map(([, entry]) => entry.version);
+    expect(versions('domutils')).toHaveLength(1);
+    expect(versions('domutils')[0]).toMatch(/^4\.[1-9]\d*\.\d+$/);
+    expect(versions('plist')).toHaveLength(1);
+    expect(versions('plist')[0]).toMatch(/^5\.([2-9]|[1-9]\d+)\.\d+$/);
+    expect(versions('parse5')).toHaveLength(1);
+    expect(versions('parse5')[0]).toMatch(/^8\.(1\.[1-9]\d*|([2-9]|[1-9]\d+)\.\d+)$/);
+  });
+
+  it('simple-plist 1.3 (xcode <- @expo/config-plugins, CommonJS) still reads and writes a property list with the overridden plist 5 (an ESM-only major)', () => {
+    // resolved the way Expo's prebuild does it: from the installed CommonJS package, with a plain require
+    const simplePlist = createRequire(join(root, 'node_modules/xcode/lib/pbxProject.js'))('simple-plist') as { parse(text: string): unknown; stringify(value: unknown): string };
+    const info = { CFBundleName: 'EM & Chess <1>', UILaunchCount: 3, Ratio: 0.5, Flag: true, Off: false, List: ['a', 'b'], Nested: { Key: 'value' } };
+    const text = simplePlist.stringify(info);
+    expect(text).toContain('<key>CFBundleName</key>');
+    expect(text).toContain('<string>EM &amp; Chess &lt;1&gt;</string>');
+    expect(text).toContain('<integer>3</integer>');
+    expect(simplePlist.parse(text)).toEqual(info);
+  });
+
+  it('the overridden css-select 7 (react-native-svg 15 asks for 5, in its "react-native-svg/css" entry) selects with css-what 8 and domutils 4, and the app never imports that entry', async () => {
     const { selectAll, is } = await import('css-select');
     const { Document, Element } = await import('domhandler');
     const a = new Element('rect', { class: 'a' });
@@ -112,6 +140,30 @@ describe('what the zero depends on', () => {
     expect(selectAll('svg > rect.a', doc)).toEqual([a]);
     expect(selectAll('[class=a], svg rect + rect', doc)).toEqual([a, b]);
     expect(is(b, 'rect:not(.a)')).toBe(true);
+    // the way react-native-svg/css calls it: the DEFAULT export, loaded with require, over its own { tag, props, children, parent } nodes through its own adapter
+    type Node = { tag: string; props: Record<string, string>; children: Node[]; parent: Node | null };
+    const node = (tag: string, props: Record<string, string>, children: Node[] = []): Node => {
+      const made: Node = { tag, props, children, parent: null };
+      for (const child of children) child.parent = made;
+      return made;
+    };
+    const adapter = {
+      isTag: (n: Node) => typeof n === 'object',
+      getParent: (n: Node) => n.parent,
+      getChildren: (n: Node) => n.children,
+      getSiblings: (n: Node) => n.parent?.children ?? [],
+      getName: (n: Node) => n.tag,
+      getText: () => '',
+      getAttributeValue: (n: Node, name: string) => n.props[name],
+      hasAttrib: (n: Node, name: string) => name in n.props,
+      removeSubsets: (nodes: Node[]) => nodes,
+    };
+    const cssSelect = (createRequire(join(root, 'node_modules/react-native-svg/package.json'))('css-select') as { default(query: string, nodes: Node[], options: unknown): Node[] }).default;
+    const style = node('style', {});
+    const filled = node('rect', { fill: 'red' });
+    const svgAst = [node('svg', {}, [style, node('g', {}, [filled])])];
+    expect(cssSelect('style', svgAst, { xmlMode: true, adapter }).map((n) => n === style)).toEqual([true]);
+    expect(cssSelect('*[color], *[fill], *[stroke]', svgAst, { xmlMode: true, adapter }).map((n) => n === filled)).toEqual([true]);
     // the css entry (the only code that loads css-select) is not part of the app: no source file imports it
     const sources: string[] = [];
     const walk = (dir: string) => {
