@@ -2103,6 +2103,19 @@ See the backend TESTING.md section 43 and BUGHOUSE_SPEC.md section 9.
 - **The rule.** The phone (`useE2eOnlineGameReport`, beacon channel `online-game`), the opponent and the spectator (`scripts/android/capablanca-opponent.mjs`) each list every applied move with its ply, FEN and time; `lib/plyCompare.mjs` wants the same start, the same FEN at every common ply, and every client at the game's ply (`androidPlyCompare.test.ts`). A failure prints the three lists. The opponent is paused (control file `pause` / `go`) from the castling until the rejoin has been compared; its held move must then reach the phone.
 - **Can the app miss a move at a rejoin?** Not the position: the server seats the socket and answers with the snapshot in one step, so a move is in the snapshot or follows the answer on the same socket (420 rejoins against a private local backend with the move sent 10 ms before to 10 ms after the request: 0 wrong positions; both cases occurred). What WAS wrong: a capture that arrived right behind the answer, before the snapshot was drawn, was read on the old position and missing from the captured row; fixed (`fenRef` is set with the snapshot) with the rendered "DURING" test in `capablancaOnline.dom.test.tsx`.
 
+## 56. Command #86: security-audit red on `master` from new advisories (branch `fix/security-audit-dec22`)
+
+- **What was red.** `npm audit` on `2d03bbb`: 18 high, but only three packages were vulnerable themselves; the rest was propagation through `@expo/*`, `expo` and `react-native-svg`. New advisories, no commit of ours. Backend `main` `d1929f4`: 0.
+
+| Package | Was | Now | How |
+|---|---|---|---|
+| `parse5` (GHSA-wp8c-jm64-5g84) | 7.3.0 | 8.1.1 | direct dev dependency upgraded: `jsdom` 26.1.0 -> 27.4.0 (tests only) |
+| `plist` (GHSA-rwwr-mcmf-whxp) | 3.1.1 | 5.2.2 | `overrides` `plist` `^5.2.2` (`simple-plist` 1.3.1, the newest stable, still asks for 3; prebuild only) |
+| `domutils` (six advisories, e.g. GHSA-42h4-gpjh-8xhf) | 3.2.2 | 4.1.2 | `overrides` `css-select` `^7.0.0` (`react-native-svg` 15.16 asks for 5; only its unused `/css` entry loads it) |
+
+- **Do not pin `domutils` alone.** `css-select` 5 with `domutils` 4 fails with `adapter.isTag is not a function`; `securityAudit.test.ts` pins the pair, and exercises `simple-plist` and `css-select` the way their parents call them.
+- **Proof.** `expo prebuild --no-install` in two temporary copies (old lock / new lock): the `android` folders are identical file by file; the `ios` ones differ only in one randomly generated Xcode id (the Sentry build phase). All 68 rendered (`dom`) test files pass on jsdom 27, and `expo export --platform android` builds.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.
