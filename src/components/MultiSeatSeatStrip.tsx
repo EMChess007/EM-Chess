@@ -1,0 +1,107 @@
+import { memo } from 'react';
+import { StyleSheet, View, type StyleProp, type TextStyle } from 'react-native';
+// Three cards side by side: as on the 4 Player strip the text grows only a little with the system font scale, and it wraps rather than being cut.
+import { DenseText as Text } from './AppText';
+import { useNowValue } from './NowClock';
+import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
+import { seatOf, typeOf } from '../logic/multiSeat';
+import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES } from '../logic/multiSeatBoardView';
+import { isRunning, remainingMs } from '../logic/multiSeatClock';
+import { capturedBy, materialOf, seatStatus, type CapturedPiece, type LocalGame } from '../logic/multiSeatGame';
+import { seatStatusText } from '../logic/multiSeatUi';
+import { CLOCK_TENTHS_BELOW_MS, formatClock, shownClockMs } from '../logic/time';
+import type { PieceShapeType } from './pieceArt';
+import PieceIcon from './PieceIcon';
+
+const SHAPE_OF_TYPE: readonly PieceShapeType[] = ['p', 'p', 'n', 'b', 'r', 'q', 'k'];
+const TYPE_NAMES = ['', 'pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
+const GREY = '#8f8f8f';
+const CAPTURED_SIZE = 14;
+
+type SeatGame = Pick<LocalGame, 'state' | 'clock' | 'log'>;
+
+/** One seat's time. It alone subscribes to the clock instant (NowClock), so a tick re-renders this text and nothing else. */
+function SeatTime({ game: { state, clock }, seat, style, lowStyle }: { game: SeatGame; seat: number; style: StyleProp<TextStyle>; lowStyle: StyleProp<TextStyle> }) {
+  const running = isRunning(clock, state, seat);
+  const text = useNowValue((now) => formatClock(shownClockMs((instant) => remainingMs(clock, state, seat, instant), running ? clock.since : null, now)));
+  const low = useNowValue((now) => running && remainingMs(clock, state, seat, now) < CLOCK_TENTHS_BELOW_MS);
+  return (
+    <Text testID={`seat-time-${seat}`} style={[style, low && lowStyle]}>
+      {text}
+    </Text>
+  );
+}
+
+const describeCaptured = (captured: readonly CapturedPiece[]): string =>
+  captured.map(({ piece, grey }) => `${grey ? 'grey ' : ''}${MULTI_SEAT_NAMES[seatOf(piece)]} ${TYPE_NAMES[typeOf(piece)]}`).join(', ');
+
+/**
+ * One card per seat (command #89): colour and name, the material it still has on the board, its time, what it is doing (to move, in check, skipped, eliminated and why) and what it has
+ * captured, each piece in its owner's colour, grey when the owner was already out. Drawn inside a `NowProvider`; memoized on the game, so only a move re-renders the cards.
+ */
+function MultiSeatSeatStrip({ game }: { game: SeatGame }) {
+  const colors = useAppColors();
+  const styles = createStyles(colors);
+  const { state, clock, log } = game;
+  return (
+    <View style={styles.strip}>
+      {Array.from({ length: state.seats }, (_, seat) => {
+        const status = seatStatus(game, seat);
+        const out = status.kind === 'eliminated';
+        const current = !state.result && state.turn === seat;
+        const material = materialOf(state, seat);
+        const captured = capturedBy(log, seat);
+        return (
+          <View
+            key={seat}
+            testID={`seat-${seat}`}
+            accessibilityLabel={`${MULTI_SEAT_NAMES[seat]}, ${seatStatusText(status)}${out ? '' : `, material ${material}`}${captured.length > 0 ? `, captured ${describeCaptured(captured)}` : ''}`}
+            style={[styles.card, current && { borderColor: MULTI_SEAT_COLORS[seat], borderWidth: 2, backgroundColor: colors.background }, out && styles.out]}
+          >
+            <View style={styles.topRow}>
+              <View style={[styles.dot, { backgroundColor: out ? GREY : MULTI_SEAT_COLORS[seat] }]} />
+              <Text style={styles.name}>{MULTI_SEAT_NAMES[seat]}</Text>
+              {!out && (
+                <Text testID={`seat-material-${seat}`} style={styles.material}>
+                  {material}
+                </Text>
+              )}
+            </View>
+            {clock.enabled && <SeatTime game={game} seat={seat} style={styles.time} lowStyle={styles.timeLow} />}
+            <Text testID={`seat-status-${seat}`} style={[styles.status, status.kind === 'check' && styles.check]}>
+              {seatStatusText(status)}
+            </Text>
+            <View style={styles.captured} testID={`seat-captured-${seat}`}>
+              {captured.map(({ piece, grey }, i) => (
+                <View key={i} style={styles.capturedPiece}>
+                  <PieceIcon type={SHAPE_OF_TYPE[typeOf(piece)]} ink={{ fill: grey ? GREY : MULTI_SEAT_COLORS[seatOf(piece)], outline: 'rgba(0,0,0,0.85)' }} size={CAPTURED_SIZE} />
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export default memo(MultiSeatSeatStrip);
+
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
+    strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 6, alignSelf: 'stretch' },
+    card: { flex: 1, gap: 1, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+    out: { opacity: 0.6 },
+    topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+    name: { flexGrow: 1, flexShrink: 1, fontSize: 13, fontWeight: '700', color: colors.text },
+    material: { fontSize: 13, fontWeight: '800', color: colors.text },
+    time: { fontSize: 18, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+    timeLow: { color: colors.danger },
+    status: { fontSize: 11, color: colors.textSecondary },
+    check: { color: colors.danger, fontWeight: '700' },
+    // The first line of captures has its place from the start, so a capture does not push the board down.
+    captured: { flexDirection: 'row', flexWrap: 'wrap', minHeight: CAPTURED_SIZE },
+    capturedPiece: { marginRight: -5 },
+  });
+}

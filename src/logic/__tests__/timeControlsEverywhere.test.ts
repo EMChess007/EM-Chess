@@ -75,7 +75,8 @@ describe('every screen that picks a control renders the one list', () => {
     // Bots + Local + Engine vs Engine (one step), 4-seat local and Crazy Bughouse local: three LOCAL steps in App. Everything online picks its control on the Online card's own screens: Quick Match
     // (every game, the 4 Player Variations too), Challenge a Friend, Tournaments - the old per-game online steps are gone (command #35).
     // + the From Position step (command #50: Local or vs Bot from the Board Editor's FEN) = 4; it is the same shared picker, with no exclusion.
-    expect((app.match(/<TimeControlSelectScreen/g) ?? []).length).toBe(4);
+    // + the local 3 Player Chess step (command #89) = 5, the same picker again.
+    expect((app.match(/<TimeControlSelectScreen/g) ?? []).length).toBe(5);
     for (const gone of ['fourPlayerOnlineTimeControl', 'bughouseOnlineTimeControl', 'bughouseRoomTimeControl']) expect(app, gone).not.toContain(gone);
   });
 

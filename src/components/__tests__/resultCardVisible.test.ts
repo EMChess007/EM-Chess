@@ -21,7 +21,8 @@ describe('the result card is brought into view', () => {
     ['src/screens/FourPlayerGameScreen.tsx', /resultShown=\{!!game\.result\}/],
     ['src/screens/FourPlayerOnlineGameScreen.tsx', /resultShown=\{!!view\.gameOver\}/],
     ['src/screens/FourPlayerSpectatorScreen.tsx', /resultShown=\{!!view\.gameOver\}/],
-  ])('%s tells the body when its result card is there (4 Player Chess, Giveaway and Chaturaji)', (file, pattern) => {
+    ['src/screens/MultiSeatGameScreen.tsx', /resultShown=\{!!state\.result\}/],
+  ])('%s tells the body when its result card is there (4 Player Chess, Giveaway and Chaturaji; 3 Player Chess)', (file, pattern) => {
     expect(read(file)).toMatch(pattern);
   });
 

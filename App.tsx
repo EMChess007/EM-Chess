@@ -23,7 +23,10 @@ import BotSetupChessFlowScreen from './src/screens/BotSetupChessFlowScreen';
 import ChallengeScreen from './src/screens/ChallengeScreen';
 import DailyPuzzleScreen from './src/screens/DailyPuzzleScreen';
 import DiagnosticLogsScreen from './src/screens/DiagnosticLogsScreen';
+import MultiSeatGameScreen from './src/screens/MultiSeatGameScreen';
 import MultiSeatPreviewScreen from './src/screens/MultiSeatPreviewScreen';
+import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE } from './src/logic/multiSeatUi';
+import { restoreMultiSeatViewSetting } from './src/logic/multiSeatViewSettings';
 import PieceGalleryScreen from './src/screens/PieceGalleryScreen';
 import EngineSelectScreen from './src/screens/EngineSelectScreen';
 import EngineVsEngineGameScreen from './src/screens/EngineVsEngineGameScreen';
@@ -206,6 +209,9 @@ type Screen =
   // Crazy Bughouse FRIEND ROOMS (W6, moved to Challenge a Friend by command #35): Create Challenge -> a room; Join by Code (or an invite link) -> the room.
   | { name: 'bughouseRoom'; token: string; mode: BughouseRoomMode }
   | { name: 'bughouseOnlineGame'; token: string; match: BugMatchFoundPayload; timeControl: TimeControl; resume: boolean }
+  // 3 Player Chess (command #89): local only, a mode of its own - nobody to choose per seat yet, so the time control comes first.
+  | { name: 'threePlayerTimeControl' }
+  | { name: 'threePlayerGame'; timeControl: TimeControl }
   | { name: 'themeSelect' }
   | { name: 'streak' }
   | { name: 'puzzleRush'; themeFilter?: string[] }
@@ -333,6 +339,7 @@ export default function App() {
     });
     restoreCustomEngines();
     restoreSoundSetting();
+    restoreMultiSeatViewSetting();
     restoreCustomThemes();
     restoreActiveThemes();
     restoreColorSchemeMode().finally(() => setThemeReady(true));
@@ -478,6 +485,7 @@ export default function App() {
         onFourPlayerGiveaway={() => setScreen({ name: 'fourPlayerSetup', variant: 'giveaway', seats: defaultSeatConfig() })}
         onChaturaji={() => setScreen({ name: 'fourPlayerSetup', variant: 'chaturaji', seats: defaultSeatConfig() })}
         onBughouse={() => setScreen({ name: 'bughouseSetup', seats: presetSeatConfig('solo') })}
+        onThreePlayer={() => setScreen({ name: 'threePlayerTimeControl' })}
         fourPlayerResumeVariant={fourResume ? fourVariantOf(fourResume.match) : undefined}
         onFourPlayerResume={
           fourResume && authSession?.token === fourResume.token
@@ -1116,6 +1124,16 @@ export default function App() {
     );
   } else if (screen.name === 'fourPlayerGame') {
     content = <FourPlayerGameScreen variant={screen.variant} seats={screen.seats} timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
+  } else if (screen.name === 'threePlayerTimeControl') {
+    content = (
+      <TimeControlSelectScreen
+        subtitle={`${THREE_PLAYER_TITLE} · ${THREE_PLAYER_SUBTITLE}`}
+        onSelect={(timeControl) => setScreen({ name: 'threePlayerGame', timeControl })}
+        onBack={() => setScreen({ name: 'playModeSelect' })}
+      />
+    );
+  } else if (screen.name === 'threePlayerGame') {
+    content = <MultiSeatGameScreen timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
   } else if (screen.name === 'bughouseSetup') {
     const { seats } = screen;
     content = (
