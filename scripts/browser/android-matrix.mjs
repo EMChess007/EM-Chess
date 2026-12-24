@@ -488,6 +488,7 @@ async function selfTest() {
     expect('a board cell under a layer (the rotate overlay) is not judged', !kinds(await run('<div aria-label="a1" style="position:absolute;left:10px;top:10px;width:12px;height:12px">.</div><div style="position:fixed;inset:0;background:#000a"></div>', { boardKind: 'twoPlayer' })).has('board-cell'));
     expect('a board cell inside an exempt thumbnail is not judged', !kinds(await run('<div data-testid="thumb-B"><div aria-label="a1" style="width:12px;height:12px">.</div></div>', { boardKind: 'twoPlayer' })).has('board-cell'));
     expect('a board cell under its minimum is reported', kinds(await run('<div aria-label="a1" style="width:12px;height:12px">.</div>', { boardKind: 'twoPlayer' })).has('board-cell'));
+    expect('a cell of the multi-seat board ("0e4") under its minimum is reported', kinds(await run('<div aria-label="0e4, Red pawn" style="width:18px;height:18px">.</div>', { boardKind: 'multiSeat' })).has('board-cell'));
     expect('a board cell at its minimum is fine', !kinds(await run('<div aria-label="a1" style="width:24px;height:24px">.</div>', { boardKind: 'twoPlayer' })).has('board-cell'));
 
     // the move list check (command #32): a number and its move share one line

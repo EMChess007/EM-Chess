@@ -61,7 +61,8 @@ export function pageChecks(opts) {
     return null;
   };
   // A board square answers to the board's own minimum cell (below), not to the 44 dp target rule.
-  const squareLabel = /^[a-n](1[0-4]|[1-9])(,|$)/;
+  // ("0e4": the multi-seat board names the half of a cell first, command #88)
+  const squareLabel = /^\d?[a-n](1[0-4]|[1-9])(,|$)/;
   /** Under a modal or another layer: its centre point belongs to an unrelated element. Such an element is not on screen for the person, so it is not judged here. */
   // A window-sized layer that dims what is under it (a dialog's overlay, the Bughouse size gate's "rotate the device" overlay: positioned, covering the window, a background at least 40 % opaque)
   // hides everything outside it, including what lies beyond the window's edge. react-native-web does not render accessibilityViewIsModal as aria-modal, so the layer is found by what it is.

@@ -14,6 +14,8 @@ interface DiagnosticLogsScreenProps {
   onBack: () => void;
   /** Opens the Piece gallery (command #27d). */
   onOpenPieceGallery: () => void;
+  /** Opens the 3-player board preview (command #88). */
+  onOpenMultiSeatPreview: () => void;
 }
 
 /**
@@ -23,7 +25,7 @@ interface DiagnosticLogsScreenProps {
  * deliberately not hidden behind a secret gesture either — a small, plainly-labelled link is
  * enough, and one less thing to explain over chat when asking for a screenshot of this screen.
  */
-export default function DiagnosticLogsScreen({ onBack, onOpenPieceGallery }: DiagnosticLogsScreenProps) {
+export default function DiagnosticLogsScreen({ onBack, onOpenPieceGallery, onOpenMultiSeatPreview }: DiagnosticLogsScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [logs, setLogs] = useState(getDiagnosticLog);
@@ -84,6 +86,9 @@ export default function DiagnosticLogsScreen({ onBack, onOpenPieceGallery }: Dia
         </Pressable>
         <Pressable style={styles.button} onPress={onOpenPieceGallery} testID="open-piece-gallery">
           <Text style={styles.buttonText}>Piece gallery</Text>
+        </Pressable>
+        <Pressable style={styles.button} onPress={onOpenMultiSeatPreview} testID="open-multi-seat-preview">
+          <Text style={styles.buttonText}>3-player board</Text>
         </Pressable>
       </View>
       {probing && <TextFitProbe onDone={handleProbeDone} />}
