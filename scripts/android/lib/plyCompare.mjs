@@ -26,6 +26,19 @@ export function fenAtPly(client, ply) {
   return client?.moves?.find((m) => m.ply === ply)?.fen ?? null;
 }
 
+/**
+ * Command #88b: is the board the phone reports (`board` = the latest state of its board channel) a board of THIS game? `server` = the opponent's list (the server's own start and FENs). The
+ * position is looked up at the ply its own FEN counts, so a move made in between is no disagreement; a board of an earlier game, or none, is one. Returns { ok, why }.
+ */
+export function gameBoardVerdict(board, server) {
+  if (lastPly(server) < 0) return { ok: false, why: 'the server has named no start position yet' };
+  if (typeof board?.fen !== 'string') return { ok: false, why: 'the board has reported no position since this game was opened' };
+  const ply = fenPly(board.fen) - fenPly(server.startFen);
+  const expected = fenAtPly(server, ply);
+  if (board.fen === expected) return { ok: true, why: `the server's position at ply ${ply}` };
+  return { ok: false, why: `the board draws "${board.fen}", the server's position at ply ${ply} is ${expected === null ? 'not known' : `"${expected}"`} (start "${server.startFen}")` };
+}
+
 /** What is wrong inside ONE client: a ply missing from its list, a FEN whose own move counter is not that ply's, a shown position that is not the last listed one. */
 function ownIssues(name, client) {
   const issues = [];

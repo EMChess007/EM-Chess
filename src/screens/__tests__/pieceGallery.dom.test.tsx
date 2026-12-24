@@ -24,7 +24,7 @@ afterEach(() => {
 describe('Diagnostics', () => {
   it('shows the build identifier and a Piece gallery button that opens the gallery', () => {
     const open = vi.fn();
-    render(<DiagnosticLogsScreen onBack={() => undefined} onOpenPieceGallery={open} />);
+    render(<DiagnosticLogsScreen onBack={() => undefined} onOpenPieceGallery={open} onOpenMultiSeatPreview={() => undefined} />);
     expect(screen.getByTestId('build-id').textContent).toBe('build abc1234 · 2026-10-30 14:45 UTC');
     fireEvent.click(screen.getByTestId('open-piece-gallery'));
     expect(open).toHaveBeenCalledTimes(1);

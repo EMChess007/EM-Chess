@@ -46,7 +46,7 @@ import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
-import { comparePlies, fenAtPly, lastPly, moveListLines } from './lib/plyCompare.mjs';
+import { comparePlies, fenAtPly, gameBoardVerdict, lastPly, moveListLines } from './lib/plyCompare.mjs';
 import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -168,7 +168,7 @@ async function failureEvidence(dev, name, firstResult, firstLostTap = 0) {
     const changeText = { same: 'same', harness: 'restarted BY THE HARNESS (its own am start: not a crash)', changed: 'CHANGED (not started by the harness: the app crashed or was killed)' }[change];
     log(`  EVIDENCE ${name}: app pid ${pid ?? 'none'}, at the start of the slice ${sliceStartPid ?? 'none'} -> ${changeText}; pids the harness started: ${(dev.harnessPids ?? []).join(', ') || 'none'}; relaunches by the harness so far: ${relaunches}`);
     // the last state each board channel reported to the beacon, and how old it is (command #62c: the premove scenario waited 60 s on a start position while the screen showed 1. d4)
-    for (const [channel, entry] of dev.beacon?.channels ?? []) log(`  EVIDENCE ${name}: beacon ${channel}: fen ${entry.state?.fen ?? '-'}, reported ${Math.round((Date.now() - entry.at) / 1000)} s ago (report #${entry.seq})`);
+    for (const [channel, entry] of dev.beacon?.channels ?? []) log(`  EVIDENCE ${name}: beacon ${channel}: fen ${entry.state?.fen ?? '-'}, window ${entry.state?.win ? `${entry.state.win.w}x${entry.state.win.h} dp` : '-'}, reported ${Math.round((Date.now() - entry.at) / 1000)} s ago (report #${entry.seq}, the app's #${entry.n ?? '?'}, ${dev.beacon.dropped.get(channel) ?? 0} late dropped)`);
     try {
       const resumed = dev.sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -3', { timeout: 20_000 });
       log(`  EVIDENCE ${name}: resumed: ${String(resumed).trim().replace(/\s+/g, ' ').slice(0, 260)}`);
@@ -1041,14 +1041,24 @@ function readRotation(dev) {
   return { win: parseWindowRotation(winText), input: parseInputRotation(inputText), winText, inputText };
 }
 
-/** Reads until the judge says `want` (or the bound runs out); returns the last reading with its verdict. `appWindow()`: the app's window now, or null. */
-async function waitForRotation(dev, want, appWindow, boundMs = 20_000) {
+/**
+ * Reads until the judge says `want` (or the bound runs out); returns the last reading with its verdict. `channel`: the board whose latest report gives the app's own window, or null (no board:
+ * Home). `boardOf(state)` (command #88b, an online game): a second condition on that same report, "it is this game's board" ({ ok, why }); the wait ends when BOTH hold.
+ * Every wait prints one line: how long of its bound it took, and the SOURCE and AGE of the report it judged (command #88b: a red run could not say where "360x640 dp" had come from).
+ */
+async function waitForRotation(dev, want, channel, label, { boundMs = 20_000, boardOf = () => ({ ok: true, why: '' }) } = {}) {
   const t0 = Date.now();
   for (;;) {
     const reading = readRotation(dev);
-    const app = appWindow();
+    const state = channel === null ? null : dev.beacon.get(channel);
+    const app = state?.win ?? null;
     const verdict = judgeRotation(want, reading.win, reading.input, app);
-    if (verdict.ok || Date.now() - t0 > boundMs) return { ...reading, app, verdict, afterMs: Date.now() - t0 };
+    const board = boardOf(state);
+    if ((verdict.ok && board.ok) || Date.now() - t0 > boundMs) {
+      const afterMs = Date.now() - t0;
+      log(`  EVIDENCE ${label}: waited ${afterMs} ms (bound ${boundMs}) for ${want}: ${verdict.ok ? 'yes' : 'NO'} (${verdict.why})${board.why ? `; this game's board: ${board.ok ? 'yes' : 'NO'} (${board.why})` : ''}; read from ${channel === null ? 'Android only' : dev.beacon.describe(channel)}`);
+      return { ...reading, app, verdict, board, afterMs };
+    }
     await sleep(500);
   }
 }
@@ -1107,8 +1117,7 @@ async function capablancaLandscape2p(dev) {
     await openLocalRow(dev, 'capablanca', 'Capablanca');
     const state = await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > 50, 40_000);
     if (!state) issues.push(`the Capablanca board reported no state with a rectangle; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`);
-    const appWindow = () => dev.beacon.get('state-board-2p')?.win ?? null;
-    const during = await waitForRotation(dev, 'landscape', appWindow);
+    const during = await waitForRotation(dev, 'landscape', 'state-board-2p', name);
     if (!during.verdict.ok) {
       issues.push(`with the Capablanca game open the screen is not landscape: ${during.verdict.why}`);
       log(`  EVIDENCE ${name}: game open, after ${during.afterMs} ms: ${rotationEvidence(during.win, during.input, during.app)}`);
@@ -1118,7 +1127,7 @@ async function capablancaLandscape2p(dev) {
     }
     await dev.snapshot('capablanca-landscape');
     await toHome(dev);
-    const after = await waitForRotation(dev, 'portrait', () => null);
+    const after = await waitForRotation(dev, 'portrait', null, name);
     if (!after.verdict.ok) {
       issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
       log(`  EVIDENCE ${name}: Home: ${rotationEvidence(after.win, after.input, null)}; dumpsys window displays: ${rawLines(after.winText) || '(no line)'}`);
@@ -1156,8 +1165,7 @@ async function capablancaBot2p(dev) {
     await dev.runSteps([{ text: 'Kiddo' }, { text: 'White' }, { text: '5 min' }]);
     let state = await dev.beacon.waitFor('state-board-2p', (s) => s.rect && s.rect.w > 50 && s.turn === 'w', 40_000);
     if (!state) return record(name, [`the Capablanca bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
-    const appWindow = () => dev.beacon.get('state-board-2p')?.win ?? null;
-    const during = await waitForRotation(dev, 'landscape', appWindow);
+    const during = await waitForRotation(dev, 'landscape', 'state-board-2p', name);
     if (!during.verdict.ok) issues.push(`with the Capablanca bot game open the screen is not landscape: ${during.verdict.why}`);
     // the landscape board settles after the rotation (command #83b): a 10 x 8 board is wider than tall in portrait too, so "w > h" proved nothing; wait for a landscape window and a
     // rectangle that two re-measures have left unchanged (lib/landscapeBoard.mjs)
@@ -1199,7 +1207,7 @@ async function capablancaBot2p(dev) {
       log(`  EVIDENCE capablanca-bot ELO 2400: ${capablancaBotEvidence(m)} (move ${JSON.stringify(strong.lastMove)})`);
     }
     await toHome(dev);
-    const after = await waitForRotation(dev, 'portrait', () => null);
+    const after = await waitForRotation(dev, 'portrait', null, name);
     if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
     record(name, issues, `board ${board().w}x${board().h} px (from the app's beacon)`);
   });
@@ -2025,6 +2033,20 @@ async function checkSamePlies(dev, name, issues, when, atLeast, boundMs = 20_000
   return found.length === 0;
 }
 
+/**
+ * Command #88b: the phone shows THIS online game, in landscape. Both are read from the same report of the board (reported since startCapablancaChallenge / the relaunch forgot the channel): it
+ * draws the server's position at its ply, and the app's window is wider than tall while Android's display is turned. Judged while the game is open, always before it is left.
+ */
+async function checkLandscapeGame(dev, name, issues, when) {
+  const boardOf = (state) => gameBoardVerdict(state, readOpponentState()?.opponent ?? null);
+  const seen = await waitForRotation(dev, 'landscape', 'state-board-2p', `${name}: ${when}`, { boundMs: 25_000, boardOf });
+  if (!seen.verdict.ok) issues.push(`${when} the screen is not landscape: ${seen.verdict.why}`);
+  if (!seen.board.ok) issues.push(`${when} the phone does not show this game: ${seen.board.why}`);
+  if (seen.verdict.ok && seen.board.ok) return;
+  log(`  EVIDENCE ${name}: ${when}: ${rotationEvidence(seen.win, seen.input, seen.app)}; dumpsys window displays: ${rawLines(seen.winText) || '(no line)'}`);
+  log(`  EVIDENCE ${name}: ${when}: the app's orientation log (logcat): ${rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[orientation]" | tail -8 || true', { timeout: 30_000 }) ?? ''), 8) || '(none)'}`);
+}
+
 /** Creates the phone's challenge for `chipLabel` ("Capablanca" / "Capablanca Random") and starts the opponent + spectator; returns the phone's first board state (or throws). */
 async function startCapablancaChallenge(dev, chipLabel) {
   const CH = 'state-board-2p';
@@ -2075,11 +2097,7 @@ async function capablancaOnline(dev) {
     if (!opp) return record(name, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
     if (opp.isCapablanca !== true) issues.push(`the server did not start a Capablanca game: match_found said isCapablanca ${opp.isCapablanca}, isCapablancaRandom ${opp.isCapablancaRandom}`);
     await checkSamePlies(dev, name, issues, 'at the start', 0);
-    const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
-    if (!during.verdict.ok) {
-      issues.push(`with the online Capablanca game open the screen is not landscape: ${during.verdict.why}`);
-      log(`  EVIDENCE ${name}: ${rotationEvidence(during.win, during.input, during.app)}; dumpsys window displays: ${rawLines(during.winText) || '(no line)'}`);
-    }
+    await checkLandscapeGame(dev, name, issues, 'with the online Capablanca game open');
     // command #83b: the same landscape-ready condition as capablancaBot2p ("w > h" holds for a 10 x 8 board in portrait too)
     const ready = await waitLandscapeBoard(dev, CH, name);
     if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
@@ -2130,8 +2148,7 @@ async function capablancaOnline(dev) {
       for (const line of moveListLines(capablancaClients(dev))) log(`  EVIDENCE ${name}: rejoin: ${line}`);
       log(`  EVIDENCE ${name}: the app's rejoin log (logcat): ${rawLines(String(dev.sh('logcat -d -t 6000 | grep -F "[capablanca-online]" | tail -6 || true', { timeout: 30_000 }) ?? ''), 6) || '(none)'}`);
     } else {
-      const again = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
-      if (!again.verdict.ok) issues.push(`after the rejoin the screen is not landscape: ${again.verdict.why}`);
+      await checkLandscapeGame(dev, name, issues, 'after the rejoin');
       const same = await checkSamePlies(dev, name, issues, 'after the rejoin', castledPly);
       // what the BOARD draws is that same position
       const serverFen = fenAtPly(readOpponentState()?.opponent, castledPly);
@@ -2157,8 +2174,7 @@ async function capablancaOnline(dev) {
     if (!opp) return record(crcName, [`the opponent / spectator never reported a start; its state ${JSON.stringify(readOpponentState())}`]);
     if (opp.isCapablancaRandom !== true) issues.push(`the server did not start a CRC game: match_found said isCapablancaRandom ${opp.isCapablancaRandom}, isCapablanca ${opp.isCapablanca}`);
     await checkSamePlies(dev, crcName, issues, 'at the start', 0);
-    const during = await waitForRotation(dev, 'landscape', () => dev.beacon.get(CH)?.win ?? null);
-    if (!during.verdict.ok) issues.push(`with the CRC game open the screen is not landscape: ${during.verdict.why}`);
+    await checkLandscapeGame(dev, crcName, issues, 'with the CRC game open');
     await dev.snapshot('capablanca-random-online');
     await leaveCapablancaGame(dev, issues, 'CRC');
     record(crcName, issues, `start "${opp.opponent.startFen}"`);

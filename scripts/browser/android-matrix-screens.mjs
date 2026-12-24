@@ -55,6 +55,8 @@ export const SCREENS = [
   { id: 'more-licenses', title: 'About: Open-source licenses (command #71)', steps: [{ text: 'More' }, { text: 'Open-source licenses' }] },
   { id: 'more-diagnostics', title: 'Diagnostics', steps: [{ text: 'More' }, { text: 'Diagnostics' }] },
   { id: 'piece-gallery', title: 'Diagnostics: Piece gallery (every theme x 12 pieces x large and game size x every board theme)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-piece-gallery' }] },
+  // Command #88: the board of 3 on fused half-boards. Web only: on the phone it is a manual check (MULTISEAT_SPEC.md section 13) until the game itself exists.
+  { id: 'multi-seat-preview', title: 'Diagnostics: 3-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
 ];
 
 /**

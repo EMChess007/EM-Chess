@@ -1,5 +1,5 @@
 /**
- * The driver's end of the app's state beacon (command #30; the app's end is src/dev/e2eBeacon.ts). The development build POSTs `{ channel, state }` to http://10.0.2.2:<port>/state whenever
+ * The driver's end of the app's state beacon (command #30; the app's end is src/dev/e2eBeacon.ts). The development build POSTs `{ channel, run, n, state }` to http://10.0.2.2:<port>/state whenever
  * a board changes (the position, the side to move, the selected square, the board's rectangle in screen pixels) and whenever its gesture layer sees a touch (counts of grant / release / tap).
  * The driver keeps the LATEST state of each channel and waits for it by a condition. This is how the run reads a game screen whose accessibility tree is not fresh: the app says what it
  * shows, and the tree and the photograph only confirm it.
@@ -12,6 +12,12 @@ export class Beacon {
   constructor() {
     /** channel -> { state, seq, at } */
     this.channels = new Map();
+    /** The app processes that have reported, oldest first (command #88b). */
+    this.runs = [];
+    /** channel -> { run, n }: the newest report of the channel so far. `forget` keeps it: a report older than one already seen is old whatever screen is open now. */
+    this.newest = new Map();
+    /** channel -> how many late reports were dropped. */
+    this.dropped = new Map();
     this.seq = 0;
     this.server = null;
   }
@@ -30,8 +36,7 @@ export class Beacon {
         });
         req.on('end', () => {
           try {
-            const { channel, state } = JSON.parse(body);
-            if (typeof channel === 'string' && state && typeof state === 'object' && !this.overtaken(channel, state)) this.channels.set(channel, { state: this.withKnownRect(channel, state), seq: ++this.seq, at: Date.now() });
+            this.receive(JSON.parse(body));
             res.writeHead(204).end();
           } catch {
             res.writeHead(400).end();
@@ -41,6 +46,40 @@ export class Beacon {
       this.server.once('error', reject);
       this.server.listen(port, '0.0.0.0', () => resolve(this));
     });
+  }
+
+  /** Takes one report `{ channel, run, n, state }` of the app (src/dev/e2eBeacon.ts): the newest state of its channel, unless a newer one arrived first. */
+  receive({ channel, run, n, state }) {
+    if (typeof channel !== 'string' || !state || typeof state !== 'object') return;
+    if (this.late(channel, run, n) || this.overtaken(channel, state)) {
+      this.dropped.set(channel, (this.dropped.get(channel) ?? 0) + 1);
+      return;
+    }
+    this.channels.set(channel, { state: this.withKnownRect(channel, state), seq: ++this.seq, n: n ?? null, at: Date.now() });
+  }
+
+  /**
+   * Command #88b: is this report older than one the channel already had? Two POSTs of the app travel on two connections, and while this process is blocked (every adb call and backend.sh is
+   * synchronous) they pile up and are read in one burst, in any order. PR 74, job 159448976479: the board's portrait report was kept after its landscape one; the app does not repeat an
+   * unchanged state, so the run judged "360x640 dp" for 20 s on a landscape screen. `run` = the app's process (an older process never speaks after a newer one), `n` = its report counter.
+   */
+  late(channel, run, n) {
+    if (typeof run !== 'string' || !Number.isInteger(n)) return false;
+    if (!this.runs.includes(run)) this.runs.push(run);
+    if (run !== this.runs[this.runs.length - 1]) return true;
+    const newest = this.newest.get(channel);
+    if (newest?.run === run && n <= newest.n) return true;
+    this.newest.set(channel, { run, n });
+    return false;
+  }
+
+  /** Where the channel's state comes from, for an evidence line: which report, how old, what it said, and how many late ones were dropped. */
+  describe(channel) {
+    const entry = this.channels.get(channel);
+    const dropped = `${this.dropped.get(channel) ?? 0} late report(s) dropped`;
+    if (!entry) return `${channel}: no report since it was last forgotten; ${dropped}`;
+    const { win, fen } = entry.state;
+    return `${channel} report #${entry.seq} (the app's #${entry.n ?? '?'}), ${Date.now() - entry.at} ms old, window ${win ? `${win.w}x${win.h} dp` : '?'}, fen "${fen ?? '-'}"; ${dropped}`;
   }
 
   /**

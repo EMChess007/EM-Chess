@@ -69,7 +69,7 @@ describe('what is sent', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('POSTs {channel, state} as JSON to /state, once per changed state', () => {
+  it('POSTs {channel, run, n, state} as JSON to /state, once per changed state', () => {
     const fetchImpl = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
     const send = (state: Record<string, unknown>) => e2eReport('state-board-A', state, fetchImpl as unknown as typeof fetch, URL_OK);
     send({ selected: null, fen: 'f1' });
@@ -81,7 +81,8 @@ describe('what is sent', () => {
     const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toBe('http://10.0.2.2:8765/state');
     expect(init.method).toBe('POST');
-    expect(JSON.parse(String(init.body))).toEqual({ channel: 'state-board-A', state: { selected: 'e2', fen: 'f1' } });
+    // (`run` and `n`: command #88b, androidBeaconOrder.test.ts)
+    expect(JSON.parse(String(init.body))).toEqual({ channel: 'state-board-A', run: expect.any(String), n: expect.any(Number), state: { selected: 'e2', fen: 'f1' } });
   });
 
   it('keeps each channel apart, and sends a state again after a failed send', async () => {

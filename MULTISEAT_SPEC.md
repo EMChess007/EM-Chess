@@ -1,7 +1,7 @@
 # Multi-seat chess on fused half-boards (3 players, then 5 and 6): spec (v1)
 
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
-No screen, no bot, no backend yet.**
+T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. No game screen, no bot, no backend yet.**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -11,7 +11,7 @@ cells, 5 make a decagon of 160, 6 a dodecagon of 192. Normal chess pieces and mo
 eliminated player's pieces turn grey and stay as inert obstacles that can be captured. **New:** the board geometry and, in T1, a rules engine on it.
 **Reused as ideas, not as code:** the turn-passing of our 4 Player Chess (mate is decided when the mated player's turn arrives:
 `src/logic/fourPlayer/elimination.ts`). **Independent of everything else:** it is a mode of its own, combinable with no other variant (960, Fog, Duck,
-4 Player, Chaturaji, Bughouse...), and it has no points. Until the screens (T3) nothing in the app imports it: no `GameVariant`, no menu entry.
+4 Player, Chaturaji, Bughouse...), and it has no points. Until the game screens (T3) only the Diagnostics preview uses it: no `GameVariant`, no menu entry.
 
 **User decisions (2026-12-22):** fused half-boards; last player standing wins; eliminated pieces grey, inert, capturable; first 3 players, then 5 and 6.
 **User decisions (2026-12-23):** every proposal of section 10 except Q7, which stays open; each is marked "USER DECISION 2026-12-23" where its rule stands.
@@ -199,7 +199,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 bot. T3 Local screens. T4 backend mirror and online rooms. T5 the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 Local screens and the bot. T4 backend mirror and online rooms. T5 the same with 5 and 6 seats.
 
 ## 12. The engine (built in T1)
 
@@ -218,3 +218,19 @@ the folder, plain-JSON immutable state, so T4 can mirror it unchanged. `startGam
 - **Proof**: with 2 seats equal to chess.js at every ply of seeded random games and to the published perft numbers (`multiSeatOracle.test.ts`); with 3, 5 and 6 seats equal to a second, naive
   generator, unchanged by turning the board, and every position of section 9 (`multiSeatRules.test.ts`). Perft from the start with 3 seats: 20 / 400 / 8000 / 178080.
   Mutants: `scripts/mutation/configs/multiseat-t1-engine.config.cjs`.
+
+## 13. The board on the screen (built in T2)
+
+More > Diagnostics > **3-player board** (`MultiSeatPreviewScreen`): one person plays all three seats on the real engine; "View as seat", the engine's move strings, Reset, and four positions
+(Start, Centre = a branching bishop, Promotion, Mate in 1 = grey pieces). Not a game: no clock, no bot, nothing is saved.
+
+- **One source of truth.** `src/logic/multiSeatBoardView.ts` (pure; outside `multiSeat/`, which goes to the backend) turns the T0 polygons for the seat at the bottom and scales them to dp. The board
+  draws `cells[cell].points` and `cellAtPoint` tests the same points. A point on a shared edge belongs to exactly one of the cells that share it; outside the board there is no cell.
+- **`MultiSeatBoard`** (3, 5 and 6 seats): a piece stands on the cell's centroid, as wide as the largest circle around it inside the cell. Every piece theme and board theme; grey pieces, last move, selection,
+  legal-target dots and rings, a ring on every checked king of a seat still in the game. Seat colours: Red, Blue, Yellow, Green (as in 4 Player), Purple, Teal.
+- **Touch** (`useCellTouches`, on `logic/boardTouches.ts`): tap + tap, or drag. The start of a touch is read in the board's own frame, the rest is how far the finger moved (CHECKLIST 12). Only a touch that
+  begins on a piece that can move is kept from the scroll view. In a browser the click that follows a finger's tap is suppressed: it cancelled the promotion picker that the tap had just opened.
+- **The branch at the centre is the target cell**, with no extra question: two branches never end on the same cell (`multiSeatGeometry.test.ts`, "one route only"). Only promotions share both ends: the picker.
+- **Cell sizes, 3 players, portrait** (diameter of the circle in a cell; a comfortable target is 48 dp): on a 393 dp wide phone 24 - 25 dp on the back rank, 34 at the centre; the smallest cell (a1 / h1) is 24.3 at 393,
+  22.2 at 360, 19.7 at 320. The drag, with the cell under the finger lit, is the answer to that until Q7. 5 seats: 14.9 dp, 6 seats: 13.4 dp at 393.
+- **Proof**: `multiSeatBoardView.test.ts` (every cell, every rotation, 3 / 5 / 6 seats), `multiSeatPreview.dom.test.tsx` (fingers placed on the polygons as drawn), matrix screen `multi-seat-preview`.
