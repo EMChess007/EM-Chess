@@ -55,13 +55,21 @@ export function isE2eBuild(env: string | undefined = process.env.EXPO_PUBLIC_E2E
 
 const lastSent = new Map<string, string>();
 const counters = new Map<string, Record<string, number>>();
+/** This app process, and the number of its latest report (command #88b): two POSTs can overtake each other, and only the sender knows which one it sent last. */
+const run = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let reports = 0;
 
-/** Sends the latest state of one channel ("board-2p", "board-A", ...) to the driver. Identical consecutive states are not sent twice; a failed send is forgotten (the next state replaces it). */
+/**
+ * Sends the latest state of one channel ("board-2p", "board-A", ...) to the driver. Identical consecutive states are not sent twice; a failed send is forgotten (the next state replaces it).
+ * Every report carries `run` and `n` next to the state (command #88b), so the driver never lets an older report that arrives late replace a newer one: an unchanged state is not sent again,
+ * so such a mistake would last as long as the screen does.
+ */
 export function e2eReport(channel: string, state: Record<string, unknown>, fetchImpl: typeof fetch = fetch, url: string | null = readE2eBeaconUrl()): void {
   if (url === null) return;
-  const body = JSON.stringify({ channel, state });
-  if (lastSent.get(channel) === body) return;
-  lastSent.set(channel, body);
+  const content = JSON.stringify(state);
+  if (lastSent.get(channel) === content) return;
+  lastSent.set(channel, content);
+  const body = JSON.stringify({ channel, run, n: ++reports, state });
   try {
     void fetchImpl(`${url}/state`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => lastSent.delete(channel));
   } catch {
