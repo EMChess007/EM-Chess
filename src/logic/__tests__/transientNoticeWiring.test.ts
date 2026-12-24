@@ -23,6 +23,7 @@ describe('transient notices are wired in every screen that shows one', () => {
 
   it('the 4-seat screens hand usePremove their ply epoch; the online one also expires a refused move and a failed action', () => {
     expect(read('FourPlayerGameScreen.tsx')).toMatch(/epoch: positionEpoch\(game\)/);
+    expect(read('MultiSeatBotGameScreen.tsx')).toMatch(/epoch: positionEpoch\(state\)/); // 3 Player Chess against bots (command #90)
     const online = read('FourPlayerOnlineGameScreen.tsx');
     expect(online).toMatch(/epoch: view \? positionEpoch\(view\.state\) : 0/);
     expect(online).toMatch(/useExpiringNotice\(view\?\.moveError \?\? null, noticeEpoch\)/);

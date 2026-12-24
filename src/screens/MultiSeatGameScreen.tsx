@@ -8,6 +8,7 @@ import GameControlBar from '../components/GameControlBar';
 import GameScreenBody from '../components/GameScreenBody';
 import MultiSeatBoard from '../components/MultiSeatBoard';
 import MultiSeatMoveList from '../components/MultiSeatMoveList';
+import MultiSeatResultCard from '../components/MultiSeatResultCard';
 import MultiSeatSeatStrip from '../components/MultiSeatSeatStrip';
 import { NowProvider } from '../components/NowClock';
 import RulesSheet from '../components/RulesSheet';
@@ -17,9 +18,9 @@ import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { triggerGameEndHaptics, triggerMoveHaptics } from '../logic/haptics';
 import { playMoveSound } from '../logic/moveSounds';
 import { EMPTY, activeSeats, type Move, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
-import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, boardWidthFor } from '../logic/multiSeatBoardView';
+import { MULTI_SEAT_NAMES, boardWidthFor } from '../logic/multiSeatBoardView';
 import { canUndo, flagIfDue, newLocalGame, playLocal, resignLocal, seatStatus, undoLocal, type LocalGame } from '../logic/multiSeatGame';
-import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, gameStatusText, resultNote, resultRows, threePlayerRules } from '../logic/multiSeatUi';
+import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, gameStatusText, threePlayerRules } from '../logic/multiSeatUi';
 import { isAutoTurn, setAutoTurn } from '../logic/multiSeatViewSettings';
 import { useMultiSeatClock } from '../logic/useMultiSeatClock';
 import type { TimeControl } from '../types/timeControl';
@@ -35,7 +36,7 @@ interface MultiSeatGameScreenProps {
 
 /**
  * Local 3 Player Chess (command #89, MULTISEAT_SPEC.md section 14): three people at one device, pass and play. The game is one immutable `LocalGame` (logic/multiSeatGame.ts), the rules are the
- * engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, no bots and nothing online: those are later steps.
+ * engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, nothing online. Against bots: MultiSeatBotGameScreen.
  */
 export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: MultiSeatGameScreenProps) {
   const styles = createStyles(useAppColors());
@@ -121,19 +122,7 @@ export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: 
           {gameStatusText(state, seatStatus(game, state.turn))}
         </Text>
         <MultiSeatBoard state={state} viewSeat={viewSeat} width={width} lastMove={game.lastMove} onMove={handleMove} enableAnnotations />
-        {state.result && (
-          <View testID="result-card" style={styles.resultCard}>
-            {resultRows(state).map((row) => (
-              <View key={row.seat} testID={`result-row-${row.seat}`} style={styles.resultRow}>
-                <Text style={styles.resultPlace}>{row.place}.</Text>
-                <View style={[styles.seatDot, { backgroundColor: MULTI_SEAT_COLORS[row.seat] }]} />
-                <Text style={[styles.resultName, row.winner && styles.resultWinner]}>{MULTI_SEAT_NAMES[row.seat]}</Text>
-                <Text style={styles.resultText}>{row.text}</Text>
-              </View>
-            ))}
-            <Text style={styles.resultNote}>{resultNote(state.result.reason)}</Text>
-          </View>
-        )}
+        <MultiSeatResultCard state={state} />
       </GameScreenBody>
       <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={threePlayerRules()} />
     </View>
@@ -149,13 +138,5 @@ function createStyles(colors: AppColors) {
     buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
     status: { fontSize: 15, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 12 },
     statusOver: { color: colors.gold },
-    resultCard: { alignSelf: 'stretch', marginHorizontal: 16, padding: 10, gap: 4, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-    resultRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    resultPlace: { width: 20, fontSize: 14, color: colors.textSecondary },
-    seatDot: { width: 10, height: 10, borderRadius: 5 },
-    resultName: { fontSize: 14, color: colors.text },
-    resultWinner: { fontWeight: '800' },
-    resultText: { flex: 1, fontSize: 13, color: colors.textSecondary, textAlign: 'right' },
-    resultNote: { fontSize: 11, color: colors.textSecondary, textAlign: 'center', marginTop: 2 },
   });
 }

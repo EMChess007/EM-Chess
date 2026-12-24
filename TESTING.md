@@ -2140,6 +2140,14 @@ See the backend TESTING.md section 43 and BUGHOUSE_SPEC.md section 9.
 - `startFrom` on `MultiSeatGameScreen` is a test seam (a position string of MULTISEAT_SPEC.md section 12); `multiSeatWiring.test.ts` pins that App.tsx does not pass it.
 - Matrix: `node scripts/browser/android-matrix.mjs --profile quick --screens game-three-player,rules-three-player,play-menu` (about a minute). Phone: manual, there is no `android-e2e` scenario.
 
+## 60. Command #90: 3 Player Chess against bots, and premoves (branch `feat/multiseat-t4-bots`)
+
+- `npx vitest run --project logic multiSeat capablancaBot` and `npx vitest run --project dom multiSeat capablancaBot` (the two bots share the WebView page, client, bridge and sliced runner: test both).
+- **After any change in `src/logic/multiSeat/` or `multiSeatBotProtocol.ts`: `node scripts/generate-multi-seat-bot-bundle.mjs`**, else `multiSeatBotBundle.test.ts` is red. The shared builder is `scripts/lib/botBundle.mjs`; the Capablanca bundle has its own generator.
+- Speed is measured, never asserted: `backend/node_modules/.bin/tsx scripts/bench-multi-seat-bot.ts` times the generated bundles (its header has the interpreter-only command, closer to Hermes).
+- In a rendered test two bots need two `act`s: React asks the next bot only after the first one's move is on the screen (`wait` in `multiSeatBotGame.dom.test.tsx`). The bridge is mocked; a promise that never settles is a bot that thinks for ever.
+- Matrix: `--screens setup-three-player-bots,game-three-player-bots`. Emulator: `threePlayerBots` in `touch2p` (large-touch) plays 0e2-0e4 by touch against two Maestros and requires a `runner webview` line for seat 1 and for seat 2; nodes and ms are in its EVIDENCE lines. The cells it touches: `lib/multiSeatCells.mjs`, pinned to `boardView`.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

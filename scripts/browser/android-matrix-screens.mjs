@@ -41,9 +41,12 @@ export const SCREENS = [
   { id: 'chaturaji-setup', title: 'Setup: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }] },
   { id: 'game-chaturaji', title: 'Game: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'chaturaji', pieces: { mode: 'seat' } },
   { id: 'rules-chaturaji', title: 'Rules sheet: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }, { id: 'how-to-play' }] },
-  // Command #89: the local 3-player game, portrait as on the phone. Web only: android-e2e has no scenario for it yet (MULTISEAT_SPEC.md section 14), the phone check is manual.
+  // Command #89: the local 3-player game, portrait as on the phone. Web only: android-e2e has no scenario for the local game (MULTISEAT_SPEC.md section 14), the phone check is manual.
   { id: 'game-three-player', title: 'Game: 3 Player Chess (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'rules-three-player', title: 'Rules sheet: 3 Player Chess', steps: [PLAY, { label: '3 Player Chess' }, { text: '5 min' }, { text: 'Rules' }], orientation: 'portrait', webOnly: true },
+  // Command #90: against bots. Web only too: the phone's end-to-end scenario is threePlayerBots (scripts/android/e2e.mjs).
+  { id: 'setup-three-player-bots', title: 'Setup: 3 Player Chess vs bots', steps: [PLAY, { label: '3 Player Chess vs bots' }], orientation: 'portrait', webOnly: true },
+  { id: 'game-three-player-bots', title: 'Game: 3 Player Chess vs bots (portrait)', steps: [PLAY, { label: '3 Player Chess vs bots' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'dialog-login', title: 'Dialog: login required', steps: [PLAY, { text: 'Quick Match' }] },
   { id: 'puzzles', title: 'Puzzle (daily, with the tab bar)', steps: [{ text: 'Puzzles' }], glyphs: 4 },
   { id: 'puzzle-training', title: 'Puzzle Training', steps: [{ text: 'Puzzles' }, { text: 'Puzzle Training ›' }] },

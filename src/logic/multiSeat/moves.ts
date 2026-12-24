@@ -87,8 +87,8 @@ function tablesFor(seats: SeatCount): Tables {
   return tables;
 }
 
-/** Is `cell` attacked by any seat of `mask` other than `seat`? */
-function attackedOn(seats: SeatCount, cells: readonly number[], mask: number, cell: number, seat: number): boolean {
+/** Is `cell` attacked by any seat of `mask` other than `seat`? (Also the bot's: bot.ts asks it about boards that are no game states.) */
+export function attackedOn(seats: SeatCount, cells: readonly number[], mask: number, cell: number, seat: number): boolean {
   const tables = tablesFor(seats);
   const hostile = mask & ~(1 << seat);
   const isHostile = (piece: number): boolean => piece !== EMPTY && (hostile & (1 << seatOf(piece))) !== 0;
@@ -132,8 +132,11 @@ export function moveOnBoard(cells: number[], move: Move): void {
   }
 }
 
-/** Every move of `seat` that follows the pieces' ways, whether or not it leaves its own king attacked. */
-function candidateMoves(state: MultiSeatState, seat: number, mask: number): Move[] {
+/** What the move generator reads of a position: the bot's search hands it a board of its own. */
+export type MoveBoard = Pick<MultiSeatState, 'seats' | 'cells' | 'ep' | 'castling'>;
+
+/** Every move of `seat` that follows the pieces' ways, whether or not it leaves its own king attacked. Castling is apart (`castlingMoves`). */
+export function candidateMoves(state: MoveBoard, seat: number, mask: number): Move[] {
   const { seats, cells } = state;
   const tables = tablesFor(seats);
   const moves: Move[] = [];
@@ -194,7 +197,7 @@ function candidateMoves(state: MultiSeatState, seat: number, mask: number): Move
 }
 
 /** Castling: the right is still there (so king and rook never moved), nothing stands between them, and the king is not attacked on its way. */
-function castlingMoves(state: MultiSeatState, seat: number, mask: number): Move[] {
+export function castlingMoves(state: MoveBoard, seat: number, mask: number): Move[] {
   const moves: Move[] = [];
   const king = cellAt(seat, kingHomeFile(state.seats, seat), 0);
   for (const step of [-1, 1]) {

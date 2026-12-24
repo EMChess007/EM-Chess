@@ -48,6 +48,8 @@ import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidenc
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 import { comparePlies, fenAtPly, gameBoardVerdict, lastPly, moveListLines } from './lib/plyCompare.mjs';
 import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
+import { multiSeatBotEvidence, parseMultiSeatBotLine } from './lib/multiSeatBotLine.mjs';
+import { cellCentre } from './lib/multiSeatCells.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -961,9 +963,11 @@ async function openLocalRow(dev, variant, what) {
   await dev.runSteps([{ text: '5 min' }]);
 }
 
-/** Home's Play -> the row of `variant` in `card` ('local' / 'bots'), found by its testID and scrolled clear of the bottom quarter (see openLocalRow); touches it. */
-async function openPlayRow(dev, card, variant, what) {
-  const row = playRow(card, variant);
+/** Home's Play -> the row of `variant` in `card` ('local' / 'bots'); see openMenuRow. */
+const openPlayRow = (dev, card, variant, what) => openMenuRow(dev, playRow(card, variant), what);
+
+/** Home's Play -> a row of the menu, found by its testID and scrolled clear of the bottom quarter (see openLocalRow); touches it. */
+async function openMenuRow(dev, row, what) {
   await dev.runSteps([{ text: 'Play' }]);
   let found = await dev.find(row);
   if (isLowRow(found, dev.display.h)) {
@@ -1147,6 +1151,56 @@ function capablancaSquareRect(board, orientation, square) {
   const x = board.x1 + col * cell;
   const y = board.y1 + row * cell;
   return { x, y, w: cell, h: cell, cx: Math.round(x + cell / 2), cy: Math.round(y + cell / 2) };
+}
+
+/**
+ * 3 PLAYER CHESS vs TWO BOTS (command #90), in the release APK: Play -> the Bots card's 3 Player Chess row (by testID) -> Maestro (ELO 2400) for both -> 5 min. The human is Red and plays
+ * 0e2 -> 0e4 by real touches (the board's rectangle, what it selected and whose turn it is come from the app's beacon; tap, then a 90 ms press as racingKings2p). Blue's and Yellow's bots must
+ * answer (the turn is back at seat 0 with another last move), each with its own logcat line saying `runner webview`; nodes and ms are printed, not judged. Waits end on conditions.
+ */
+async function threePlayerBots(dev) {
+  const name = '3 Player Chess vs 2 bots: one move, both bots answer from the WebView';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await openMenuRow(dev, { id: 'three-player-bots-button' }, '3 Player Chess (Bots)');
+    await dev.runSteps([{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }]);
+    const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.turn === 0, 40_000);
+    if (!start) return record(name, [`the 3-player bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
+    const issues = [];
+    const board = () => rectOfState(said() ?? start);
+    const touch = async (cell, understood) => {
+      const tap = cellCentre(board(), cell);
+      dev.tap(tap.x, tap.y);
+      if (await understood(1800)) return 'tap';
+      const press = cellCentre(board(), cell);
+      dev.press(press.x, press.y, 90);
+      return (await understood(2500)) ? 'press' : null;
+    };
+    const first = await touch('0e2', (ms) => waitSelected(dev, channel, '0e2', ms));
+    // the bots may have answered already: the human's move is in the position, not in "whose turn"
+    const second = first && (await touch('0e4', (ms) => dev.beacon.waitFor(channel, (s) => s.lastMove !== null, ms)));
+    if (!second) issues.push(`touched 0e2 (${first ?? 'not understood'}) then 0e4: the app says ${JSON.stringify(said())}`);
+    else {
+      const back = await dev.beacon.waitFor(channel, (s) => s.turn === 0 && s.lastMove !== null && s.lastMove !== '0e2-0e4', 60_000);
+      if (!back) issues.push(`the turn did not come back after both bots within the bound; the app says ${JSON.stringify(said())}`);
+      const text = String(dev.sh('logcat -d -t 6000 | grep -F "[multi-seat-bot]" | tail -8 || true', { timeout: 30_000 }) ?? '');
+      for (const seat of [1, 2]) {
+        const line = text.split('\n').map((one) => parseMultiSeatBotLine(one, seat)).filter((one) => one !== null).at(-1);
+        if (!line) issues.push(`no "[multi-seat-bot] runner .. seat ${seat}" line in logcat: ${rawLines(text) || '(none)'}`);
+        else {
+          if (line.runner !== 'webview') issues.push(`seat ${seat}'s search ran in runner ${line.runner}, not webview: ${rawLines(text)}`);
+          log(`  EVIDENCE multi-seat-bot: ${multiSeatBotEvidence(line)}`);
+        }
+      }
+      if (back) log(`3 Player Chess: 0e2-0e4 by ${first}/${second}; position after both bots "${back.position}"`);
+    }
+    await dev.snapshot('three-player-bots-after-answers');
+    await toHome(dev);
+    record(name, issues, `board ${board().w}x${board().h} px (from the app's beacon)`);
+  });
 }
 
 /**
@@ -2873,6 +2927,7 @@ try {
       await fromPosition2p(dev); // From Position (command #53): a typed FEN with Black to move, vs the real Stockfish and Local
       await capablancaLandscape2p(dev); // Capablanca C3 (command #78): landscape while the game is open, portrait after, read from Android
       await capablancaBot2p(dev); // Capablanca C4 (command #79): vs the bot in landscape, one move by touch, the bot answers
+      await threePlayerBots(dev); // 3 Player Chess vs two bots (command #90): one move by touch, both bots answer from the WebView
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);

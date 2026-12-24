@@ -11,17 +11,21 @@ import {
   isDark,
   isInCheck,
   legalMoves,
+  moveText,
   pieceOf,
   seatOf,
+  serializePosition,
   typeOf,
   type Move,
   type MultiSeatState,
 } from '../logic/multiSeat';
 import { addArrow, toggleHighlight, type SquareArrow } from '../logic/fourPlayer';
 import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, MULTI_SEAT_PIECE_SET, boardView, cellAtPoint, positionEpoch, type BoardView, type CellShape } from '../logic/multiSeatBoardView';
+import { canPremove, describePremove, isPromotionPremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
 import { useActiveBoardTheme, useActivePieceTheme } from '../logic/themeHooks';
 import type { PieceImageMap } from '../types/theme';
 import { ArrowShape, END_INSET_RATIO, HIGHLIGHT_COLOR } from './BoardAnnotations';
+import { getE2eStateProbe } from './devOverlayRegistry';
 import type { PieceShapeType } from './pieceArt';
 import { pieceImageSource } from './pieceImageSource';
 import PieceIcon from './PieceIcon';
@@ -37,6 +41,8 @@ const GREY = '#8f8f8f';
 const PIECE_OUTLINE = 'rgba(0,0,0,0.85)';
 const SELECTED_COLOR = '#a2d149';
 const LAST_MOVE_COLOR = '#f7ec74';
+/** The 4 Player board's premove colour. */
+const PREMOVE_COLOR = '#8ec5ff';
 const CHECK_COLOR = '#e53935';
 /** A dragged piece is drawn larger, and above the finger that would hide it. */
 const DRAG_SCALE = 2;
@@ -142,10 +148,15 @@ const Annotations = memo(function Annotations({ view, arrows, highlights, live }
 
 const PROMOTION_NAMES: Record<number, string> = { 5: 'Queen', 4: 'Rook', 3: 'Bishop', 2: 'Knight' };
 
-/** A choice made on one position (the selected piece, an open promotion). It is worth nothing on any other position, so a new state needs no clean-up. */
+/** A choice made on one position (the selected piece, an open promotion). It is worth nothing on any other position, so a new state needs no clean-up; the premover's is kept (see `holds`). */
 interface On<T> {
   readonly state: MultiSeatState;
   readonly value: T;
+}
+
+interface FromTo {
+  readonly from: number;
+  readonly to: number;
 }
 
 interface MultiSeatBoardProps {
@@ -159,6 +170,11 @@ interface MultiSeatBoardProps {
   onMove: (move: Move) => void;
   /** Hold a finger, then drag: an arrow, or a marked cell (useCellTouches). Off by default, as on the other boards. */
   enableAnnotations?: boolean;
+  /** Against bots: the ONE seat this board plays. On another seat's turn its pieces set a premove instead (command #90). Omitted: whoever is to move plays, pass and play. */
+  ownSeat?: number;
+  /** The queued premove, shown on its two cells, and where a new one goes (it replaces the old one). */
+  premove?: MultiSeatPremove | null;
+  onPremove?: (premove: MultiSeatPremove) => void;
 }
 
 /**
@@ -168,15 +184,22 @@ interface MultiSeatBoardProps {
  * A diagonal that branches at the centre needs no extra question: every cell is reached by ONE route (multiSeatGeometry.test.ts), so the target cell names the branch. The only moves that
  * share both ends are the four promotions, and the picker asks which.
  */
-export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false }: MultiSeatBoardProps) {
+export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false, ownSeat, premove = null, onPremove }: MultiSeatBoardProps) {
   const theme = useActiveBoardTheme();
   const { images } = useActivePieceTheme();
   const view = useMemo(() => boardView(state.seats, viewSeat, width), [state.seats, viewSeat, width]);
-  const moves = useMemo(() => legalMoves(state), [state]);
+  const playing = ownSeat === undefined || state.turn === ownSeat;
+  const premoving = ownSeat !== undefined && onPremove !== undefined && canPremove(state, ownSeat);
+  const moves = useMemo(() => (playing ? legalMoves(state) : []), [playing, state]);
   const [selection, setSelection] = useState<On<number> | null>(null);
-  const [promotion, setPromotion] = useState<On<readonly Move[]> | null>(null);
-  const selected = selection?.state === state ? selection.value : -1;
-  const promoting = promotion?.state === state ? promotion.value : [];
+  const [promotion, setPromotion] = useState<On<FromTo> | null>(null);
+
+  const isOwn = (cell: number): boolean => state.cells[cell] !== EMPTY && seatOf(state.cells[cell]) === ownSeat;
+  /** The choice still stands: on its own position, and for the one seat of a game against bots also through the others' moves, while its piece is still there (as on the 4 Player board). */
+  const holds = (on: On<unknown>, cell: number): boolean =>
+    on.state === state || (ownSeat !== undefined && !state.result && isActive(state, ownSeat) && isOwn(cell) && on.state.cells[cell] === state.cells[cell]);
+  const selected = selection && holds(selection, selection.value) ? selection.value : -1;
+  const promoting = promotion && holds(promotion, promotion.value.from) ? promotion.value : null;
 
   const select = (cell: number) => setSelection(cell < 0 ? null : { state, value: cell });
   const canMove = (cell: number): boolean => moves.some((move) => move.from === cell);
@@ -185,16 +208,47 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
   const play = (from: number, to: number): boolean => {
     const options = moves.filter((move) => move.from === from && move.to === to);
     if (options.length === 0) return false;
-    if (options.length > 1) setPromotion({ state, value: options });
-    else onMove(options[0]);
+    if (options.length > 1) setPromotion({ state, value: { from, to } });
+    else {
+      select(-1);
+      onMove(options[0]);
+    }
     return true;
+  };
+
+  /** Queues from -> to: any cell without an own piece will do, whether it is legal is known only when the turn is back. */
+  const queuePremove = (from: number, to: number) => {
+    if (ownSeat === undefined || isOwn(to)) return;
+    if (isPromotionPremove(state, ownSeat, from, to)) {
+      setPromotion({ state, value: { from, to } });
+      return;
+    }
+    select(-1);
+    onPremove?.({ from, to, promotion: 0 });
   };
 
   /** Stable, so that it does not defeat the cells' `memo`. */
   const tap = useStableCallback((cell: number) => {
+    if (premoving) {
+      if (selected >= 0 && !isOwn(cell)) queuePremove(selected, cell);
+      else select(isOwn(cell) && cell !== selected ? cell : -1);
+      return;
+    }
     if (selected >= 0 && play(selected, cell)) return;
     select(canMove(cell) && cell !== selected ? cell : -1);
   });
+
+  const choosePromotion = (type: number) => {
+    setPromotion(null);
+    select(-1);
+    if (!promoting) return;
+    if (premoving) {
+      onPremove?.({ ...promoting, promotion: type });
+      return;
+    }
+    const move = moves.find((option) => option.from === promoting.from && option.to === promoting.to && option.promotion === type);
+    if (move) onMove(move);
+  };
 
   const [arrows, setArrows] = useState<readonly SquareArrow[]>([]);
   const [highlights, setHighlights] = useState<readonly number[]>([]);
@@ -206,10 +260,10 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
 
   const { surfaceRef, surfaceProps, drag, liveArrow } = useCellTouches({
     cellAt: (point) => cellAtPoint(view, point),
-    canDrag: canMove,
+    canDrag: (cell) => (premoving ? isOwn(cell) : canMove(cell)),
     onTap: tap,
     onDragStart: select,
-    onDrop: (from, to) => void play(from, to),
+    onDrop: (from, to) => (premoving ? queuePremove(from, to) : void play(from, to)),
     marks: enableAnnotations
       ? { onArrow: (from, to) => setArrows((prev) => addArrow(prev, from, to)), onHighlight: (cell) => setHighlights((prev) => toggleHighlight(prev, cell)) }
       : undefined,
@@ -219,10 +273,11 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
     () =>
       view.cells.map((_, cell) => {
         if (cell === selected) return SELECTED_COLOR;
+        if (premove && (cell === premove.from || cell === premove.to)) return PREMOVE_COLOR;
         if (lastMove && (cell === lastMove.from || cell === lastMove.to)) return LAST_MOVE_COLOR;
         return isDark(cell) ? theme.darkColor : theme.lightColor;
       }),
-    [view, selected, lastMove, theme.darkColor, theme.lightColor],
+    [view, selected, premove, lastMove, theme.darkColor, theme.lightColor],
   );
   const targets = useMemo(() => new Map(moves.filter((move) => move.from === selected).map((move) => [move.to, move.captured === EMPTY ? 1 : 2] as const)), [moves, selected]);
   const checkedKings = useMemo(
@@ -231,11 +286,13 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
   );
   const greyAt = (cell: number): boolean => state.cells[cell] !== EMPTY && !isActive(state, seatOf(state.cells[cell]));
 
-  const over = drag && targets.has(drag.over) ? view.cells[drag.over] : null;
+  const canDropOn = (cell: number): boolean => (premoving ? cell >= 0 && !isOwn(cell) : targets.has(cell));
+  const over = drag && canDropOn(drag.over) ? view.cells[drag.over] : null;
   const held = drag ? view.cells[drag.from].radius * 2 * DRAG_SCALE : 0;
   const pickerButton = Math.max(MIN_PICKER_BUTTON, view.width / 7);
   // A phone reports a touch in the frame of the view it landed on, so there one view covers everything drawn. A browser measures the board itself, and needs no cover.
   const cover = Platform.OS !== 'web';
+  const E2eProbe = getE2eStateProbe();
   return (
     <>
       <View
@@ -270,19 +327,31 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
           </View>
         )}
         {cover && <View ref={surfaceRef} testID="multi-seat-surface" style={StyleSheet.absoluteFill} {...surfaceProps} />}
+        {/* DEV ONLY, the Android end-to-end build: the board's state for the driver (src/dev/E2eStateProbe.tsx). Null everywhere else. */}
+        {E2eProbe && (
+          <E2eProbe
+            channel="board-3p"
+            rectOf={surfaceRef}
+            state={{
+              position: serializePosition(state),
+              turn: state.turn,
+              viewSeat,
+              selected: selected < 0 ? null : cellName(selected),
+              lastMove: lastMove && moveText(lastMove),
+              premove: premove && describePremove(premove),
+              result: state.result?.reason ?? null,
+            }}
+          />
+        )}
       </View>
       {/* Outside the board's view: the touches of a browser's modal reach the handlers of the view it is written in. */}
       <PromotionPicker
-        visible={promoting.length > 0}
+        visible={promoting !== null}
         choices={PROMOTIONS}
         buttonSize={pickerButton}
         labelFor={(type) => PROMOTION_NAMES[type]}
-        renderChoice={(type) => <SeatPiece piece={pieceOf(state.turn, type)} size={pickerButton * 0.85} grey={false} images={images} />}
-        onChoose={(type) => {
-          const move = promoting.find((option) => option.promotion === type);
-          setPromotion(null);
-          if (move) onMove(move);
-        }}
+        renderChoice={(type) => <SeatPiece piece={pieceOf(ownSeat ?? state.turn, type)} size={pickerButton * 0.85} grey={false} images={images} />}
+        onChoose={choosePromotion}
         onCancel={() => {
           setPromotion(null);
           select(-1);

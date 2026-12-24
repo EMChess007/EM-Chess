@@ -698,7 +698,7 @@ describe('the whole generator', () => {
 it('the engine imports nothing outside its own folder (it will be mirrored to the backend unchanged)', () => {
   const dir = path.join(__dirname, '..', 'multiSeat');
   const files = fs.readdirSync(dir).filter((file) => file.endsWith('.ts'));
-  expect(files.sort()).toEqual(['game.ts', 'geometry.ts', 'index.ts', 'moves.ts', 'state.ts']);
+  expect(files.sort()).toEqual(['bot.ts', 'game.ts', 'geometry.ts', 'index.ts', 'moves.ts', 'state.ts']);
   for (const file of files) {
     const imports = [...fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/(?:from|import|require\()\s*'([^']+)'/g)].map((match) => match[1]);
     expect(imports.filter((name) => !/^\.\/(game|geometry|moves|state)$/.test(name))).toEqual([]);

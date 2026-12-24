@@ -116,14 +116,24 @@ const STUCK = '8/8/8/4,0K,3|8/8/8/4,1K,3|8/1,0Q,6/8/2K,7 1 - - - 0';
 const GREY = '#8f8f8f';
 
 describe('the Play menu', () => {
-  it('one card with one button, no login; not in any other card', () => {
+  it('the local game on a card of its own, the bots in the Bots card; no login', () => {
     const onThreePlayer = vi.fn();
-    const props = { authUser: null, onAuthPress: vi.fn(), onThreePlayer } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
+    const onBotThreePlayer = vi.fn();
+    const props = { authUser: null, onAuthPress: vi.fn(), onThreePlayer, onBotThreePlayer } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
     render(<PlayModeSelectScreen {...props} />);
     const buttons = screen.getAllByLabelText('3 Player Chess');
     expect(buttons).toHaveLength(1);
     expect(screen.getByTestId('three-player-card').contains(buttons[0])).toBe(true);
     fireEvent.click(buttons[0]);
+    expect(onThreePlayer).toHaveBeenCalledTimes(1);
+    expect(onBotThreePlayer).not.toHaveBeenCalled();
+    // the words "3 Player Chess" stand on two buttons, no more: this one and the one between the Bots and the Local card
+    expect(screen.getAllByText('3 Player Chess')).toHaveLength(2);
+    const vsBots = screen.getByLabelText('3 Player Chess vs bots');
+    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(screen.getByText('Bots'), vsBots) && follows(vsBots, screen.getByText('Local'))).toBe(true);
+    fireEvent.click(vsBots);
+    expect(onBotThreePlayer).toHaveBeenCalledTimes(1);
     expect(onThreePlayer).toHaveBeenCalledTimes(1);
   });
 });

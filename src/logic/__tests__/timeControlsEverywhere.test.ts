@@ -76,7 +76,8 @@ describe('every screen that picks a control renders the one list', () => {
     // (every game, the 4 Player Variations too), Challenge a Friend, Tournaments - the old per-game online steps are gone (command #35).
     // + the From Position step (command #50: Local or vs Bot from the Board Editor's FEN) = 4; it is the same shared picker, with no exclusion.
     // + the local 3 Player Chess step (command #89) = 5, the same picker again.
-    expect((app.match(/<TimeControlSelectScreen/g) ?? []).length).toBe(5);
+    // + 3 Player Chess against bots (command #90) = 6.
+    expect((app.match(/<TimeControlSelectScreen/g) ?? []).length).toBe(6);
     for (const gone of ['fourPlayerOnlineTimeControl', 'bughouseOnlineTimeControl', 'bughouseRoomTimeControl']) expect(app, gone).not.toContain(gone);
   });
 

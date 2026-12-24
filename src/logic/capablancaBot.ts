@@ -661,11 +661,18 @@ export function capablancaBotStopReason(
   return 'mate';
 }
 
+/** What the sliced runner needs of a search: the Capablanca bot's own, and the multi-seat bot's (command #90). */
+export interface SlicedSearch<Result> {
+  step(nodes: number, keepGoing?: () => boolean): boolean;
+  stop(): void;
+  result(): Result | null;
+}
+
 /** Runs `search` in slices. `cancel()` (the screen unmounting, a new game) drops the answer: `onDone` is then never called. */
-export function runCapablancaBotSearch(
-  search: CapablancaBotSearch,
+export function runCapablancaBotSearch<Result = CapablancaBotResult>(
+  search: SlicedSearch<Result>,
   options: CapablancaBotRunOptions,
-  onDone: (result: CapablancaBotResult | null, stats: CapablancaBotRunStats) => void,
+  onDone: (result: Result | null, stats: CapablancaBotRunStats) => void,
 ): () => void {
   const { now, sliceMs, hardCapMs } = options;
   const checkNodes = Math.max(1, options.checkNodes ?? CAPABLANCA_BOT_SLICE_CHECK_NODES);
