@@ -32,6 +32,8 @@ import { PAGE_CHECKS_SOURCE } from './android-matrix-checks.mjs';
 import { checkPieceColours, evidenceSummary } from './android-matrix-pieces.mjs';
 import { comboId, CRITERIA, fullCombos, GEAR_ZONE, insetSweep, insetsFor, miniCombos, orientationOf, quickCombos, SCREEN_SIZES, viewportFor, FONTS } from './android-matrix-def.mjs';
 import { openProgress, progressKey } from './android-matrix-progress.mjs';
+import { defectLines, distinctDefects } from './android-matrix-report.mjs';
+import { SETTLE, settledChecksSource } from './android-matrix-settle.mjs';
 import { allScreens } from './android-matrix-screens.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -155,29 +157,8 @@ function stopServer() {
 }
 
 // --- the page ---------------------------------------------------------------------------------------------------------------------------------------
-// A screen that sizes itself from what it measured (the stacked Bughouse boards, fitStackedCell) takes a few layout passes after a window change; the checks must not see a pass half way. So:
-// two animation frames and 120 ms as before, then wait until the layout stops moving (the bottoms of up to 400 elements unchanged over two samples 80 ms apart, at most 2 s).
-const settle = (page) =>
-  page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const signature = () =>
-          Array.from(document.querySelectorAll('body *'))
-            .slice(0, 400)
-            .map((el) => Math.round(el.getBoundingClientRect().bottom))
-            .join(',');
-        const started = Date.now();
-        let last = '';
-        const poll = () => {
-          const now = signature();
-          if (now === last || Date.now() - started > 2000) return resolve(undefined);
-          last = now;
-          setTimeout(poll, 80);
-        };
-        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(poll, 120)));
-      }),
-  );
-
+// A screen that sizes itself from what it measured (the stacked Bughouse boards, fitStackedCell) takes a few layout passes after a window change; the checks must not see a pass half way:
+// `runChecks` waits until every element stands still and judges in the same task (android-matrix-settle.mjs, command #87b).
 async function applyCombo(page, cdp, combo) {
   const vp = viewportFor(combo.size, combo.zoom);
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height, deviceScaleFactor: combo.zoom, mobile: false, screenWidth: vp.width, screenHeight: vp.height });
@@ -193,7 +174,6 @@ async function applyCombo(page, cdp, combo) {
     }
     style.textContent = text;
   }, css);
-  await settle(page);
   return { vp, insets };
 }
 
@@ -201,8 +181,9 @@ function checkOptions(screen, insets) {
   return { insets, minTarget: CRITERIA.minTouchTarget, minGlyphContrast: CRITERIA.minGlyphContrast, expectGlyphs: screen.glyphs ?? 0, clipTolerance: CRITERIA.clipTolerance, minBoardCell: CRITERIA.minBoardCell, boardKind: screen.boardKind ?? null, pockets: Boolean(screen.pockets), moveList: Boolean(screen.moveList), exempt, gearZone: GEAR_ZONE };
 }
 
+/** { settled, issues }: `settled` is false when the layout was still moving after the wait's cap (the screen is judged all the same; the run counts it). */
 async function runChecks(page, screen, insets) {
-  return page.evaluate(`(${PAGE_CHECKS_SOURCE})(${JSON.stringify(checkOptions(screen, insets))})`);
+  return page.evaluate(settledChecksSource(PAGE_CHECKS_SOURCE, checkOptions(screen, insets)));
 }
 
 async function openContext(browser, scale, theme) {
@@ -324,12 +305,12 @@ async function runGroup(browser, baseUrl, group, screens, outerRecord, sheets, p
         if (screen.pieceTheme && !isBaseCombo(combo)) continue;
         // a screen that only exists in one orientation (the landscape Capablanca game, command #78) is judged only at the windows of that orientation
         if (screen.orientation && orientationOf(combo.size) !== screen.orientation) continue;
-        const { insets } = await applyCombo(page, cdp, combo);
-        const issues = await runChecks(page, screen, insets);
+        const { vp, insets } = await applyCombo(page, cdp, combo);
+        const { settled, issues } = await runChecks(page, screen, insets);
         // The pixels of the pieces, on both square colours (android-matrix-pieces.mjs): only for the screens that declare `pieces`, and only at the app's own font and at zoom 1: a piece's colour does
         // not depend on the system font or the display zoom, and photographing 24 cells in every one of 720 combinations made the full profile take hours (a run of 2.5 h did not finish).
         if (screen.pieces && combo.font.id === 'app' && combo.zoom === 1.0) issues.push(...(await checkPieceColours(page, PNG, { ...screen.pieces, assets: themeAssets(screen.pieceTheme), evidence: pieceEvidence(screen.id, comboId(combo)) })));
-        record({ screen: screen.id, combo: comboId(combo), issues });
+        record({ screen: screen.id, combo: comboId(combo), viewport: `${vp.width}x${vp.height}`, ...(settled ? {} : { unsettled: true }), issues });
         if (sheets) {
           const wanted = SHEET.find((s) => s.size.id === combo.size.id && s.scale === combo.scale && s.font.id === combo.font.id && s.zoom === combo.zoom && s.theme === combo.theme && s.insetProfile === combo.insetProfile);
           if (wanted) sheets.push({ screen: screen.id, combo, issues: issues.length, png: await page.screenshot() });
@@ -417,18 +398,13 @@ function report(screens, results) {
   }
   const pageErrors = results.filter((r) => r.screen === '(page)');
   for (const r of pageErrors) console.log(`page error in ${r.combo}: ${r.issues[0].detail}`);
-  // the distinct defects, with how many combinations each hit
-  const distinct = new Map();
-  for (const r of results) {
-    if (!r.combo) continue;
-    for (const i of r.issues) {
-      const key = `${r.screen} | ${i.kind} | ${i.el} | ${i.detail.replace(/\d+/g, 'N')}`;
-      distinct.set(key, (distinct.get(key) || 0) + 1);
-    }
-  }
-  const top = [...distinct.entries()].sort((a, b) => b[1] - a[1]).slice(0, Number(option('top', '60')));
-  console.log(`\n${distinct.size} distinct defects (top ${top.length}):`);
-  for (const [key, n] of top) console.log(`${String(n).padStart(5)}x  ${key}`);
+  // the distinct defects, with how many times each was seen, the text as it was and the combinations it hit (android-matrix-report.mjs)
+  const defects = distinctDefects(results);
+  const top = Number(option('top', '60'));
+  console.log(`\n${defects.length} distinct defects (top ${Math.min(top, defects.length)}; N stands for any number, "as read" is the first one word for word):`);
+  for (const line of defectLines(defects, top)) console.log(line);
+  const unsettled = results.filter((r) => r.unsettled);
+  if (unsettled.length) console.log(`\n${unsettled.length} checks judged a layout that was still moving after ${SETTLE.capMs} ms: ${[...new Set(unsettled.map((r) => r.screen))].join(', ')}`);
   const total = results.filter((r) => r.combo).length;
   const bad = results.filter((r) => r.combo && r.issues.length).length + results.filter((r) => r.unreachable).length + pageErrors.length;
   console.log(`\n${total} screen x combination checks, ${bad} failed, ${failedScreens} of ${screens.length} screens affected`);
@@ -546,6 +522,33 @@ async function selfTest() {
     expect('two chips on top of each other are reported', (await run(stripFixture({ chips: chip('p') + chip('n', 'margin-left:-12px') }), { pockets: true })).some((i) => i.kind === 'pocket' && /another chip/.test(i.detail)));
     expect('a screen that declares pockets and shows none is reported', (await run('<div>no pockets</div>', { pockets: true })).some((i) => i.kind === 'pocket'));
     expect('a screen that does not declare pockets is not judged', !kinds(await run(wrapped)).has('pocket'));
+
+    // WHEN the checks run (command #87b, android-matrix-settle.mjs): after the layout stands still sideways too, in the same task as the last look
+    const settledRun = async (body, screen, script) => {
+      await page.setContent(fixture(body));
+      await page.evaluate(script);
+      return page.evaluate(settledChecksSource(PAGE_CHECKS_SOURCE, checkOptions(screen, { top: 0, bottom: 0, left: 0, right: 0 })));
+    };
+    const rigid = (width) => ['p', 'n', 'b', 'r'].map((p) => chip(p, `width:${width}px`)).join('');
+    const yielding = (width) => ['p', 'n', 'b', 'r'].map((p) => chip(p, `width:${width}px;flex-shrink:1;min-width:24px`)).join('');
+    const tight = (chips) => stripFixture({ barStyle: 'overflow:hidden', chips });
+    // the row of this fixture is as wide as the strip leaves it; the chips are given exactly that room, then stay as they are when the clock grows
+    const fill = `(() => { const row = document.querySelector('[data-testid="pocket-A-white"]').getBoundingClientRect().width; for (const c of document.querySelectorAll('[data-testid^="pocket-A-white-"]')) c.style.width = row / 4 + 'px'; })()`;
+    const wideClock = `document.querySelector('[data-testid="clock-A-white"]').textContent = '13d 23h'; ${fill}`;
+    const grown = await settledRun(tight(rigid(24)), { pockets: true }, wideClock);
+    expect('chips that keep their width when a clock gets a digit wider are reported', grown.settled && grown.issues.some((i) => i.kind === 'pocket' && /one digit wider: covers/.test(i.detail)));
+    expect('... and only by that check: the strip at rest is clean', grown.issues.every((i) => /one digit wider/.test(i.detail)));
+    expect('... and the clock has its own text back', (await page.locator('[data-testid="clock-A-white"]').textContent()) === '13d 23h');
+    expect('chips that give up width when a clock gets a digit wider are clean', (await settledRun(tight(yielding(24)), { pockets: true }, wideClock)).issues.length === 0);
+    // a chip that slides sideways for 600 ms (no bottom edge moves) and then rests in its row: judged at rest
+    const slide = `(() => { const c = document.querySelector('[data-testid="pocket-A-white-p"]'); c.style.marginLeft = '260px'; const t0 = performance.now(); const step = () => { const t = performance.now() - t0; c.style.marginLeft = t < 600 ? 260 - Math.floor(t / 20) + 'px' : '0px'; if (t < 600) setTimeout(step, 10); }; step(); })()`;
+    const slid = await settledRun(tight(chip('p')), { pockets: true }, slide);
+    expect('a chip that is still sliding sideways is not judged half way', slid.settled && slid.issues.length === 0);
+    const stays = await settledRun(tight(chip('p', 'margin-left:260px')), { pockets: true }, '0');
+    expect('a chip that rests outside its row is reported', stays.settled && stays.issues.some((i) => i.kind === 'pocket'));
+    const never = await settledRun('<div data-testid="mover" style="position:absolute;left:0;top:0;width:60px;height:60px"></div>', {}, `(() => { let x = 0; const timer = setInterval(() => { const mover = document.querySelector('[data-testid="mover"]'); if (!mover) return clearInterval(timer); mover.style.left = (x = (x + 1) % 200) + 'px'; }, 10); })()`);
+    expect('a layout that never stands still is judged after the cap and says so', never.settled === false);
+
     const glyph = (ink, background, extra = '') => `<div style="background:${background}"><div data-matrix-glyph="1" style="${extra}"><svg width="24" height="24"><path d="M2 2 L20 20" stroke="${ink}" stroke-width="2" fill="none"/></svg></div></div>`;
     expect('a black icon on the dark bar (the old Home pawn) is a contrast defect', kinds(await run(glyph('#000000', '#121212'))).has('contrast'));
     expect('a light icon on the dark bar is fine', !kinds(await run(glyph('#efe6d8', '#121212'))).has('contrast'));
