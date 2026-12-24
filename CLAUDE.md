@@ -74,7 +74,7 @@ BEFORE PUSH: full `npx vitest run --project logic` (source-scan pins break when 
 - 4-seat engine (4 Player, 4P Giveaway, Chaturaji): `src/logic/fourPlayer/` (`index.ts`; geometry via `geometryOf(state.rules)`), screens
   `FourPlayer*Screen`, hooks `useFourPlayerOnlineGame` / `useFourPlayerClock`. Docs: FOUR_PLAYER_GIVEAWAY_SPEC.md, FOUR_PLAYER_ONLINE_SPEC.md,
   CHATURAJI_SPEC.md; TESTING.md §9, 11-17, 28-33.
-- Multi-seat on fused half-boards (3, later 5 / 6 players): `src/logic/multiSeat/geometry.ts` = board geometry only (T0, nothing imports it yet).
+- Multi-seat on fused half-boards (3, later 5 / 6 players): `src/logic/multiSeat/` = board geometry (T0) + rules engine (T1, pure; no screen, bot or backend imports it yet).
   Spec + open questions: MULTISEAT_SPEC.md. Not the 4-seat engine: never mix the two geometries.
 - Crazy Bughouse (2v2, two boards): `src/logic/bughouse/` (+ `bughouse*.ts` UI helpers), screens `Bughouse*Screen`, `useBughouseOnlineGame`.
   Docs: BUGHOUSE_SPEC.md; TESTING.md §34-52; CHECKLIST.md §8-18.

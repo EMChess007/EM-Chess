@@ -258,7 +258,8 @@ function SeatBar({ seat, match, nowMs = 0, seatName, actor: moveActor, premoveSe
             testID: `pocket-${place.board}-${word}-${chip.piece}`,
             accessibilityRole: 'button' as const,
             accessibilityLabel: `Board ${place.board} ${word} pocket: ${chip.count} ${PIECE_NAMES[chip.piece]}${chip.count === 1 ? '' : 's'}${chip.usable ? (premoving ? ', tap to premove a drop' : ', tap to drop') : ''}${pickedPiece === chip.piece && actor === seat ? ', picked up' : ''}`,
-            style: [styles.chip, { width: chipWidth }, pickedPiece === chip.piece && actor === seat && styles.chipSelected, !chip.usable && actor === seat && styles.chipUnavailable],
+            // minWidth: how far the chip may give way until the row is measured again (styles.chip flexShrink)
+            style: [styles.chip, { width: chipWidth, minWidth: stripChipMin(stripWidth) }, pickedPiece === chip.piece && actor === seat && styles.chipSelected, !chip.usable && actor === seat && styles.chipUnavailable],
           };
           const face = (
             <>
@@ -331,7 +332,9 @@ function createStyles(colors: AppColors, compact: boolean) {
     // parts leave (flex 1, minWidth 0); the chips' own widths are computed to fit it (pocketChipWidth).
     pocket: { flexGrow: 1, flexShrink: 0, minWidth: 0, flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'flex-start', gap: POCKET_GAP, height: pocketChipHeight(compact) + 2, paddingHorizontal: POCKET_PADDING, borderRadius: 6, borderWidth: 1, borderColor: 'transparent' },
     pocketFlash: { borderColor: '#2e7d32', backgroundColor: 'rgba(46,125,50,0.18)' },
-    chip: { height: pocketChipHeight(compact), flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: PIECE_CHIP_BACKGROUND, borderWidth: 1, borderColor: PIECE_CHIP_BORDER },
+    // The width is computed from the MEASURED row, so it is one layout late whenever the row narrows by itself: a clock whose text gets wider ("14d 0h" -> "13d 23h", command #87b) takes its room
+    // from the row at once, and a rigid chip was drawn over that clock until the next measurement. It gives way in the same layout instead (flexShrink 1), never below the smallest chip.
+    chip: { height: pocketChipHeight(compact), flexShrink: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 7, backgroundColor: PIECE_CHIP_BACKGROUND, borderWidth: 1, borderColor: PIECE_CHIP_BORDER },
     chipSelected: { backgroundColor: '#a2d149', borderColor: '#5a7a1a' },
     chipUnavailable: { opacity: 0.45 },
     // the count: a small pill on the chip's lower right corner, readable on the piece in either colour

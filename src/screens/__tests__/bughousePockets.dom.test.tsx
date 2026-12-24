@@ -85,8 +85,12 @@ describe('full pockets', () => {
       for (const piece of PIECES) {
         const chip = declaredStyle(screen.getByTestId(`pocket-${board}-${word}-${piece}`));
         expect(chip['width'], `${board} ${word} ${piece}`).toBe('24px');
-        expect(chip['flex-shrink']).toBe('0');
+        // command #87b: a chip gives way in the same layout when the clock beside it gets wider, and never below the smallest chip
+        expect(chip['flex-shrink']).toBe('1');
+        expect(chip['min-width']).toBe('24px');
       }
+      // ... and the row itself never gives way: the room of five smallest chips stays reserved
+      expect(pocket['flex-shrink'], `${board} ${word} pocket`).toBe('0');
     }
   });
 
@@ -178,6 +182,7 @@ describe('the strip is measured: the name gives up its place before the pocket d
     expect(bar.textContent).not.toContain('●');
     expect(clock()).toBe('40px');
     expect(chip()).toBe('20px');
+    expect(declaredStyle(screen.getByTestId('pocket-A-white-q'))['min-width']).toBe('20px'); // the narrow strip's smallest chip (command #87b)
     measured(bar, 224);
     measured(pocket, 132);
     expect(bar.textContent).toContain('◆');
