@@ -172,6 +172,8 @@ describe('no clock display formats time another way (command #73)', () => {
     expect(read('components/ClockText.tsx')).toContain('formatClockSeconds(store.getSeconds(color))');
     expect(read('components/FourPlayerSeatStrip.tsx')).toContain('formatClockSeconds(seconds)');
     expect(read('components/FourPlayerSeatStrip.tsx')).toContain('formatClock(shownClockMs(');
+    expect(read('components/MultiSeatSeatStrip.tsx')).toContain('formatClock(shownClockMs(');
+    expect(read('logic/useMultiSeatClock.ts')).toContain('CLOCK_TENTHS_TICK_LOCAL_MS');
     expect(read('logic/bughouseView.ts')).toContain('formatClock(shownClockMs(');
     expect(read('logic/bughouseView.ts')).toContain('export const formatBughouseClock = formatClock;');
     expect(read('screens/SpectatorGameScreen.tsx')).toContain('playerClockText(');

@@ -6,7 +6,7 @@
  * Every point is in the BOARD'S OWN FRAME: dp from the top-left corner of the board's bounding box (the touch layer's frame, CHECKLIST.md section 12). The board is a polygon, so the corners
  * of that box are outside it: `cellAtPoint` answers -1 there.
  */
-import { geometryForSeats, rotateCell, type Point, type SeatCount } from './multiSeat';
+import { geometryForSeats, rotateCell, type MultiSeatState, type Point, type SeatCount } from './multiSeat';
 import { SEAT_COLORS, SEAT_NAMES } from './fourPlayer';
 
 /** Seat 0, 1, 2, .. (3 players use the first three). The first four are the 4 Player seats' own colours. */
@@ -88,6 +88,12 @@ export function cellAtPoint(view: BoardView, point: Point): number {
     return sides.every((side) => side >= -EDGE_TOLERANCE) || sides.every((side) => side <= EDGE_TOLERANCE);
   });
 }
+
+/**
+ * This board's POSITION EPOCH for the app-wide annotation invariant (logic/annotationLifecycle.ts): what stands on every cell. Every move changes it, Undo too; a turn that passes without a
+ * move (a stalemated seat skipped, a mate found when the turn arrives, a resignation, a flag fall) does not: grey is not stored on the cells (multiSeat/state.ts).
+ */
+export const positionEpoch = (state: Pick<MultiSeatState, 'cells'>): string => state.cells.join();
 
 /** How wide the board is drawn in a window (dp, without the side insets): all of a portrait window, in landscape as much as the height allows. */
 export function boardWidthFor(seats: SeatCount, windowWidth: number, windowHeight: number): number {

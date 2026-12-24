@@ -1,7 +1,7 @@
 # Multi-seat chess on fused half-boards (3 players, then 5 and 6): spec (v1)
 
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
-T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. No game screen, no bot, no backend yet.**
+T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89. No bot, no backend, nothing online yet.**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -199,7 +199,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 Local screens and the bot. T4 backend mirror and online rooms. T5 the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them. T6 online, premoves there too; the backend mirror comes before it. Then the same with 5 and 6 seats.
 
 ## 12. The engine (built in T1)
 
@@ -234,3 +234,21 @@ More > Diagnostics > **3-player board** (`MultiSeatPreviewScreen`): one person p
 - **Cell sizes, 3 players, portrait** (diameter of the circle in a cell; a comfortable target is 48 dp): on a 393 dp wide phone 24 - 25 dp on the back rank, 34 at the centre; the smallest cell (a1 / h1) is 24.3 at 393,
   22.2 at 360, 19.7 at 320. The drag, with the cell under the finger lit, is the answer to that until Q7. 5 seats: 14.9 dp, 6 seats: 13.4 dp at 393.
 - **Proof**: `multiSeatBoardView.test.ts` (every cell, every rotation, 3 / 5 / 6 seats), `multiSeatPreview.dom.test.tsx` (fingers placed on the polygons as drawn), matrix screen `multi-seat-preview`.
+
+## 14. The local game (built in T3)
+
+Play > card "3 Players" > **3 Player Chess** > the shared time-control picker > the game (`MultiSeatGameScreen`). Three people, one device. A mode of its own like 4 Player Chess, not a `GameVariant`: it
+combines with no variant, and no Bots, Online, Challenge, Tournament or Spectate picker knows it (`multiSeatWiring.test.ts` pins each file). Not saved, not restored and not rated, like the local 4 Player game.
+
+- **One immutable `LocalGame`** (`logic/multiSeatGame.ts`): the engine's state, the clocks, the last move, the log, and the earlier moments for Undo. No rule lives there: who is out and who won is the engine's answer.
+- **Clocks** (`logic/multiSeatClock.ts`, `useMultiSeatClock`): the time each seat had at an instant; the time left now is computed, so a tick renders only the clock texts. A seat at 0:00.0 is out. "No time limit" and
+  the Daily controls run no clock, as in every local game.
+- **Undo** goes back to before the last move or resignation, clocks included. A flag fall has no step of its own (it would fall again at once): Undo then takes back the move before it. After the end: Rematch.
+- **Resign** asks which seat: anybody may, at any moment (section 6). Draws are the engine's (section 7); there is no draw offer.
+- **The view** turns to the seat to move. "Auto-turn" switches that off (kept for the next game); then "Rotate" turns the board by hand.
+- **Seat cards**: time, material still on the board (1, 3, 3, 5, 9), captured pieces in their owner's colour (grey if the owner was already out), and one of: to move, waiting, in check, "stalemated: skips", "eliminated: ...".
+- **Arrows and marked cells** (`enableAnnotations`; off in the preview): the app's gesture. Hold a finger still for 0.4 s, then drag = an arrow; back on the same cell = the cell is marked. A finger that moves off at once
+  drags the piece, as before. Kept as cells, drawn straight between centroids through the current rotation. Cleared by a move, Undo or a new game; not by a turn, a skip, an elimination or a turned board.
+- **Cell sizes** are section 13's: the board has the same width in the game.
+- **Proof**: `multiSeatGame.test.ts`, `multiSeatLocal.dom.test.tsx` (a 14-move game from the start to a winner, played by fingers on the drawn cells), `annotationLifecycle.test.ts`, matrix screens `game-three-player` and
+  `rules-three-player`. There is no `android-e2e` scenario yet: on a phone this is a manual check.

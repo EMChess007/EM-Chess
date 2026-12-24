@@ -54,6 +54,8 @@ interface PlayModeSelectScreenProps {
   onChaturaji: () => void;
   /** Crazy Bughouse (two teams of two on two boards; a captured piece goes to your partner's pocket). */
   onBughouse: () => void;
+  /** 3 Player Chess (command #89): LOCAL only - three people on one device. Bots and online play are later steps (MULTISEAT_SPEC.md section 11), so no other card and no picker offers it. */
+  onThreePlayer: () => void;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
   onFourPlayerResume?: () => void;
   /** Which game that left online game is (the link names it). */
@@ -120,6 +122,7 @@ export default function PlayModeSelectScreen({
   onFourPlayerGiveaway,
   onChaturaji,
   onBughouse,
+  onThreePlayer,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
   onBughouseResume,
@@ -282,6 +285,16 @@ export default function PlayModeSelectScreen({
               <Text style={styles.spectateLinkText}>Return to your Crazy Bughouse game ›</Text>
             </Pressable>
           )}
+        </View>
+
+        <View style={styles.categoryCard} testID="three-player-card">
+          <Text style={styles.categoryTitle}>3 Players</Text>
+          <Text style={styles.categorySubtitle}>Three people on the same device, on a six-sided board. The last player standing wins</Text>
+          <View style={styles.subButtonRow}>
+            <Pressable accessibilityLabel="3 Player Chess" testID="three-player-chess-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onThreePlayer}>
+              <ModeButtonLabel label="3 Player Chess" style={styles.subButtonText} />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.categoryCard}>

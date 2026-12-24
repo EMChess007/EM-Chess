@@ -26,12 +26,12 @@ interface BoardAnnotationsProps {
 }
 
 const ARROW_COLOR = 'rgba(21, 120, 27, 0.8)';
-const HIGHLIGHT_COLOR = 'rgba(235, 97, 80, 0.55)';
+export const HIGHLIGHT_COLOR = 'rgba(235, 97, 80, 0.55)';
 const ARROWHEAD_LENGTH = 11;
 const ARROWHEAD_WIDTH = 9;
 // Pulls the line's start/end back from the exact square centers so it doesn't visually start/end
 // underneath the piece glyph/image sitting there — purely cosmetic clearance.
-const END_INSET_RATIO = 0.32;
+export const END_INSET_RATIO = 0.32;
 
 function center(point: GridPoint, squareSize: number): { x: number; y: number } {
   return { x: point.col * squareSize + squareSize / 2, y: point.row * squareSize + squareSize / 2 };
@@ -39,8 +39,8 @@ function center(point: GridPoint, squareSize: number): { x: number; y: number } 
 
 /** One arrow's line + arrowhead triangle, from `from` to a raw pixel endpoint `to` (already
  * inset/positioned by the caller) — shared by both a finished arrow (square-to-square) and the
- * live in-progress preview (square-to-raw-finger-position). */
-function ArrowShape({ from, to, insetStart, scale }: { from: { x: number; y: number }; to: { x: number; y: number }; insetStart: number; scale: number }) {
+ * live in-progress preview (square-to-raw-finger-position). Also the multi-seat board's arrow, whose cells are not a grid (MultiSeatBoard). */
+export function ArrowShape({ from, to, insetStart, scale }: { from: { x: number; y: number }; to: { x: number; y: number }; insetStart: number; scale: number }) {
   const headLength = ARROWHEAD_LENGTH * scale;
   const headWidth = ARROWHEAD_WIDTH * scale;
   const dx = to.x - from.x;

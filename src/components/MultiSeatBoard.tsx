@@ -17,14 +17,17 @@ import {
   type Move,
   type MultiSeatState,
 } from '../logic/multiSeat';
-import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, MULTI_SEAT_PIECE_SET, boardView, cellAtPoint, type CellShape } from '../logic/multiSeatBoardView';
+import { addArrow, toggleHighlight, type SquareArrow } from '../logic/fourPlayer';
+import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, MULTI_SEAT_PIECE_SET, boardView, cellAtPoint, positionEpoch, type BoardView, type CellShape } from '../logic/multiSeatBoardView';
 import { useActiveBoardTheme, useActivePieceTheme } from '../logic/themeHooks';
 import type { PieceImageMap } from '../types/theme';
+import { ArrowShape, END_INSET_RATIO, HIGHLIGHT_COLOR } from './BoardAnnotations';
 import type { PieceShapeType } from './pieceArt';
 import { pieceImageSource } from './pieceImageSource';
 import PieceIcon from './PieceIcon';
 import PromotionPicker from './PromotionPicker';
-import { useCellTouches } from './useCellTouches';
+import { useCellTouches, type CellLiveArrow } from './useCellTouches';
+import { useClearAnnotationsOnMove } from './useClearAnnotationsOnMove';
 import { useStableCallback } from './useStableCallback';
 
 /** By engine piece type (1 pawn .. 6 king). */
@@ -117,6 +120,26 @@ const Cell = memo(function Cell({ cell, shape, piece, grey, target, inCheck, lif
   );
 });
 
+/** The arrows and marked cells of the players' fingers, kept as CELLS and drawn through the current rotation: a turned board keeps pointing at the same cells. Colours and shape of every board. */
+const Annotations = memo(function Annotations({ view, arrows, highlights, live }: { view: BoardView; arrows: readonly SquareArrow[]; highlights: readonly number[]; live: CellLiveArrow | null }) {
+  // As on the other boards the size of an arrow follows the piece's place: here the width of a cell at the centre, the widest one.
+  const widest = Math.max(...view.cells.map((cell) => cell.radius * 2));
+  const arrowFrom = (from: number) => ({ from: view.cells[from].centre, insetStart: view.cells[from].radius * 2 * END_INSET_RATIO, scale: Math.min(1, widest / 40) });
+  return (
+    <View testID="multi-seat-annotations" style={styles.layer} pointerEvents="none">
+      <Svg width={view.width} height={view.height} pointerEvents="none">
+        {highlights.map((cell) => (
+          <Polygon key={cell} points={pointsText(view.cells[cell])} fill={HIGHLIGHT_COLOR} />
+        ))}
+        {arrows.map((arrow, index) => (
+          <ArrowShape key={index} {...arrowFrom(arrow.from)} to={view.cells[arrow.to].centre} />
+        ))}
+        {live && <ArrowShape {...arrowFrom(live.from)} to={live.at} />}
+      </Svg>
+    </View>
+  );
+});
+
 const PROMOTION_NAMES: Record<number, string> = { 5: 'Queen', 4: 'Rook', 3: 'Bishop', 2: 'Knight' };
 
 /** A choice made on one position (the selected piece, an open promotion). It is worth nothing on any other position, so a new state needs no clean-up. */
@@ -134,6 +157,8 @@ interface MultiSeatBoardProps {
   lastMove: Move | null;
   /** A legal move of the seat to move. */
   onMove: (move: Move) => void;
+  /** Hold a finger, then drag: an arrow, or a marked cell (useCellTouches). Off by default, as on the other boards. */
+  enableAnnotations?: boolean;
 }
 
 /**
@@ -143,7 +168,7 @@ interface MultiSeatBoardProps {
  * A diagonal that branches at the centre needs no extra question: every cell is reached by ONE route (multiSeatGeometry.test.ts), so the target cell names the branch. The only moves that
  * share both ends are the four promotions, and the picker asks which.
  */
-export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove }: MultiSeatBoardProps) {
+export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false }: MultiSeatBoardProps) {
   const theme = useActiveBoardTheme();
   const { images } = useActivePieceTheme();
   const view = useMemo(() => boardView(state.seats, viewSeat, width), [state.seats, viewSeat, width]);
@@ -171,12 +196,23 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
     select(canMove(cell) && cell !== selected ? cell : -1);
   });
 
-  const { surfaceRef, surfaceProps, drag } = useCellTouches({
+  const [arrows, setArrows] = useState<readonly SquareArrow[]>([]);
+  const [highlights, setHighlights] = useState<readonly number[]>([]);
+  // The app-wide rule (logic/annotationLifecycle.ts): cleared when the position changes, never by a turn, a skip, an elimination or a turned board.
+  useClearAnnotationsOnMove(positionEpoch(state), () => {
+    setArrows([]);
+    setHighlights([]);
+  });
+
+  const { surfaceRef, surfaceProps, drag, liveArrow } = useCellTouches({
     cellAt: (point) => cellAtPoint(view, point),
     canDrag: canMove,
     onTap: tap,
     onDragStart: select,
     onDrop: (from, to) => void play(from, to),
+    marks: enableAnnotations
+      ? { onArrow: (from, to) => setArrows((prev) => addArrow(prev, from, to)), onHighlight: (cell) => setHighlights((prev) => toggleHighlight(prev, cell)) }
+      : undefined,
   });
 
   const fills = useMemo(
@@ -227,6 +263,7 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
             onPress={tap}
           />
         ))}
+        {(liveArrow || arrows.length > 0 || highlights.length > 0) && <Annotations view={view} arrows={arrows} highlights={highlights} live={liveArrow} />}
         {drag && state.cells[drag.from] !== EMPTY && (
           <View testID="dragged-piece" pointerEvents="none" style={[styles.layer, { left: drag.at.x - held / 2, top: drag.at.y - held / 2 - DRAG_LIFT }]}>
             <SeatPiece piece={state.cells[drag.from]} size={held} grey={false} images={images} />

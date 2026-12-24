@@ -41,6 +41,9 @@ export const SCREENS = [
   { id: 'chaturaji-setup', title: 'Setup: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }] },
   { id: 'game-chaturaji', title: 'Game: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'chaturaji', pieces: { mode: 'seat' } },
   { id: 'rules-chaturaji', title: 'Rules sheet: Chaturaji', steps: [PLAY, { label: 'Chaturaji' }, { id: 'how-to-play' }] },
+  // Command #89: the local 3-player game, portrait as on the phone. Web only: android-e2e has no scenario for it yet (MULTISEAT_SPEC.md section 14), the phone check is manual.
+  { id: 'game-three-player', title: 'Game: 3 Player Chess (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  { id: 'rules-three-player', title: 'Rules sheet: 3 Player Chess', steps: [PLAY, { label: '3 Player Chess' }, { text: '5 min' }, { text: 'Rules' }], orientation: 'portrait', webOnly: true },
   { id: 'dialog-login', title: 'Dialog: login required', steps: [PLAY, { text: 'Quick Match' }] },
   { id: 'puzzles', title: 'Puzzle (daily, with the tab bar)', steps: [{ text: 'Puzzles' }], glyphs: 4 },
   { id: 'puzzle-training', title: 'Puzzle Training', steps: [{ text: 'Puzzles' }, { text: 'Puzzle Training ›' }] },
@@ -55,7 +58,7 @@ export const SCREENS = [
   { id: 'more-licenses', title: 'About: Open-source licenses (command #71)', steps: [{ text: 'More' }, { text: 'Open-source licenses' }] },
   { id: 'more-diagnostics', title: 'Diagnostics', steps: [{ text: 'More' }, { text: 'Diagnostics' }] },
   { id: 'piece-gallery', title: 'Diagnostics: Piece gallery (every theme x 12 pieces x large and game size x every board theme)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-piece-gallery' }] },
-  // Command #88: the board of 3 on fused half-boards. Web only: on the phone it is a manual check (MULTISEAT_SPEC.md section 13) until the game itself exists.
+  // Command #88: the board of 3 on fused half-boards. Web only: on the phone it is a manual check (MULTISEAT_SPEC.md section 13).
   { id: 'multi-seat-preview', title: 'Diagnostics: 3-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
 ];
 

@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ChessEngine } from '../ChessEngine';
 import { annotationsSurvive } from '../annotationLifecycle';
+import * as multiSeat from '../multiSeat';
+import { positionEpoch as multiSeatEpoch } from '../multiSeatBoardView';
 import {
   CHATURAJI_RULES,
   SQUARE8,
@@ -431,6 +433,35 @@ describe('Chaturaji: every MOVE clears, a king capture included, and so does a d
     expect(board).toContain('useClearAnnotationsOnMove(positionEpoch(state), () => {');
     expect(read('logic/chaturajiUi.ts')).not.toMatch(/ply: [^\n]*\+ ?1|ply\+\+|ply \+= /);
     expect(read('logic/useScoreGains.ts')).not.toMatch(/ply: [^\n]*\+ ?1|ply\+\+|ply \+= /); // the "+N" hook only READS the ply
+  });
+});
+
+describe('3 Player Chess (command #89): the epoch is what stands on the board, the multi-seat state has no ply', () => {
+  const at = (text: string) => multiSeat.gameFrom(multiSeat.parsePosition(text)!).state;
+  const move = (state: multiSeat.MultiSeatState, text: string) => multiSeat.playMove(state, multiSeat.findMove(state, text)!);
+  const same = (before: multiSeat.MultiSeatState, after: multiSeat.MultiSeatState) => annotationsSurvive(multiSeatEpoch(before), multiSeatEpoch(after));
+
+  it.each(['resignation', 'timeout'] as const)('a seat that goes out (%s), on its turn or not, plays no move: arrows survive, though its pieces turn grey', (reason) => {
+    const start = multiSeat.startGame(3);
+    for (const seat of [0, 2]) {
+      const after = multiSeat.removeSeat(start, seat, reason).state;
+      expect(multiSeat.isActive(after, seat)).toBe(false);
+      expect(same(start, after)).toBe(true);
+    }
+  });
+
+  it('every move clears them: the one a skip follows, the one that mates, and one whose turn comes back to the same seat', () => {
+    const start = multiSeat.startGame(3);
+    expect(same(start, move(start, '0e2-0e4').state)).toBe(false);
+    const stuck = at('8/8/8/4,0K,3|8/8/8/4,1K,3|8/1,0Q,6/8/2K,7 1 - - - 0');
+    const skipped = move(stuck, '1e1-1f1');
+    expect(skipped.events.map((event) => event.kind)).toEqual(['move', 'passed']);
+    expect(same(stuck, skipped.state)).toBe(false);
+  });
+
+  it('the board clears through the same one mechanism', () => {
+    const board = readFileSync(join(__dirname, '../../components/MultiSeatBoard.tsx'), 'utf8').replace(/\r\n/g, '\n');
+    expect(board).toContain('useClearAnnotationsOnMove(positionEpoch(state), () => {');
   });
 });
 

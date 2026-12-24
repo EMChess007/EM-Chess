@@ -2133,6 +2133,13 @@ See the backend TESTING.md section 43 and BUGHOUSE_SPEC.md section 9.
 - **Fixed at the source.** Every report carries the app's process (`run`) and a counter (`n`); `Beacon.late` drops a report older than one the channel already had, also after `forget()`. Only `online-game` was protected before (#84c).
 - **The check is stricter.** `checkLandscapeGame` (start, rejoin and CRC) wants a landscape window AND the server's position on the board, in the same report, before the game is left. Each rotation wait prints its time, its bound, and the report it judged: number, age, window, FEN, late reports dropped (`Beacon.describe`). Tests: `androidBeaconOrder.test.ts`.
 
+## 59. Command #89: the local 3-player game (branch `feat/multiseat-t3-local`)
+
+- `npx vitest run --project logic multiSeat annotationLifecycle clockFormat` and `npx vitest run --project dom multiSeat`. The rendered test puts each finger on the polygon as it is drawn NOW, so every tap also proves which way the board is turned; a cell never needs a pixel number.
+- Fake timers start on a whole second (`vi.useFakeTimers({ now })`): the clock ticks on whole seconds of the instant, and a start in the middle of one shifts every tenth under 10 s.
+- `startFrom` on `MultiSeatGameScreen` is a test seam (a position string of MULTISEAT_SPEC.md section 12); `multiSeatWiring.test.ts` pins that App.tsx does not pass it.
+- Matrix: `node scripts/browser/android-matrix.mjs --profile quick --screens game-three-player,rules-three-player,play-menu` (about a minute). Phone: manual, there is no `android-e2e` scenario.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

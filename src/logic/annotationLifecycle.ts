@@ -15,6 +15,7 @@
  *     on the old position would then point at a different one. (That is a deliberate superset of "a move was played".)
  * Classic chess: the FEN (it has no pass or skip, so FEN changes exactly when a move is played or the position is replaced).
  * 4 Player Chess: `state.ply` (incremented only where a move is applied; turns advance without it on several paths).
+ * 3 Player Chess: what stands on the cells (`positionEpoch` in multiSeatBoardView.ts); every move changes it, an elimination only recolours the pieces.
  * A new mode must pick its epoch the same way and add the matching test (see annotationLifecycle.test.ts) — never key annotations to
  * the turn, the seat to move, or "is it my turn".
  */
