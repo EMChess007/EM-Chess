@@ -22,11 +22,13 @@ import {
   endResync,
   isOver,
   refusalText,
+  serverNowAt,
   viewFromMatchFound,
   viewFromSpectate,
   type BughouseOnlineAction,
   type BughouseOnlineView,
 } from './bughouseOnline';
+import { remainingAt } from './bughouse/clock';
 import { appendTeamChat, quickNotice, type QuickNotice, type TeamChatEntry } from './bughouseOnlineUi';
 import { SEAT_TAKEN_OVER_MESSAGE, isSeatTakeoverFor } from './seatTakeover';
 import { classifyBugRejoinAck, type BugAck, type BugGameOverPayload, type BugMatchFoundPayload, type BugRejoinAck, type BugSeatUpdatePayload, type BugSpectateState, type BugStatePayload } from './bughouse/wire';
@@ -45,7 +47,8 @@ export interface BugSocket {
   off(event: string, handler: (...args: any[]) => void): unknown;
   emit(event: string, ...args: unknown[]): unknown;
   timeout(ms: number): { emit(event: string, payload: object, cb: (err: unknown, ack?: unknown) => void): unknown };
-  io: { on(event: string, handler: () => void): unknown; off(event: string, handler: () => void): unknown };
+  /** `engine` is the one connection under the socket: closing it makes socket.io report `disconnect` and open a new one by itself. */
+  io: { on(event: string, handler: () => void): unknown; off(event: string, handler: () => void): unknown; engine?: { close(): unknown } };
 }
 
 /** Sound, the clock and the log, injected so the session needs no React Native module. */
@@ -75,6 +78,9 @@ export interface BughouseSessionState {
 
 export const CANT_REACH = "Can't reach the server.";
 const UNEXPECTED_REPLY = 'Unexpected reply from the server.';
+/** How often a resignation is sent before the person is told to try again. */
+const RESIGN_TRIES = 3;
+export const RESIGN_WAITING = 'No connection right now: your resignation is sent as soon as it is back.';
 
 export function initialSessionState(role: BughouseOnlineRole, now: number): BughouseSessionState {
   if ('spectate' in role) return { view: null, connection: 'reconnecting', problem: null, boardKey: 0, chat: [], quick: null, seatTakenOver: false };
@@ -195,6 +201,7 @@ export class BughouseOnlineSession {
     if (view && isOver(view)) return;
     this.effects.log(`[BughouseOnline] seat taken over by another connection of this account (room ${this.roomId})`);
     this.patch({ view: null, connection: 'unavailable', problem: SEAT_TAKEN_OVER_MESSAGE, seatTakenOver: true });
+    this.endResignation(null);
   }
 
   private onState(payload: BugStatePayload): void {
@@ -205,7 +212,10 @@ export class BughouseOnlineSession {
     if (result.outcome === 'applied') {
       // The very sound of a commit: the player's own action is heard when the server confirms it, like everyone else's.
       if (Array.isArray(payload.events) && payload.events.some((e) => e.kind === 'move' || e.kind === 'drop')) this.effects.moveSound();
-      if (result.view.match.result !== null) this.effects.gameEnded();
+      if (result.view.match.result !== null) {
+        this.effects.gameEnded();
+        this.endResignation(null);
+      }
     }
     if (result.resync) {
       this.effects.log(`[BughouseOnline] ${result.outcome} at seq ${String(payload?.seq)} (have ${view.match.seq}); asking the server for the room ${this.roomId}`);
@@ -224,6 +234,7 @@ export class BughouseOnlineSession {
     const next = applyGameOver(view, payload, this.effects.now());
     if (next === view) return;
     this.patch({ view: next, connection: 'connected', problem: null });
+    this.endResignation(null);
     if (view.match.result === null && view.gameOver === null) this.effects.gameEnded();
   }
 
@@ -277,6 +288,11 @@ export class BughouseOnlineSession {
     if (view && isOver(view)) return;
     this.effects.log(`[BughouseOnline] own connection dropped (room ${this.roomId})`);
     this.patch({ connection: 'reconnecting' });
+    // whatever was in flight went with the connection: a resignation is sent again once the seat is back
+    if (this.resignation !== null) {
+      this.resignation.sent = 0;
+      this.tellResignationWaits();
+    }
   }
 
   private onReconnect(): void {
@@ -371,11 +387,14 @@ export class BughouseOnlineSession {
     const gone = (error: string) => {
       const view = this.current.view;
       this.patch({ view: view ? endResync(view) : view, connection: 'unavailable', problem: error });
+      this.endResignation(null); // no game to resign, and `problem` says why
     };
     const noAnswer = () => {
       const view = this.current.view;
       this.effects.log(`[BughouseOnline] bug_rejoin was not answered (room ${this.roomId})`);
       this.patch({ view: view ? endResync(view) : view, connection: this.socket.connected ? 'connected' : 'reconnecting', problem: CANT_REACH });
+      // a resignation waits for this answer: another unanswered try (off line it simply waits for the reconnect, which rejoins)
+      if (this.socket.connected && this.resignation?.sent === 0) this.resignationFailed(true);
     };
     if ('spectate' in this.role) return; // a spectator reads the room with `bug_spectate_game` (below), never with a seat's token
     this.within<BugRejoinAck>('bug_rejoin', { roomId: this.roomId, playerToken: this.role.match.playerToken }, (result) =>
@@ -390,6 +409,7 @@ export class BughouseOnlineSession {
     if (isOver(view)) {
       // a live bug_game_over landed while this request was in flight: the result is on screen and nothing here may touch it
       this.patch({ view: endResync(view), connection: 'connected', problem: null });
+      this.endResignation(null);
       return;
     }
     if (result.unreachable) return noAnswer();
@@ -400,13 +420,22 @@ export class BughouseOnlineSession {
       const ended = applyGameOver(view, outcome.gameOver, this.effects.now());
       if (ended === view) return gone(UNEXPECTED_REPLY);
       this.patch({ view: ended, connection: 'connected', problem: null });
+      this.endResignation(null);
     } else if (outcome.kind === 'unavailable') {
       gone(typeof outcome.error === 'string' ? outcome.error : UNEXPECTED_REPLY);
     } else {
       const adopted = adoptRejoin(view, outcome.state, this.effects.now());
       if (adopted.outcome === 'invalid') return gone('The game could not be read from the server.');
       this.patch({ view: adopted.view, connection: 'connected', problem: null, boardKey: this.current.boardKey + 1 });
+      this.effects.log(`[BughouseOnline] clocks after the rejoin: ${this.clockWords(adopted.view)} (room ${this.roomId})`);
+      this.sendResignation();
     }
+  }
+
+  /** "seat 0: 3456 s running, seat 1: ..." as the screen draws them now: the evidence for "what did the clocks say after the reconnect". */
+  private clockWords(view: BughouseOnlineView): string {
+    const now = serverNowAt(view, this.effects.now());
+    return view.match.clocks.map((clock, seat) => `seat ${seat}: ${Math.round(remainingAt(clock, now) / 1000)} s${clock.runningSince === null ? '' : ' running'}`).join(', ');
   }
 
   // --- The player's actions ------------------------------------------------------------------------------------------------------
@@ -446,16 +475,104 @@ export class BughouseOnlineSession {
     );
   }
 
-  resign(onError: (message: string) => void): void {
+  /**
+   * RESIGN IS KEPT UNTIL THE SERVER HAS IT (command #90b). It used to be one emit: on a connection that had died without saying so it was lost (6 s, "Try again", the game and its clocks going
+   * on), and pressed while the app was reconnecting it was sent by the new connection BEFORE that connection had its seat back ("You are not in this game any more", the game going on). The
+   * person confirmed it once, so now it waits for a connection that holds the seat, an unanswered one is sent again after the rejoin (the dead connection is closed at once, not after
+   * socket.io's ping timeout of up to 45 s), and after RESIGN_TRIES unanswered ones the person is told to try again.
+   * `onMessage` gets a sentence to show, or null when the one shown is out of date.
+   */
+  resign(onMessage: (message: string | null) => void): void {
     const view = this.current.view;
     if (!view || view.spectator || isOver(view)) return;
-    this.within<BugAck>('bug_resign', { roomId: view.roomId }, (result) => {
-      if (result.unreachable) {
-        this.effects.log(`[BughouseOnline] bug_resign was not answered (room ${this.roomId})`);
-        onError(`${CANT_REACH} Try again.`);
-      } else if (result.ack && typeof result.ack === 'object' && 'ok' in result.ack && !result.ack.ok) {
-        onError(refusalText(result.ack.reason));
-      }
-    });
+    if (this.resignation !== null) {
+      this.resignation.onMessage = onMessage; // already on its way: one resignation, not two
+      if (this.resignation.told) onMessage(RESIGN_WAITING);
+      return;
+    }
+    this.resignation = { onMessage, tries: 0, sent: 0, told: false };
+    this.sendResignation();
+  }
+
+  private resignation: { onMessage: (message: string | null) => void; /** unanswered so far */ tries: number; /** the id of the emit that is waiting for its answer, 0 = none */ sent: number; told: boolean } | null = null;
+  private resignId = 0;
+
+  /** Sends the wanted resignation if this connection holds the seat and none is in flight; otherwise it waits (a rejoin that succeeds calls this again). */
+  private sendResignation(): void {
+    const wanted = this.resignation;
+    const view = this.current.view;
+    if (wanted === null) return;
+    if (!view || isOver(view) || this.current.seatTakenOver) return this.endResignation(null);
+    if (wanted.sent !== 0) return;
+    if (this.current.connection !== 'connected' || view.resyncing || !this.socket.connected) {
+      this.effects.log(`[BughouseOnline] bug_resign waits for the connection (${this.current.connection}${view.resyncing ? ', rejoining' : ''}, room ${this.roomId})`);
+      if (!this.socket.connected) this.tellResignationWaits();
+      return;
+    }
+    const id = ++this.resignId;
+    wanted.sent = id;
+    this.effects.log(`[BughouseOnline] bug_resign sent (try ${wanted.tries + 1} of ${RESIGN_TRIES}, room ${this.roomId})`);
+    this.within<BugAck>('bug_resign', { roomId: view.roomId }, (result) =>
+      this.guard('bug_resign ack', () => {
+        // (an answer to an emit of a connection that has gone since: the resignation was sent again, or ended)
+        if (this.disposed || this.resignation === null || this.resignation.sent !== id) return;
+        this.resignation.sent = 0;
+        if (result.unreachable) {
+          this.effects.log(`[BughouseOnline] bug_resign was not answered (room ${this.roomId})`);
+          return this.resignationFailed(true);
+        }
+        const reply = result.ack;
+        if (!reply || typeof reply !== 'object' || !('ok' in reply)) return this.endResignation(UNEXPECTED_REPLY);
+        if (reply.ok) {
+          this.effects.log(`[BughouseOnline] bug_resign accepted (room ${this.roomId})`);
+          return this.endResignation(null);
+        }
+        this.effects.log(`[BughouseOnline] bug_resign refused: ${reply.reason} (room ${this.roomId})`);
+        // `noGame`: this connection does not hold the seat, or the game is gone. The room itself says which.
+        if (reply.reason === 'noGame') return this.resignationFailed(false);
+        this.endResignation(refusalText(reply.reason));
+      })
+    );
+  }
+
+  /** One more try that did not reach the match. `dead`: the connection did not answer at all. */
+  private resignationFailed(dead: boolean): void {
+    const wanted = this.resignation;
+    if (wanted === null) return;
+    wanted.tries++;
+    if (wanted.tries >= RESIGN_TRIES) {
+      this.effects.log(`[BughouseOnline] bug_resign given up after ${wanted.tries} tries (room ${this.roomId})`);
+      return this.endResignation(dead ? `${CANT_REACH} Try again.` : refusalText('noGame'));
+    }
+    if (!dead) return this.startResync();
+    this.tellResignationWaits();
+    // The connection says it is up and answers nothing: close it, socket.io opens a new one (`disconnect`, then `reconnect` -> rejoin -> the resignation again).
+    if (this.socket.connected && this.socket.io.engine) {
+      this.effects.log(`[BughouseOnline] closing a connection that does not answer (room ${this.roomId})`);
+      this.socket.io.engine.close();
+    } else this.startResync();
+  }
+
+  private tellResignationWaits(): void {
+    if (this.resignation === null || this.resignation.told) return;
+    this.resignation.told = true;
+    this.resignation.onMessage(RESIGN_WAITING);
+  }
+
+  /** The resignation is over: accepted or pointless (null: a "waiting" sentence on the screen goes), or failed (the sentence to show). */
+  private endResignation(message: string | null): void {
+    const wanted = this.resignation;
+    this.resignation = null;
+    if (wanted !== null && (message !== null || wanted.told)) wanted.onMessage(message);
+  }
+
+  // --- The local clock -----------------------------------------------------------------------------------------------------------
+
+  /** The phone's wall clock and its steady clock came apart by `driftMs` (steadyClock.ts: a time correction, or the phone slept): only the server knows how much game time passed. */
+  clockDrifted(driftMs: number): void {
+    const view = this.current.view;
+    if (!view || isOver(view)) return;
+    this.effects.log(`[BughouseOnline] the phone's clock moved by ${Math.round(driftMs)} ms against its steady clock (time corrected, or asleep); asking the server for the clocks (room ${this.roomId})`);
+    if (this.current.connection === 'connected') this.startResync(); // (otherwise the reconnect reads the room)
   }
 }

@@ -106,6 +106,21 @@ describe('the online Bughouse clocks while both boards run', () => {
     expect(screen.getByTestId('clock-A-white').textContent).toBe('2:53');
   });
 
+  // Command #90b: a phone that corrects its time by an hour moved every running clock by an hour ("0:00.0" forward, frozen at "3:00" back) until the next snapshot.
+  it.each([
+    ['forward', 3_600_000],
+    ['back', -3_600_000],
+  ])('the phone\'s time corrected by an hour (%s) does not touch the clocks, and the server is asked for the room once', (_way, jump) => {
+    mount(180000);
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(screen.getByTestId('clock-A-white').textContent).toBe('2:55');
+    vi.setSystemTime(Date.now() + jump);
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(screen.getByTestId('clock-A-white').textContent).toBe('2:50');
+    expect(screen.getByTestId('thumb-line-B-white').textContent).toContain('2:50');
+    expect(socket.pending('bug_rejoin')).toHaveLength(1);
+  });
+
   it('under 10 s the tenths show: the running clocks redraw on each 250 ms tick, never more often', () => {
     mount(9000);
     act(() => void vi.advanceTimersByTime(500));

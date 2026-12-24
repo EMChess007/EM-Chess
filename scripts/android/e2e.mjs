@@ -45,6 +45,7 @@ import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
+import { appClockWords, endBughouseGame, evidenceLines, serverGames, sessionLines } from './lib/bughouseServerView.mjs';
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 import { comparePlies, fenAtPly, gameBoardVerdict, lastPly, moveListLines } from './lib/plyCompare.mjs';
 import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
@@ -1997,16 +1998,20 @@ async function onlineSignedIn(dev, account) {
   await scenario(dev, 'online: Bughouse game', async () => {
     dev.dumpAttempts = 8; // a live game screen is "not idle" for seconds at a time: read it patiently (restored below, whatever happens)
     dev.dumpGapMs = 1500;
+    const firstOfGame = results.length;
+    let threw = false;
     try {
       const progress = { issues: [] };
       try {
         await onlineGame(dev, account, progress);
       } catch (e) {
+        threw = true;
         // an exception hides what the check had already found: say it first
         if (progress.issues.length > 0) e.message = `already found: ${progress.issues.join(' ; ').slice(0, 900)} || ${e.message}`;
         throw e;
       }
     } finally {
+      await leaveNoBughouseGame(dev, account, threw || results.slice(firstOfGame).some((r) => !r.ok));
       dev.dumpAttempts = undefined;
       dev.dumpGapMs = undefined;
     }
@@ -2543,6 +2548,57 @@ async function fourFriendRoom(dev) {
   });
 }
 
+/**
+ * The end of "online: Bughouse game", whatever happened in it (command #90b, lib/bughouseServerView.mjs): a failed game first prints what the SERVER, the app's session log and its true clocks
+ * say; then, passed or failed, no match of this account may be left on the server (it would refuse the next scenario). A match that cannot be ended is a failure of its own. Never throws.
+ */
+async function leaveNoBughouseGame(dev, account, failed) {
+  const name = 'online: Bughouse game';
+  const games = () => serverGames(API, account.username);
+  if (failed) {
+    let logcat = '';
+    let backendLog = [];
+    try {
+      logcat = dev.adb(['logcat', '-d', '-s', 'ReactNativeJS:*'], { timeout: 30_000 }); // (the app's own tag alone: the general tail of 6000 lines held none of its lines on PR #76)
+    } catch (e) {
+      log(`  EVIDENCE ${name}: could not read logcat (${String(e.message).slice(0, 120)})`);
+    }
+    try {
+      backendLog = readFileSync(join(process.env.ANDROID_E2E_STATE ?? join(process.env.RUNNER_TEMP ?? '/tmp', 'android-e2e-state'), 'backend.log'), 'utf8').split('\n').filter((l) => /\[(bughouse\w*|socket)\]/.test(l)).slice(-20);
+    } catch {
+      /* no backend log here: said by the empty list */
+    }
+    const seen = await games().catch((e) => `could not be asked (${String(e.message).slice(0, 160)})`);
+    for (const line of evidenceLines({ games: seen, clocks: appClockWords(dev.beacon.channels.get('bughouse-clocks'), Date.now()), session: sessionLines(logcat), backendLog })) log(`  EVIDENCE ${name}: ${line}`);
+  }
+  let stopped = false;
+  try {
+    const left = await endBughouseGame({
+      games,
+      resign: () => endOnlineGame(dev, { id: 'bughouse-resign' }, { attempts: 1 }),
+      abandon: async () => {
+        stopped = true;
+        dev.stop();
+        execFileSync('bash', ['scripts/android/backend.sh', 'stop-buddy'], { stdio: 'inherit' });
+      },
+      log: (m) => log(`  ${name}: ${m}`),
+      sleep,
+    });
+    if (left) record(`${name} (its match ended)`, [left]);
+  } catch (e) {
+    record(`${name} (its match ended)`, [`the backend could not be asked whether the match ended: ${String(e.message).slice(0, 200)}`]);
+  }
+  // (the harness stopped the app itself: started again, so the evidence that follows does not read "no process" as a crash)
+  if (stopped) {
+    try {
+      dev.launch();
+      await dev.waitHome(120_000);
+    } catch (e) {
+      log(`  ${name}: the app did not come back to Home after the match was given up: ${String(e.message).slice(0, 160)}`);
+    }
+  }
+}
+
 async function onlineGame(dev, account, progress = { issues: [] }) {
   {
     await toHome(dev);
@@ -2788,12 +2844,15 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     if (!confirmed && !alreadyOver) issues.push('the Resign dialog did not open after 4 taps: ' + lastError);
     if (confirmed || alreadyOver) {
       let found = alreadyOver ?? null;
+      // (command #90b) THE CONDITION FIRST: the app's own report says the match is over. After the network drop the app may find its connection dead only when the Resign gets no answer (6 s), and
+      // then reconnects, rejoins and sends it again; the screen is judged from the moment the match ended. A report that never comes is printed, and the tree below still decides.
+      if (!alreadyOver && !(await dev.beacon.waitFor('bughouse-clocks', (s) => s.over === true, 45_000))) log('  EVIDENCE the app did not report the end of the match within 45 s after Resign was confirmed');
       try {
         found = await dev.waitFor('the result', finished, 30_000, 1000);
       } catch {
         // (the result was not on the screen for 30 s: the finder scrolled to it - which is itself the finding of command #33)
         found = await dev.find({ id: 'game-over-headline' }).catch(() => null);
-        issues.push('the result card was below the visible screen: it was only found by scrolling');
+        if (found) issues.push('the result card was below the visible screen: it was only found by scrolling');
       }
       if (found) log('result: ' + (found.text || found.id));
       else issues.push('no sign of a finished game 30 s after the dialog was confirmed (no game-over node, no won / lost / resigned text, even after scrolling)');

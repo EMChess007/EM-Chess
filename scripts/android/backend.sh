@@ -68,6 +68,11 @@ case "${1:-}" in
     echo "[backend] its first lines:"
     head -n 4 "$state/buddy3.log" || true
     ;;
+  stop-buddy)
+    # command #90b: the phone's opponent leaves (a scenario that could not end its match: with nobody connected the server voids it)
+    stop_one "$state/buddy3.pid"
+    echo "[backend] the phone's Bughouse opponent stopped"
+    ;;
   friend)
     # W6: a logged-in FRIEND for the phone's room (command #32): joins the room whose 6-character code is the second argument, then plays as the phone's teammate.
     code="${2:?usage: backend.sh friend <room code>}"
