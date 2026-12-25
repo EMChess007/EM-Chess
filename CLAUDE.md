@@ -9,7 +9,7 @@ Spell, Horde, Crazyhouse; 4-seat: 4 Player, 4P Giveaway, Chaturaji; Crazy Bughou
 - Backend = repo `chess-app-backend` (Express + socket.io + Prisma/Postgres), cloned at `./backend`. Deployed on Render, DB on Neon,
   Sentry for crash reports (never touch any of them from a session).
 - Server rules twin the client rules: a game rule lives in BOTH repos (`src/logic/*.ts` here, `src/game/*.ts` in the backend).
-  4P / Bughouse engines are GENERATED into the backend (run `npm run sync:fourplayer` / `sync:bughouse` inside `backend/`); never edit the copy.
+  4P / Bughouse / multi-seat engines are GENERATED into the backend (run `npm run sync:fourplayer` / `sync:bughouse` / `sync:multiseat` inside `backend/`); never edit the copy.
 
 ## SESSION START (always, in this order)
 1. `git fetch origin` and branch from the fresh remote: `git checkout -B <branch> origin/master` (backend: `origin/main`). Never from an old local branch.
@@ -39,8 +39,8 @@ Spell, Horde, Crazyhouse; 4-seat: 4 Player, 4P Giveaway, Chaturaji; Crazy Bughou
 - The user merges only when `test`, `device-matrix`, `android-e2e` and `security-audit` are all green.
 - android-e2e required = smoke + full e2e (release-mode APK) for every slice EXCEPT large-perf, whose full e2e is informational (command #52; TODO.md) while its smoke stays required. `ANDROID_E2E_STRICT=1` is set in `android-e2e.yml` (command #49, after 3 consecutive all-green 8/8 release runs: PR #36 attempt 2, PR #36, PR #38); the RUNNER/APP retry and the "Full e2e results" summary section stay (TESTING.md 45, 53).
 - Paired branches: a variant branch is named `paired/<variant-slug>` in BOTH repos (backend CI tests against the same-named frontend branch, so backend tests that import new client logic pass before merge). Merge order: app PR first, then backend PR.
-- Do not edit generated files: `src/engine/generated/*`, and the backend's `src/game/fourPlayer/*` / `src/game/bughouse/*` / `src/game/capablanca/*` (use the sync scripts;
-  `src/logic/capablanca/MIRRORED_TO_BACKEND.json` lists what `sync:capablanca` copies).
+- Do not edit generated files: `src/engine/generated/*`, and the backend's `src/game/fourPlayer/*` / `src/game/bughouse/*` / `src/game/capablanca/*` / `src/game/multiSeat/*` + `multiSeatWire.ts` (use the sync scripts;
+  `src/logic/capablanca/MIRRORED_TO_BACKEND.json` and `src/logic/multiSeat/MIRRORED_TO_BACKEND.json` list what `sync:capablanca` / `sync:multiseat` copy).
 - Tests: literals for mutation-targeted constants, seeded randomness, no wall-clock assertions, fake timers in rendered tests (AGENTS.md).
 - Phone notes: the round gear in Expo Go is Expo's own button, ignore it. If the phone shows an old version: Expo Go -> Clear storage.
 
@@ -77,7 +77,7 @@ BEFORE PUSH: full `npx vitest run --project logic` (source-scan pins break when 
 - Multi-seat on fused half-boards (3, later 5 / 6 players): `src/logic/multiSeat/` = board geometry (T0) + rules engine (T1, pure); drawn by `components/MultiSeatBoard.tsx`
   (T2; polygons + hit test in `logic/multiSeatBoardView.ts`, touch in `useCellTouches`; preview in More > Diagnostics). LOCAL game (T3), any mix of humans and bots: `screens/MultiSeatSetupScreen.tsx`
   (`components/SeatSetup.tsx`, shared with 4 Player) -> `screens/MultiSeatGameScreen.tsx`, `logic/multiSeatSetup.ts` / `multiSeatGame.ts` / `multiSeatClock.ts` / `multiSeatUi.ts`. BOTS + premoves (T4): `multiSeat/bot.ts` in a hidden WebView (`multiSeatBotProtocol.ts`, `useMultiSeatBot.ts`, `engine/createBotBridge.tsx`
-  shared with Capablanca; after a change in `multiSeat/` run `node scripts/generate-multi-seat-bot-bundle.mjs`). No backend or online yet (`multiSeatWiring.test.ts` pins that).
+  shared with Capablanca; after a change in `multiSeat/` run `node scripts/generate-multi-seat-bot-bundle.mjs` and, in `backend/`, `npm run sync:multiseat`). SERVER (T5): wire contract `logic/multiSeatWire.ts` (`multi_*`), backend `multiSeat{Rooms,Handlers,Config}.ts`; no online SCREEN yet (T6; `multiSeatWiring.test.ts` pins that).
   Spec + open questions: MULTISEAT_SPEC.md. Not the 4-seat engine: never mix the two geometries.
 - Crazy Bughouse (2v2, two boards): `src/logic/bughouse/` (+ `bughouse*.ts` UI helpers), screens `Bughouse*Screen`, `useBughouseOnlineGame`.
   Docs: BUGHOUSE_SPEC.md; TESTING.md §34-52; CHECKLIST.md §8-18.
