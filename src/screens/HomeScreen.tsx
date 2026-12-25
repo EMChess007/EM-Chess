@@ -213,6 +213,8 @@ function createStyles(colors: AppColors) {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      // very large text on a small window: the streak chip goes under the name instead of splitting it (command #91)
+      flexWrap: 'wrap',
       // the floating gear button sits over the top right corner: the streak chip stays clear of it (components/gearReserve.ts)
       paddingRight: GEAR_RESERVE,
     },

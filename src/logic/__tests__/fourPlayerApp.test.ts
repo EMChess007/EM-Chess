@@ -84,7 +84,9 @@ describe('the bot roster is the app\'s ONE roster (not a copy)', () => {
   });
 
   it('the setup screen offers the shared BotSelectScreen (no duplicated list): no bot names, no fixed tiers, no presets', () => {
-    const setup = read('screens/FourPlayerSetupScreen.tsx');
+    // the seats are the shared component's since command #91 (3 Player Chess uses it too)
+    expect(read('screens/FourPlayerSetupScreen.tsx')).toContain('<SeatSetup');
+    const setup = read('screens/FourPlayerSetupScreen.tsx') + read('components/SeatSetup.tsx');
     for (const bot of BOT_PERSONALITIES) expect(setup, bot.name).not.toContain(`'${bot.name}'`);
     expect(setup).not.toMatch(/Easy|Medium|Hard|BOT_LEVELS|BotLevel/);
     expect(setup).not.toMatch(/1 human \+ 3 bots|4 humans|oneHumanConfig|allHumansConfig|presetRow|presetButton/);

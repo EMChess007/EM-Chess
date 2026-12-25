@@ -124,14 +124,14 @@ export function resignLocal(game: LocalGame, seat: number, now: number): LocalGa
   return { ...game, state: applied.state, clock, log: [...game.log, ...entriesOf(game.state, applied)], past: [...game.past, momentOf(game, clock)] };
 }
 
-/** Where Undo goes: the last moment, or with `seat` (the one human against bots) the last one in which it was that seat's turn. -1 = nowhere. */
-const undoTarget = (game: LocalGame, seat?: number): number =>
-  game.state.result ? -1 : game.past.reduce((found, moment, i) => (seat === undefined || moment.state.turn === seat ? i : found), -1);
+/** Where Undo goes: the last moment, or with `humans` (bots play the other seats) the last one in which it was one of those seats' turn. -1 = nowhere. */
+const undoTarget = (game: LocalGame, humans?: readonly number[]): number =>
+  game.state.result ? -1 : game.past.reduce((found, moment, i) => (humans === undefined || humans.includes(moment.state.turn) ? i : found), -1);
 
-export const canUndo = (game: LocalGame, seat?: number): boolean => undoTarget(game, seat) >= 0;
+export const canUndo = (game: LocalGame, humans?: readonly number[]): boolean => undoTarget(game, humans) >= 0;
 
-export function undoLocal(game: LocalGame, now: number, seat?: number): LocalGame {
-  const target = undoTarget(game, seat);
+export function undoLocal(game: LocalGame, now: number, humans?: readonly number[]): LocalGame {
+  const target = undoTarget(game, humans);
   if (target < 0) return game;
   const moment = game.past[target];
   return { ...moment, clock: { ...moment.clock, since: now }, past: game.past.slice(0, target) };

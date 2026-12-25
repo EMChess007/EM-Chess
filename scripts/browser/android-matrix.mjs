@@ -465,6 +465,19 @@ async function selfTest() {
     expect('text below the window with nothing to scroll is a clip', kinds(await run('<div style="position:absolute;top:700px">cut off at the bottom</div>')).has('clip'));
     expect('text far down inside a vertical scroller is NOT a clip', !kinds(await run('<div style="height:640px;overflow-y:auto"><div style="height:2000px"><div style="margin-top:1500px">reached by scrolling</div></div></div>')).has('clip'));
     expect('text scrolled out of view under a fixed bar is not an overlap', !kinds(await run('<div style="height:600px;overflow-y:auto"><div style="height:1200px"><div style="margin-top:620px">hidden below the scroller</div></div></div><div style="position:fixed;bottom:0;height:40px;width:100%">Tab bar label</div>')).has('overlap'));
+
+    // a word cut in two by the end of a line (command #91): the phone's Play menu read "Tournamen / ts", "Three-Che / ck", "Crazyhous / e", and nothing here said so
+    const narrow = (width, text) => run(`<div role="button" tabindex="0" style="width:120px;min-height:48px"><div style="width:${width}px;overflow-wrap:anywhere;white-space:pre-wrap">${text}</div></div>`);
+    const cut = (await narrow(70, 'Tournaments')).filter((i) => i.kind === 'split');
+    expect('a word split across two lines is reported, once, with the word and its pieces', cut.length === 1 && /the word "Tournaments" is split across lines: "Tournam\w*" \/ "\w*s"/.test(cut[0].detail));
+    expect('... and by that rule alone (the box grew, so nothing else is wrong with it)', new Set((await narrow(70, 'Tournaments')).map((i) => i.kind)).size === 1);
+    expect('a wrap between words is not a split', !kinds(await narrow(60, 'King of the Hill')).has('split'));
+    expect('a text on one line is not a split', !kinds(await narrow(110, 'Tournaments')).has('split'));
+    expect('a split word among whole ones is reported', (await narrow(50, 'My Crazyhouse game')).some((i) => i.kind === 'split' && i.detail.includes('"Crazyhouse"')));
+    expect('"Three-" / "Check": a line may end at a real hyphen', !kinds(await narrow(55, 'Three-Check')).has('split'));
+    expect('"Three-" / "Che" / "ck": but not inside the word after it', kinds(await narrow(30, 'Three-Check')).has('split'));
+    expect('a web address is not a word: it may break anywhere', !kinds(await narrow(90, '(https://github.com/nmrugg/stockfish.js),')).has('split'));
+    expect('a split word under a modal layer is not judged', !kinds(await run('<div style="width:40px;overflow-wrap:anywhere">Tournaments</div><div style="position:fixed;inset:0;background:#000a"></div>')).has('split'));
     expect('the page scrolling sideways is reported', kinds(await run('<div style="width:500px;height:10px;background:#ccc"></div>')).has('page-scroll'));
     expect('a 30 x 30 control is a small target', kinds(await run('<div role="button" tabindex="0" style="width:30px;height:30px">x</div>')).has('target'));
     expect('a 44 x 44 control is fine', !kinds(await run('<div role="button" tabindex="0" style="width:44px;height:44px">x</div>')).has('target'));

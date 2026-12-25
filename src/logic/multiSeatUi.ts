@@ -8,6 +8,8 @@ import type { EliminationReason, MultiSeatState, ResultReason } from './multiSea
 
 export const THREE_PLAYER_TITLE = '3 Player Chess';
 export const THREE_PLAYER_SUBTITLE = 'Last player standing';
+/** The setup screen's words about the game. */
+export const THREE_PLAYER_INTRO = 'Three players, one six-sided board. Checkmate a player to put them out — the last one standing wins. Red moves first, then Blue, then Yellow.';
 
 const ELIMINATION_TEXT: Readonly<Record<EliminationReason, string>> = { checkmate: 'checkmated', resignation: 'resigned', timeout: 'out of time' };
 

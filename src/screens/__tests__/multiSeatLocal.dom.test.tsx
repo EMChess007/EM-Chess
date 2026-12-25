@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppAlertHost from '../../components/AppAlert';
 import { cellName, gameFrom, parsePosition, startGame, type MultiSeatState } from '../../logic/multiSeat';
 import { boardView } from '../../logic/multiSeatBoardView';
+import type { MultiSeatSetup } from '../../logic/multiSeatSetup';
 import { restoreMultiSeatViewSetting, setAutoTurn } from '../../logic/multiSeatViewSettings';
 import { cellOf, fireMouse, fireTouch } from '../../test/domKit';
 import type { TimeControl } from '../../types/timeControl';
@@ -17,10 +18,18 @@ vi.mock('../../components/ScreenHeader', async (importOriginal) => (await import
 vi.mock('../../components/MultiSeatBoard', async (importOriginal) => (await import('../../test/renderCounter')).countModule('MultiSeatBoard', await importOriginal()));
 vi.mock('../../components/MultiSeatSeatStrip', async (importOriginal) => (await import('../../test/renderCounter')).countModule('MultiSeatSeatStrip', await importOriginal()));
 
+vi.mock('@sentry/react-native', () => ({ addBreadcrumb: () => undefined })); // reached through diagnosticLog
+vi.mock('../../engine/MultiSeatBotBridge', () => ({
+  default: () => {
+    throw new Error('a game without bots mounts no WebView');
+  },
+}));
+
 /**
- * THE LOCAL 3-PLAYER GAME, RENDERED (command #89): the real screen, engine, clocks and touch layer on fake timers. A finger goes where the board DRAWS a cell now, so every tap also proves
+ * THE 3-PLAYER GAME OF THREE HUMANS, RENDERED (command #89; with bots: multiSeatMixed.dom.test.tsx): the real screen, engine, clocks and touch layer on fake timers. A finger goes where the board DRAWS a cell now, so every tap also proves
  * which way the board is turned.
  */
+const ALL_HUMAN: MultiSeatSetup = [{ kind: 'human' }, { kind: 'human' }, { kind: 'human' }];
 const NO_CLOCK: TimeControl = { id: 'unlimited', label: 'No time limit', initialSeconds: 0, incrementSeconds: 0, category: 'unlimited' };
 const ONE_MINUTE: TimeControl = { id: 'bullet-1', label: '1 min', initialSeconds: 60, incrementSeconds: 0, category: 'bullet' };
 const BOARD = { left: 13, top: 200 };
@@ -44,7 +53,7 @@ const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 const show = (props: Partial<ComponentProps<typeof MultiSeatGameScreen>> = {}) =>
   render(
     <>
-      <MultiSeatGameScreen timeControl={NO_CLOCK} onExit={() => undefined} {...props} />
+      <MultiSeatGameScreen setup={ALL_HUMAN} timeControl={NO_CLOCK} onExit={() => undefined} {...props} />
       <AppAlertHost />
     </>,
   );
@@ -116,24 +125,18 @@ const STUCK = '8/8/8/4,0K,3|8/8/8/4,1K,3|8/1,0Q,6/8/2K,7 1 - - - 0';
 const GREY = '#8f8f8f';
 
 describe('the Play menu', () => {
-  it('the local game on a card of its own, the bots in the Bots card; no login', () => {
+  it('one button, on the 3 Player Variations card; none in the Online, Bots or Local card; no login', () => {
     const onThreePlayer = vi.fn();
-    const onBotThreePlayer = vi.fn();
-    const props = { authUser: null, onAuthPress: vi.fn(), onThreePlayer, onBotThreePlayer } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
+    const props = { authUser: null, onAuthPress: vi.fn(), onThreePlayer } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
     render(<PlayModeSelectScreen {...props} />);
-    const buttons = screen.getAllByLabelText('3 Player Chess');
-    expect(buttons).toHaveLength(1);
-    expect(screen.getByTestId('three-player-card').contains(buttons[0])).toBe(true);
-    fireEvent.click(buttons[0]);
-    expect(onThreePlayer).toHaveBeenCalledTimes(1);
-    expect(onBotThreePlayer).not.toHaveBeenCalled();
-    // the words "3 Player Chess" stand on two buttons, no more: this one and the one between the Bots and the Local card
-    expect(screen.getAllByText('3 Player Chess')).toHaveLength(2);
-    const vsBots = screen.getByLabelText('3 Player Chess vs bots');
-    const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(follows(screen.getByText('Bots'), vsBots) && follows(vsBots, screen.getByText('Local'))).toBe(true);
-    fireEvent.click(vsBots);
-    expect(onBotThreePlayer).toHaveBeenCalledTimes(1);
+    const card = screen.getByTestId('three-player-variations-card');
+    expect(within(card).getByText('3 Player Variations')).toBeTruthy();
+    expect(within(card).getAllByText('3 Player Chess')).toHaveLength(1);
+    // the only one on the whole menu, so the other cards have none
+    expect(screen.getAllByText(/3 Player Chess/)).toHaveLength(1);
+    expect(screen.getAllByLabelText(/3 Player Chess/)).toHaveLength(1);
+    for (const title of ['Online', 'Bots', 'Local']) expect(card.contains(screen.getByText(title)), title).toBe(false);
+    fireEvent.click(within(card).getByLabelText('3 Player Chess'));
     expect(onThreePlayer).toHaveBeenCalledTimes(1);
   });
 });

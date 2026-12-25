@@ -1,6 +1,5 @@
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
-import { Pressable } from './AppPressable';
-import ModeButtonLabel from './ModeButtonLabel';
+import { FitButton } from './FitText';
 import type { GameVariant } from './VariantSelector';
 import { type PlayMenuCard, playRowTestId } from '../logic/playMenuIds';
 
@@ -18,9 +17,5 @@ interface PlayVariantButtonProps {
  * component has its stable address without anyone remembering to add one; `playMenuIds.dom.test.tsx` fails when a variant of `TWO_PLAYER_VARIANT_IDS` has no row in the Bots or Local card.
  */
 export default function PlayVariantButton({ card, variant, label, onPress, style, textStyle }: PlayVariantButtonProps) {
-  return (
-    <Pressable testID={playRowTestId(card, variant)} style={style} onPress={onPress}>
-      <ModeButtonLabel label={label} style={textStyle} />
-    </Pressable>
-  );
+  return <FitButton testID={playRowTestId(card, variant)} label={label} style={style} textStyle={textStyle} onPress={onPress} />;
 }
