@@ -29,11 +29,11 @@ describe('the emulator driver and the 3-player board', () => {
     expect(e2e).toContain('      await threePlayerBots(dev);');
     const scenario = e2e.slice(e2e.indexOf('async function threePlayerBots(dev)'));
     const body = scenario.slice(0, scenario.indexOf('\n}\n'));
-    expect(read('src/screens/PlayModeSelectScreen.tsx')).toContain('testID="three-player-bots-button"');
-    expect(body).toContain("{ id: 'three-player-bots-button' }");
-    expect(read('src/screens/MultiSeatBotSetupScreen.tsx')).toContain('testID={`pick-bot-${seat}`}');
-    expect(read('src/screens/MultiSeatBotSetupScreen.tsx')).toContain('testID="choose-time-control"');
-    expect(body).toContain("{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }");
+    expect(read('src/screens/PlayModeSelectScreen.tsx')).toContain('testID="three-player-chess-button"');
+    expect(body).toContain("{ id: 'three-player-chess-button' }");
+    expect(read('src/components/SeatSetup.tsx')).toContain('testID={`pick-bot-${seat}`}');
+    expect(read('src/components/SeatSetup.tsx')).toContain('testID="choose-time-control"');
+    expect(body).toContain("{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'pick-bot-2' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }");
     expect(read('src/components/MultiSeatBoard.tsx')).toContain('channel="board-3p"');
     expect(body).toContain("'state-board-3p'");
     expect(body).toContain('for (const seat of [1, 2])');

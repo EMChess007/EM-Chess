@@ -75,9 +75,9 @@ BEFORE PUSH: full `npx vitest run --project logic` (source-scan pins break when 
   `FourPlayer*Screen`, hooks `useFourPlayerOnlineGame` / `useFourPlayerClock`. Docs: FOUR_PLAYER_GIVEAWAY_SPEC.md, FOUR_PLAYER_ONLINE_SPEC.md,
   CHATURAJI_SPEC.md; TESTING.md §9, 11-17, 28-33.
 - Multi-seat on fused half-boards (3, later 5 / 6 players): `src/logic/multiSeat/` = board geometry (T0) + rules engine (T1, pure); drawn by `components/MultiSeatBoard.tsx`
-  (T2; polygons + hit test in `logic/multiSeatBoardView.ts`, touch in `useCellTouches`; preview in More > Diagnostics). LOCAL game (T3): `screens/MultiSeatGameScreen.tsx`,
-  `logic/multiSeatGame.ts` / `multiSeatClock.ts` / `multiSeatUi.ts`. BOTS + premoves (T4): `multiSeat/bot.ts` in a hidden WebView (`multiSeatBotProtocol.ts`, `useMultiSeatBot.ts`, `engine/createBotBridge.tsx`
-  shared with Capablanca; after a change in `multiSeat/` run `node scripts/generate-multi-seat-bot-bundle.mjs`), screens `MultiSeatBot*Screen`. No backend or online yet (`multiSeatWiring.test.ts` pins that).
+  (T2; polygons + hit test in `logic/multiSeatBoardView.ts`, touch in `useCellTouches`; preview in More > Diagnostics). LOCAL game (T3), any mix of humans and bots: `screens/MultiSeatSetupScreen.tsx`
+  (`components/SeatSetup.tsx`, shared with 4 Player) -> `screens/MultiSeatGameScreen.tsx`, `logic/multiSeatSetup.ts` / `multiSeatGame.ts` / `multiSeatClock.ts` / `multiSeatUi.ts`. BOTS + premoves (T4): `multiSeat/bot.ts` in a hidden WebView (`multiSeatBotProtocol.ts`, `useMultiSeatBot.ts`, `engine/createBotBridge.tsx`
+  shared with Capablanca; after a change in `multiSeat/` run `node scripts/generate-multi-seat-bot-bundle.mjs`). No backend or online yet (`multiSeatWiring.test.ts` pins that).
   Spec + open questions: MULTISEAT_SPEC.md. Not the 4-seat engine: never mix the two geometries.
 - Crazy Bughouse (2v2, two boards): `src/logic/bughouse/` (+ `bughouse*.ts` UI helpers), screens `Bughouse*Screen`, `useBughouseOnlineGame`.
   Docs: BUGHOUSE_SPEC.md; TESTING.md §34-52; CHECKLIST.md §8-18.

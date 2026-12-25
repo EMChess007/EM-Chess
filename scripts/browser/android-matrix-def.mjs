@@ -143,9 +143,11 @@ export function insetSweep() {
 export function quickCombos() {
   const base = { size: SCREEN_SIZES[2], scale: 1.0, font: FONTS[0], zoom: 1.0, theme: 'light', insetProfile: 'gesture-cutout' };
   const out = [base];
-  for (const size of [SCREEN_SIZES[0], SCREEN_SIZES[1], SCREEN_SIZES[4], SCREEN_SIZES[6], SCREEN_SIZES[7], SCREEN_SIZES[8], SCREEN_SIZES[9]]) out.push({ ...base, size });
+  // (393x852 since command #91: three mode buttons share a row there and not at 360, so the user's phone split "Tournamen / ts" while no window of this list came near it)
+  for (const size of [SCREEN_SIZES[0], SCREEN_SIZES[1], SCREEN_SIZES[3], SCREEN_SIZES[4], SCREEN_SIZES[6], SCREEN_SIZES[7], SCREEN_SIZES[8], SCREEN_SIZES[9]]) out.push({ ...base, size });
   for (const scale of [0.85, 1.3, 2.0]) out.push({ ...base, scale });
   out.push({ ...base, font: FONTS[1] });
+  out.push({ ...base, size: SCREEN_SIZES[3], scale: 1.3 }, { ...base, size: SCREEN_SIZES[3], font: FONTS[1] });
   for (const zoom of [1.15, 1.3]) out.push({ ...base, zoom });
   out.push({ ...base, theme: 'dark' });
   out.push({ ...base, insetProfile: 'three-button' });

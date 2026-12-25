@@ -104,7 +104,7 @@ describe('the combinations', () => {
     expect(quick.length).toBeGreaterThanOrEqual(15);
     expect(quick.length).toBeLessThanOrEqual(25);
     const sizeIds = quick.map((c) => c.size.id);
-    for (const id of ['320x568', '800x1280', '740x360']) expect(sizeIds).toContain(id);
+    for (const id of ['320x568', '393x852', '800x1280', '740x360']) expect(sizeIds).toContain(id); // 393x852: the phone whose words were split (command #91)
     for (const scale of [0.85, 2.0]) expect(quick.map((c) => c.scale)).toContain(scale);
     expect(quick.map((c) => c.zoom)).toContain(1.3);
     expect(quick.map((c) => c.theme)).toContain('dark');

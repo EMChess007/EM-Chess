@@ -5,15 +5,16 @@ import { parseMultiSeatBotLine } from '../../../scripts/android/lib/multiSeatBot
 import AppAlertHost from '../../components/AppAlert';
 import { clearDiagnosticLog, getDiagnosticLog } from '../../logic/diagnosticLog';
 import { findMove, gameFrom, parsePosition, playMove, serializePosition, startGame, type MultiSeatState } from '../../logic/multiSeat';
-import { defaultBotSetup, withHumanSeat, type MultiSeatBotSetup } from '../../logic/multiSeatBotGame';
 import { runMultiSeatBotRequest, type MultiSeatBotJob, type MultiSeatBotReply } from '../../logic/multiSeatBotProtocol';
+import { defaultSetup, type MultiSeatSetup } from '../../logic/multiSeatSetup';
+import { setAutoTurn } from '../../logic/multiSeatViewSettings';
 import { cellOf, fireTouch } from '../../test/domKit';
 import type { TimeControl } from '../../types/timeControl';
-import MultiSeatBotGameScreen from '../MultiSeatBotGameScreen';
-import MultiSeatBotSetupScreen from '../MultiSeatBotSetupScreen';
+import MultiSeatGameScreen from '../MultiSeatGameScreen';
+import MultiSeatSetupScreen from '../MultiSeatSetupScreen';
 
 /**
- * 3 PLAYER CHESS AGAINST BOTS, RENDERED (command #90): the real screen, engine, search, clocks and touch layer on fake timers; only the WebView is replaced. `bridge.answer` answers as the page
+ * 3 PLAYER CHESS WITH BOTS, RENDERED (commands #90, #91): one human and two bots, two humans and a bot, and the setup screen. The real screen, engine, search, clocks and touch layer on fake timers; only the WebView is replaced. `bridge.answer` answers as the page
  * does (the protocol, in-process), with a scripted move, or not at all: then the in-app JS runner plays. A finger goes where the board DRAWS a cell.
  */
 const bridge = vi.hoisted(() => ({ jobs: [] as unknown[], answer: (() => Promise.reject(new Error('not set'))) as (job: never) => Promise<unknown> }));
@@ -28,6 +29,10 @@ vi.mock('../../engine/MultiSeatBotBridge', async () => {
   };
 });
 
+const HUMAN = { kind: 'human' } as const;
+const AMATEUR = { kind: 'bot', elo: 1200 } as const;
+const BLUE_ALONE: MultiSeatSetup = [AMATEUR, HUMAN, AMATEUR];
+const TWO_HUMANS: MultiSeatSetup = [HUMAN, HUMAN, AMATEUR];
 const NO_CLOCK: TimeControl = { id: 'unlimited', label: 'No time limit', initialSeconds: 0, incrementSeconds: 0, category: 'unlimited' };
 const FIVE_MINUTES: TimeControl = { id: 'blitz-5', label: '5 min', initialSeconds: 300, incrementSeconds: 0, category: 'blitz' };
 const BOARD = { left: 13, top: 200 };
@@ -50,6 +55,7 @@ beforeEach(async () => {
   bridge.jobs = [];
   bridge.answer = async (job) => inProcess(job);
   await clearDiagnosticLog();
+  await setAutoTurn(true);
 });
 afterEach(() => {
   cleanup();
@@ -61,10 +67,10 @@ const at = (text: string): MultiSeatState => gameFrom(parsePosition(text)!).stat
 async function wait(ms: number): Promise<void> {
   for (let left = ms; left >= 0; left -= ONE_BOT) await act(async () => void (await vi.advanceTimersByTimeAsync(Math.min(left, ONE_BOT))));
 }
-const show = (props: Partial<ComponentProps<typeof MultiSeatBotGameScreen>> = {}) =>
+const show = (props: Partial<ComponentProps<typeof MultiSeatGameScreen>> = {}) =>
   render(
     <>
-      <MultiSeatBotGameScreen setup={defaultBotSetup(3)} timeControl={NO_CLOCK} seed={5} onExit={() => undefined} {...props} />
+      <MultiSeatGameScreen setup={defaultSetup(3)} timeControl={NO_CLOCK} seed={5} onExit={() => undefined} {...props} />
       <AppAlertHost />
     </>,
   );
@@ -88,6 +94,8 @@ function tap(...names: string[]): void {
   }
 }
 const premoved = (): string[] => polygons().flatMap(({ fill }, cell) => (fill === PREMOVE_COLOR ? [`${cell >> 5}${'abcdefgh'[cell & 7]}${((cell >> 3) & 3) + 1}`] : []));
+/** The seat whose back rank is drawn lowest: the one at the bottom. */
+const lowest = () => [0, 1, 2].reduce((low, seat) => (pageOf(`${seat}e1`).y > pageOf(`${low}e1`).y ? seat : low));
 const pieceOn = (name: string) => cellOf(name).querySelector('[data-seat-piece]')?.getAttribute('data-seat-piece') ?? null;
 const text = (id: string) => screen.getByTestId(id).textContent;
 const status = () => text('game-status');
@@ -148,9 +156,10 @@ describe('the bots answer', () => {
   });
 
   it('the human plays Blue: Red\'s bot begins, the board is Blue\'s and stays Blue\'s', async () => {
-    const lowest = () => [0, 1, 2].reduce((low, seat) => (pageOf(`${seat}e1`).y > pageOf(`${low}e1`).y ? seat : low));
     script('0e2-0e4 2e2-2e4');
-    show({ setup: withHumanSeat(defaultBotSetup(3), 1) });
+    show({ setup: BLUE_ALONE });
+    expect(screen.queryByText('Auto-turn')).toBeNull(); // nothing to turn to
+    expect(screen.queryByText('Rotate')).toBeNull();
     expect(status()).toBe('Red (Amateur) is thinking…');
     expect(lowest()).toBe(1);
     await wait(ONE_BOT);
@@ -340,32 +349,135 @@ describe('out and over', () => {
   });
 });
 
-describe('the setup screen', () => {
-  function Host({ onPickBot, onContinue, onSetup }: { onPickBot: (seat: number) => void; onContinue: () => void; onSetup: (setup: MultiSeatBotSetup) => void }) {
-    const [setup, setSetup] = useState(defaultBotSetup(3));
-    onSetup(setup);
-    return <MultiSeatBotSetupScreen setup={setup} onChange={setSetup} onPickBot={onPickBot} onContinue={onContinue} onBack={() => undefined} />;
-  }
+describe('two humans and a bot', () => {
+  it('the board turns to the human to move; while the bot plays it is already the next human\'s', async () => {
+    script('2e2-2e4');
+    show({ setup: TWO_HUMANS });
+    expect([0, 1, 2].map((seat) => text(`seat-player-${seat}`))).toEqual(['Human', 'Human', 'Amateur']);
+    expect([lowest(), status()]).toEqual([0, 'Red to move']);
+    tap('0e2', '0e4');
+    expect([lowest(), status()]).toEqual([1, 'Blue to move']);
+    expect(bridge.jobs).toEqual([]); // the bot is not asked yet
+    tap('1e2', '1e4');
+    expect(pieceOn('1e4')).toBe('1:p');
+    expect([lowest(), status()]).toEqual([0, 'Yellow (Amateur) is thinking…']);
+    await wait(ONE_BOT);
+    expect(pieceOn('2e4')).toBe('2:p');
+    expect([lowest(), status()]).toEqual([0, 'Red to move']);
+    expect(lines().map(({ runner, seat }) => ({ runner, seat }))).toEqual([{ runner: 'webview', seat: 2 }]);
+  });
 
-  it('a colour, one bot for both or one each, then the time control', () => {
-    let setup = defaultBotSetup(3);
-    const onPickBot = vi.fn();
-    const onContinue = vi.fn();
-    render(<Host onPickBot={onPickBot} onContinue={onContinue} onSetup={(next) => (setup = next)} />);
-    expect(screen.getByLabelText('Play Red, selected')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('Both bots: Amateur, change'));
-    expect(onPickBot).toHaveBeenLastCalledWith(1);
-    fireEvent.click(screen.getByLabelText('Play Yellow'));
-    expect(setup.humanSeat).toBe(2);
-    fireEvent.click(screen.getByLabelText('Same level for both bots'));
-    expect(setup.sameLevel).toBe(false);
-    expect(screen.queryByLabelText('Yellow: Amateur, change')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Blue: Amateur, change'));
-    expect(onPickBot).toHaveBeenLastCalledWith(1);
-    fireEvent.click(screen.getByLabelText('Red: Amateur, change'));
-    expect(onPickBot).toHaveBeenLastCalledWith(0);
+  it('only the human at the bottom premoves, and only while the bot plays; it is played on that turn', async () => {
+    script('2e2-2e4');
+    show({ setup: TWO_HUMANS });
+    tap('0e2', '0e4');
+    tap('0d2', '0d4'); // Blue, a human, is to move: Red queues nothing
+    expect(screen.queryByTestId('premove-queued')).toBeNull();
+    tap('1e2', '1e4');
+    tap('1d2', '1d4'); // Red is next, not Blue
+    expect(screen.queryByTestId('premove-queued')).toBeNull();
+    tap('0d2', '0d4');
+    expect(text('premove-queued')).toContain('0d2-0d4');
+    await wait(ONE_BOT);
+    expect(pieceOn('0d4')).toBe('0:p');
+    expect(screen.queryByTestId('premove-queued')).toBeNull();
+    expect(status()).toBe('Blue to move');
+  });
+
+  it('a queued premove dies with its owner and never becomes the other human\'s', async () => {
+    script('2e2-2e4 2e2-2e4'); // the resignation makes a new position: the bot is asked again
+    show({ setup: TWO_HUMANS });
+    tap('0e2', '0e4');
+    tap('1e2', '1e4');
+    tap('0d2', '0d4');
+    press('Resign');
+    press('Red resigns');
+    await wait(0);
+    expect(text('seat-status-0')).toBe('eliminated: resigned');
+    expect(screen.queryByTestId('premove-queued')).toBeNull();
+    expect(lowest()).toBe(1);
+    await wait(ONE_BOT);
+    expect(status()).toBe('Blue to move');
+    expect(pieceOn('0d2')).toBe('0:p');
+  });
+
+  it('Undo: over the bot\'s move to the last human\'s, then one human move at a time', async () => {
+    script('2e2-2e4');
+    show({ setup: TWO_HUMANS });
+    tap('0e2', '0e4');
+    tap('1e2', '1e4');
+    await wait(ONE_BOT);
+    press('Undo');
+    expect([pieceOn('0e4'), pieceOn('1e2'), pieceOn('2e2')]).toEqual(['0:p', '1:p', '2:p']);
+    expect([lowest(), status()]).toEqual([1, 'Blue to move']);
+    press('Undo');
+    expect([lowest(), status()]).toEqual([0, 'Red to move']);
+    expect(pieceOn('0e2')).toBe('0:p');
+  });
+
+  it('only the humans may resign; Auto-turn off keeps the board as it is, Rotate turns it by hand', () => {
+    show({ setup: TWO_HUMANS });
+    press('Resign');
+    expect(screen.getByText('Red resigns')).toBeTruthy();
+    expect(screen.getByText('Blue resigns')).toBeTruthy();
+    expect(screen.queryByText('Yellow resigns')).toBeNull();
+    fireEvent.click(screen.getByText('Cancel'));
+    press('Auto-turn');
+    tap('0e2', '0e4');
+    expect([lowest(), status()]).toEqual([0, 'Blue to move']);
+    press('Rotate');
+    expect(lowest()).toBe(1);
+  });
+});
+
+describe('the setup screen', () => {
+  function Host({ onPickBot, onContinue, onSetup }: { onPickBot: (seat: number) => void; onContinue: () => void; onSetup: (setup: MultiSeatSetup) => void }) {
+    const [setup, setSetup] = useState(defaultSetup(3));
+    onSetup(setup);
+    return <MultiSeatSetupScreen setup={setup} onChange={setSetup} onPickBot={onPickBot} onContinue={onContinue} onBack={() => undefined} />;
+  }
+  function open() {
+    const seen = { setup: defaultSetup(3), onPickBot: vi.fn(), onContinue: vi.fn() };
+    render(<Host onPickBot={seen.onPickBot} onContinue={seen.onContinue} onSetup={(next) => (seen.setup = next)} />);
+    return seen;
+  }
+  const kinds = (setup: MultiSeatSetup) => setup.map(({ kind }) => kind);
+
+  it('three seats, Red the human; each seat is switched between Human and Bot by itself', () => {
+    const seen = open();
+    expect([0, 1, 2, 3].map((seat) => screen.queryByTestId(`seat-card-${seat}`)?.textContent?.match(/^(Red|Blue|Yellow)/)?.[0])).toEqual(['Red', 'Blue', 'Yellow', undefined]);
+    expect(kinds(seen.setup)).toEqual(['human', 'bot', 'bot']);
+    expect(screen.queryByTestId('pick-bot-0')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Yellow: human'));
+    expect(kinds(seen.setup)).toEqual(['human', 'bot', 'human']);
+    expect(screen.queryByTestId('pick-bot-2')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Red: bot'));
+    expect(seen.setup).toEqual([AMATEUR, AMATEUR, HUMAN]);
+    expect(screen.getByLabelText('Red bot: Amateur, change')).toBeTruthy();
+  });
+
+  it('a level for each bot; then the time control', () => {
+    const seen = open();
+    fireEvent.click(screen.getByLabelText('Blue bot: Amateur, change'));
+    expect(seen.onPickBot).toHaveBeenLastCalledWith(1);
+    fireEvent.click(screen.getByLabelText('Yellow bot: Amateur, change'));
+    expect(seen.onPickBot).toHaveBeenLastCalledWith(2);
     fireEvent.click(screen.getByText('Choose time control'));
-    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(seen.onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('three bots cannot start', () => {
+    const seen = open();
+    fireEvent.click(screen.getByLabelText('Red: bot'));
+    expect(screen.getByText('At least one seat must be a human.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Choose time control'));
+    expect(seen.onContinue).not.toHaveBeenCalled();
+  });
+
+  it('says what the game is, and opens its rules', () => {
+    open();
+    fireEvent.click(screen.getByTestId('how-to-play'));
+    expect(screen.getAllByText(/3 Player Chess/).length).toBeGreaterThan(1);
   });
 });
 

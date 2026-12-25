@@ -238,7 +238,9 @@ More > Diagnostics > **3-player board** (`MultiSeatPreviewScreen`): one person p
 
 ## 14. The local game (built in T3)
 
-Play > card "3 Players" > **3 Player Chess** > the shared time-control picker > the game (`MultiSeatGameScreen`). Three people, one device. A mode of its own like 4 Player Chess, not a `GameVariant`: it
+Play > card "3 Player Variations" > **3 Player Chess** > who plays each seat (`MultiSeatSetupScreen`) > the shared time-control picker > the game (`MultiSeatGameScreen`). One way in and one game screen for every
+mix of humans and bots, as for 4 Player Chess (command #91). The setup is `components/SeatSetup.tsx`, shared with the 4 Player games: a card per seat, Human or a bot of the roster, any number of seats (5 and 6 later),
+at least one human. The choice is a `MultiSeatSetup`: one controller per seat (`logic/multiSeatSetup.ts`), no "mode". A mode of its own, not a `GameVariant`: it
 combines with no variant, and no Online, Challenge, Tournament or Spectate picker knows it (`multiSeatWiring.test.ts` pins each file). Not saved, not restored and not rated, like the local 4 Player game.
 
 - **One immutable `LocalGame`** (`logic/multiSeatGame.ts`): the engine's state, the clocks, the last move, the log, and the earlier moments for Undo. No rule lives there: who is out and who won is the engine's answer.
@@ -246,7 +248,8 @@ combines with no variant, and no Online, Challenge, Tournament or Spectate picke
   the Daily controls run no clock, as in every local game.
 - **Undo** goes back to before the last move or resignation, clocks included. A flag fall has no step of its own (it would fall again at once): Undo then takes back the move before it. After the end: Rematch.
 - **Resign** asks which seat: anybody may, at any moment (section 6). Draws are the engine's (section 7); there is no draw offer.
-- **The view** turns to the seat to move. "Auto-turn" switches that off (kept for the next game); then "Rotate" turns the board by hand.
+- **The view.** One human: that seat is always at the bottom, and there is nothing to turn. Several: the board turns to the human to move, and while bots play to the next human (`humanToPlay`). "Auto-turn" switches
+  that off (kept for the next game); then "Rotate" turns the board by hand.
 - **Seat cards**: time, material still on the board (1, 3, 3, 5, 9), captured pieces in their owner's colour (grey if the owner was already out), and one of: to move, waiting, in check, "stalemated: skips", "eliminated: ...".
 - **Arrows and marked cells** (`enableAnnotations`; off in the preview): the app's gesture. Hold a finger still for 0.4 s, then drag = an arrow; back on the same cell = the cell is marked. A finger that moves off at once
   drags the piece, as before. Kept as cells, drawn straight between centroids through the current rotation. Cleared by a move, Undo or a new game; not by a turn, a skip, an elimination or a turned board.
@@ -256,7 +259,7 @@ combines with no variant, and no Online, Challenge, Tournament or Spectate picke
 
 ## 15. Bots and premoves (built in T4)
 
-Play > card "Bots" > **3 Player Chess** > your colour and a bot for each other seat (or one level for both) > the time control > the game (`MultiSeatBotGameScreen`). Your army stays at the bottom.
+Any seat of section 14's setup may be a bot (default: you are Red, two 1200 bots). Without a bot no WebView is mounted.
 
 - **The search** (`multiSeat/bot.ts`, pure, any number of seats) is a **best-reply search**: between two moves of the bot only ONE opponent moves, the one whose move hurts it most. Why this one: it is a
   two-sided tree, so ordinary alpha-beta cuts it, and the bot sees its own next move at depth 3 instead of N + 1. Paranoid search (everybody against me) pays a ply per opponent and plays too timidly;
@@ -270,9 +273,9 @@ Play > card "Bots" > **3 Player Chess** > your colour and a bot for each other s
   in `src/logic/multiSeat/` run the generator.
 - **Pace**: the app's think time from the bot's own clock, at most 2.5 s a move. The search never gets longer than that; a move found sooner waits.
 - **Diagnostics**: `[multi-seat-bot] runner webview|js seat N elo N depth N nodes N budget N reached yes|no stop X think N cap N ms N ...`; one formatter (`multiSeatBotLine.ts`), one parser (`scripts/android/lib/`).
-- **Premoves** (`multiSeatPremove.ts` + the shared `usePremove`): tap-tap or drag while another seat is to move; one at a time, a new one replaces it, "Cancel" drops it. The squares are blue. Nothing is
+- **Premoves** (`multiSeatPremove.ts` + the shared `usePremove`): the human at the bottom, by tap-tap or drag while a bot is to move; one at a time, a new one replaces it, "Cancel" drops it. The squares are blue. Nothing is
   judged when it is queued (a promotion only asks for its piece): it is played on your turn if it is legal then, else dropped with the app's sentence. Your elimination, the end, Undo and New Game drop it.
-- **Undo** goes back to your last own turn, over the bots' moves. If you resign or are mated the bots play on.
+- **Undo** goes back to the last turn of a human, over the bots' moves. Only humans can resign. If you resign or are mated the bots play on.
 - **Not saved, not rated**, like the local game. No backend, nothing online.
-- **Proof**: `multiSeatBot`, `multiSeatBotBundle`, `multiSeatBotLine`, `multiSeatBotGame`, `multiSeatCells` (`.test.ts`), `multiSeatBotGame.dom.test.tsx`, the emulator scenario `threePlayerBots` (large-touch), matrix screens
-  `setup-three-player-bots` and `game-three-player-bots`.
+- **Proof**: `multiSeatBot`, `multiSeatBotBundle`, `multiSeatBotLine`, `multiSeatSetup`, `multiSeatCells` (`.test.ts`), `multiSeatMixed.dom.test.tsx`, the emulator scenario `threePlayerBots` (large-touch), matrix screens
+  `setup-three-player` and `game-three-player-bots`.

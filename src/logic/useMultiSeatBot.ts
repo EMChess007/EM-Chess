@@ -11,15 +11,15 @@ import { formatMultiSeatBotLine } from './multiSeatBotLine';
 import { multiSeatBotJob, multiSeatBotReplyOf, startMultiSeatBotRequestSearch, type MultiSeatBotReply } from './multiSeatBotProtocol';
 import { remainingMs } from './multiSeatClock';
 import type { LocalGame } from './multiSeatGame';
+import type { MultiSeatSetup } from './multiSeatSetup';
 
 /** A bot whose clock is nearly out still gets this long to look at the board. */
 const MIN_SEARCH_MS = 100;
 
 interface MultiSeatBotOptions {
   readonly game: LocalGame;
-  readonly humanSeat: number;
-  /** The ELO of the bot on each seat. */
-  readonly elos: readonly number[];
+  /** Who plays each seat, and each bot's ELO. */
+  readonly setup: MultiSeatSetup;
   readonly timeControl: TimeControl;
   /** The game's seeded random source: the think times, and one seed per search. */
   readonly rng: () => number;
@@ -39,13 +39,14 @@ export function useMultiSeatBot(options: MultiSeatBotOptions): RefObject<MultiSe
   const latest = useRef(options);
   latest.current = options;
   const { state } = options.game;
-  const botToMove = !state.result && state.turn !== options.humanSeat;
+  const mover = options.setup[state.turn];
+  /** The ELO of the bot whose turn it is; null when a human is to move or the game is over. */
+  const elo = !state.result && mover.kind === 'bot' ? mover.elo : null;
 
   useEffect(() => {
-    if (!botToMove) return;
-    const { game, elos, timeControl, rng } = latest.current;
+    if (elo === null) return;
+    const { game, timeControl, rng } = latest.current;
     const seat = state.turn;
-    const elo = elos[seat];
     const started = Date.now();
     const thinkMs = getBotThinkTimeMs({ timeControl, remainingSeconds: remainingMs(game.clock, state, seat, started) / 1000, legalMoveCount: legalMoves(state).length, rng });
     const paceMs = Math.min(thinkMs, CAPABLANCA_BOT_MAX_THINK_MS);
@@ -90,7 +91,7 @@ export function useMultiSeatBot(options: MultiSeatBotOptions): RefObject<MultiSe
       cancelJs?.();
       if (paceTimer !== null) clearTimeout(paceTimer);
     };
-  }, [state, botToMove]);
+  }, [state, elo]);
 
   return bridgeRef;
 }

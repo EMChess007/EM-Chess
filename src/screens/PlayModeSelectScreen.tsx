@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Pressable } from '../components/AppPressable';
 import { Text } from '../components/AppText';
 import { appAlert } from '../components/AppAlert';
-import ModeButtonLabel from '../components/ModeButtonLabel';
+import { FitButton } from '../components/FitText';
 import PlayVariantButton from '../components/PlayVariantButton';
 import { FROM_POSITION_TEST_ID } from '../logic/playMenuIds';
 import ScreenHeader from '../components/ScreenHeader';
@@ -54,10 +54,8 @@ interface PlayModeSelectScreenProps {
   onChaturaji: () => void;
   /** Crazy Bughouse (two teams of two on two boards; a captured piece goes to your partner's pocket). */
   onBughouse: () => void;
-  /** 3 Player Chess (command #89): three people on one device. Online play is a later step (MULTISEAT_SPEC.md section 11), so no online card and no picker offers it. */
+  /** 3 Player Chess, as the 4 Player variations (command #91): its card opens the local setup (a human or a bot per seat). Online play is a later step (MULTISEAT_SPEC.md section 11). */
   onThreePlayer: () => void;
-  /** 3 Player Chess against bots (command #90), in the Bots card. */
-  onBotThreePlayer: () => void;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
   onFourPlayerResume?: () => void;
   /** Which game that left online game is (the link names it). */
@@ -85,7 +83,7 @@ interface PlayModeSelectScreenProps {
   onAuthPress: () => void;
 }
 
-/** The narrowest a mode button gets (dp): wide enough for "Tournaments" at the normal text size; a narrower row wraps. */
+/** The narrowest a mode button gets (dp); one with a wider word asks for more (`FitButton`). A narrower row wraps. */
 const MIN_MODE_BUTTON_WIDTH = 96;
 
 export default function PlayModeSelectScreen({
@@ -125,7 +123,6 @@ export default function PlayModeSelectScreen({
   onChaturaji,
   onBughouse,
   onThreePlayer,
-  onBotThreePlayer,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
   onBughouseResume,
@@ -176,15 +173,9 @@ export default function PlayModeSelectScreen({
           <Text style={styles.categoryTitle}>Online</Text>
           <Text style={styles.categorySubtitle}>Play live against another player - or in a room with up to four friends (4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse)</Text>
           <View style={styles.subButtonRow}>
-            <Pressable style={[styles.subButton, styles.onlineSubButton]} onPress={handleOnline}>
-              <ModeButtonLabel label="Quick Match" style={styles.subButtonText} />
-            </Pressable>
-            <Pressable style={[styles.subButton, styles.onlineSubButton]} onPress={handleChallengeFriend}>
-              <ModeButtonLabel label="Challenge Friend" style={styles.subButtonText} />
-            </Pressable>
-            <Pressable style={[styles.subButton, styles.onlineSubButton]} onPress={handleTournaments}>
-              <ModeButtonLabel label="Tournaments" style={styles.subButtonText} />
-            </Pressable>
+            <FitButton label="Quick Match" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleOnline} />
+            <FitButton label="Challenge Friend" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleChallengeFriend} />
+            <FitButton label="Tournaments" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleTournaments} />
           </View>
           <Pressable style={styles.spectateLink} onPress={onSpectate}>
             <Text style={styles.spectateLinkText}>Spectate a live game ›</Text>
@@ -222,11 +213,6 @@ export default function PlayModeSelectScreen({
           <View style={styles.subButtonRow}>
             <PlayVariantButton card="bots" variant="capablanca" label="Capablanca" onPress={onBotCapablanca} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="bots" variant="capablancaRandom" label="Capablanca Random" onPress={onBotCapablancaRandom} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
-          </View>
-          <View style={styles.subButtonRow}>
-            <Pressable accessibilityLabel="3 Player Chess vs bots" testID="three-player-bots-button" style={[styles.subButton, styles.botSubButton]} onPress={onBotThreePlayer}>
-              <ModeButtonLabel label="3 Player Chess" style={styles.subButtonText} />
-            </Pressable>
           </View>
         </View>
 
@@ -268,20 +254,12 @@ export default function PlayModeSelectScreen({
           <Text style={styles.categoryTitle}>4 Player Variations</Text>
           <Text style={styles.categorySubtitle}>Four seats - each a person or a bot. Online play (quick match, a room for up to four friends) is in the Online card above</Text>
           <View style={styles.subButtonRow}>
-            <Pressable accessibilityLabel="4 Player Chess" testID="four-player-chess-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onFourPlayer}>
-              <ModeButtonLabel label="4 Player Chess" style={styles.subButtonText} />
-            </Pressable>
-            <Pressable accessibilityLabel="4 Player Giveaway" testID="four-player-giveaway-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onFourPlayerGiveaway}>
-              <ModeButtonLabel label="4 Player Giveaway" style={styles.subButtonText} />
-            </Pressable>
+            <FitButton accessibilityLabel="4 Player Chess" testID="four-player-chess-button" label="4 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onFourPlayer} />
+            <FitButton accessibilityLabel="4 Player Giveaway" testID="four-player-giveaway-button" label="4 Player Giveaway" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onFourPlayerGiveaway} />
           </View>
           <View style={styles.subButtonRow}>
-            <Pressable accessibilityLabel="Chaturaji" testID="chaturaji-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onChaturaji}>
-              <ModeButtonLabel label="Chaturaji" style={styles.subButtonText} />
-            </Pressable>
-            <Pressable accessibilityLabel="Crazy Bughouse" testID="bughouse-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onBughouse}>
-              <ModeButtonLabel label="Crazy Bughouse" style={styles.subButtonText} />
-            </Pressable>
+            <FitButton accessibilityLabel="Chaturaji" testID="chaturaji-button" label="Chaturaji" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onChaturaji} />
+            <FitButton accessibilityLabel="Crazy Bughouse" testID="bughouse-button" label="Crazy Bughouse" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onBughouse} />
           </View>
           {onFourPlayerResume && fourPlayerResumeVariant !== undefined && (
             <Pressable accessibilityLabel={`Return to your ${variantTitle(fourPlayerResumeVariant)} game`} testID="four-player-resume" style={styles.spectateLink} onPress={onFourPlayerResume}>
@@ -295,13 +273,11 @@ export default function PlayModeSelectScreen({
           )}
         </View>
 
-        <View style={styles.categoryCard} testID="three-player-card">
-          <Text style={styles.categoryTitle}>3 Players</Text>
-          <Text style={styles.categorySubtitle}>Three people on the same device, on a six-sided board. The last player standing wins</Text>
+        <View style={styles.categoryCard} testID="three-player-variations-card">
+          <Text style={styles.categoryTitle}>3 Player Variations</Text>
+          <Text style={styles.categorySubtitle}>Three seats - each a person or a bot - on a six-sided board. The last player standing wins</Text>
           <View style={styles.subButtonRow}>
-            <Pressable accessibilityLabel="3 Player Chess" testID="three-player-chess-button" style={[styles.subButton, styles.fourPlayerSubButton]} onPress={onThreePlayer}>
-              <ModeButtonLabel label="3 Player Chess" style={styles.subButtonText} />
-            </Pressable>
+            <FitButton accessibilityLabel="3 Player Chess" testID="three-player-chess-button" label="3 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onThreePlayer} />
           </View>
         </View>
 
@@ -321,16 +297,10 @@ export default function PlayModeSelectScreen({
           <Text style={styles.categorySubtitle}>Set up a custom position, then analyze it or play it</Text>
           <View style={styles.subButtonRow}>
             {onFromPosition && (
-              <Pressable testID={FROM_POSITION_TEST_ID} style={[styles.subButton, styles.editorSubButton]} onPress={onFromPosition}>
-                <ModeButtonLabel label="From Position" style={styles.subButtonText} />
-              </Pressable>
+              <FitButton testID={FROM_POSITION_TEST_ID} label="From Position" style={[styles.subButton, styles.editorSubButton]} textStyle={styles.subButtonText} onPress={onFromPosition} />
             )}
-            <Pressable style={[styles.subButton, styles.editorSubButton]} onPress={onBoardEditor}>
-              <ModeButtonLabel label="Open Editor" style={styles.subButtonText} />
-            </Pressable>
-            <Pressable style={[styles.subButton, styles.editorSubButton]} onPress={onImportPgn}>
-              <ModeButtonLabel label="Import PGN" style={styles.subButtonText} />
-            </Pressable>
+            <FitButton label="Open Editor" style={[styles.subButton, styles.editorSubButton]} textStyle={styles.subButtonText} onPress={onBoardEditor} />
+            <FitButton label="Import PGN" style={[styles.subButton, styles.editorSubButton]} textStyle={styles.subButtonText} onPress={onImportPgn} />
           </View>
         </View>
       </ScrollView>
@@ -410,7 +380,7 @@ function createStyles(colors: AppColors) {
     localSubButton: {
       backgroundColor: colors.buttonBackground,
     },
-    fourPlayerSubButton: {
+    multiPlayerSubButton: {
       backgroundColor: '#8e24aa',
     },
     engineSubButton: {

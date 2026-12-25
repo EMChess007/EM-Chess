@@ -6,6 +6,7 @@
  * What counts as a defect (the user's pass criteria):
  *   clip         a piece of text whose box is cut: its own box scrolls (scrollWidth > clientWidth or scrollHeight > clientHeight, which includes an ellipsis and a line clamp), or an
  *                ancestor that hides its overflow cuts the text's rectangle, or the text lies outside the window sideways (outside a horizontally scrollable area);
+ *   split        a word cut in two by the end of a line ("Tournamen" / "ts", command #91): a line may end between words, or after a real hyphen, dash or slash, never inside a word;
  *   page-scroll  the page scrolls sideways;
  *   offscreen    a control that cannot be reached: outside the window sideways, or below the window with no scrollable area that could bring it into view;
  *   overlap      two controls overlap, or two pieces of text overlap (neither contains the other);
@@ -109,6 +110,36 @@ export function pageChecks(opts) {
   const isExempt = (el) => squareLabel.test(el.getAttribute('aria-label') || '') || exempt.some((selector) => el.closest(selector));
 
   // ---- text ---------------------------------------------------------------------------------------------------------------------------------------
+  /**
+   * The words of a text node that a line end cuts in two, each as its pieces ("Tournamen", "ts"). Character by character: a character that starts a lower line than the one before it, inside a
+   * run without spaces, is a split - unless the line ends with a real hyphen, a dash or a slash ("Three-" / "Check"), where a break is how the word is written.
+   */
+  const splitWords = (node) => {
+    const found = [];
+    const words = /\S+/g;
+    for (let m = words.exec(node.nodeValue); m; m = words.exec(node.nodeValue)) {
+      if (m[0].includes('://')) continue; // a web address is not a word: it is as long as it is, and it may break anywhere
+      const pieces = [''];
+      let bad = false;
+      let line = null;
+      let at = m.index;
+      for (const ch of m[0]) {
+        const one = document.createRange();
+        one.setStart(node, at);
+        one.setEnd(node, at + ch.length);
+        at += ch.length;
+        const r = Array.from(one.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
+        if (r && line && r.top > line.top + line.height / 2) {
+          if (!/[-\u2010\u2012-\u2014/\u200b\u00ad]$/.test(pieces[pieces.length - 1])) bad = true;
+          pieces.push('');
+        }
+        if (r) line = { top: r.top, height: r.height };
+        pieces[pieces.length - 1] += ch;
+      }
+      if (bad) found.push(pieces);
+    }
+    return found;
+  };
   const textBoxes = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -133,6 +164,7 @@ export function pageChecks(opts) {
       if (wordRects.length > 0) rects = wordRects;
     }
     if (rects.length === 0) continue;
+    const splits = rects.length > 1 ? splitWords(node) : [];
     const box = {
       left: Math.min(...rects.map((r) => r.left)),
       top: Math.min(...rects.map((r) => r.top)),
@@ -141,6 +173,7 @@ export function pageChecks(opts) {
     };
     if (covered(el, { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.right - box.left, height: box.bottom - box.top })) continue;
     textBoxes.push({ el, box });
+    for (const pieces of splits) add('split', el, 'the word "' + pieces.join('') + '" is split across lines: "' + pieces.join('" / "') + '"');
 
     // 1. its own box
     if (el.scrollWidth > el.clientWidth + clipTolerance && el.clientWidth > 0) add('clip', el, 'scrollWidth ' + el.scrollWidth + ' > clientWidth ' + el.clientWidth);

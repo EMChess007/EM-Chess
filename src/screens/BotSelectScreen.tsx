@@ -174,6 +174,9 @@ function createStyles(colors: AppColors) {
     },
     card: {
       flexDirection: 'row',
+      // the engine's name goes under the bot's when both do not fit on one line: a name is never split (command #91)
+      flexWrap: 'wrap',
+      columnGap: 12,
       alignItems: 'center',
       justifyContent: 'space-between',
       paddingVertical: 14,
@@ -189,6 +192,8 @@ function createStyles(colors: AppColors) {
       color: colors.text,
     },
     cardMeta: {
+      flexGrow: 1,
+      flexShrink: 1,
       alignItems: 'flex-end',
       gap: 2,
     },

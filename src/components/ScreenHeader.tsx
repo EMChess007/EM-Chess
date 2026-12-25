@@ -1,8 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 import { Pressable } from './AppPressable';
 import { Text } from './AppText';
+import FitText from './FitText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
+
+/** A title is large (22 dp): beside the back link on a 320 dp window with large text it may shrink further than a button's label (command #91). */
+const TITLE_FLOOR = 0.6;
 
 interface ScreenHeaderProps {
   title: string;
@@ -42,9 +46,9 @@ export default function ScreenHeader({ title, subtitle, onBack, backLabel = '‹
         </Pressable>
       )}
       <View style={styles.titleBlock}>
-        <Text style={styles.title}>
+        <FitText style={styles.title} floor={TITLE_FLOOR}>
           {title}
-        </Text>
+        </FitText>
         {subtitle && (
           <Text style={styles.subtitle}>
             {subtitle}

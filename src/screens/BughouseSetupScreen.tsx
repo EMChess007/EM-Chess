@@ -10,6 +10,9 @@ import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { DEFAULT_BOT_ELO, withController, type SeatConfig } from '../logic/fourPlayer/setup';
 import { botDisplayName } from '../logic/fourPlayerBots';
 
+/** Room for the widest word of a seat's name ("Board", "White") at the largest text the app draws (dp). */
+const SEAT_NAME_WIDTH = 96;
+
 interface BughouseSetupScreenProps {
   seats: SeatConfig;
   onChange: (seats: SeatConfig) => void;
@@ -128,9 +131,10 @@ function createStyles(colors: AppColors) {
     presetText: { fontSize: 14, fontWeight: '600', color: colors.text },
     presetTextActive: { color: '#fff' },
     seatCard: { padding: 12, gap: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-    seatHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    // The Human / Bot switch goes under the name when less than SEAT_NAME_WIDTH is left for it: a word is never split (command #91).
+    seatHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
     shape: { fontSize: 18, fontWeight: '800' },
-    seatName: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.text },
+    seatName: { flexGrow: 1, flexShrink: 1, flexBasis: SEAT_NAME_WIDTH, fontSize: 15, fontWeight: '700', color: colors.text },
     toggle: { flexDirection: 'row', borderRadius: 8, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
     toggleOption: { paddingVertical: 8, paddingHorizontal: 12, backgroundColor: colors.background },
     toggleActive: { backgroundColor: colors.buttonBackground },
@@ -138,6 +142,7 @@ function createStyles(colors: AppColors) {
     toggleTextActive: { color: '#fff' },
     botRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
       gap: 10,
       paddingVertical: 12,
@@ -147,7 +152,7 @@ function createStyles(colors: AppColors) {
       backgroundColor: isDark ? '#3a3120' : '#f0d9b5',
       borderColor: isDark ? '#6b5a3a' : '#b58863',
     },
-    botName: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
+    botName: { flexGrow: 1, flexShrink: 1, fontSize: 16, fontWeight: '700', color: colors.text },
     botElo: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     chevron: { fontSize: 22, color: colors.textSecondary, marginTop: -2 },
     warning: { color: colors.danger, fontSize: 13, textAlign: 'center' },

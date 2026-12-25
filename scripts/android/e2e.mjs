@@ -1155,7 +1155,8 @@ function capablancaSquareRect(board, orientation, square) {
 }
 
 /**
- * 3 PLAYER CHESS vs TWO BOTS (command #90), in the release APK: Play -> the Bots card's 3 Player Chess row (by testID) -> Maestro (ELO 2400) for both -> 5 min. The human is Red and plays
+ * 3 PLAYER CHESS vs TWO BOTS (commands #90, #91), in the release APK: Play -> the 3 Player Variations card's button (by testID) -> the setup: Red is the human, Maestro (ELO 2400) for Blue and
+ * for Yellow -> 5 min. The human plays
  * 0e2 -> 0e4 by real touches (the board's rectangle, what it selected and whose turn it is come from the app's beacon; tap, then a 90 ms press as racingKings2p). Blue's and Yellow's bots must
  * answer (the turn is back at seat 0 with another last move), each with its own logcat line saying `runner webview`; nodes and ms are printed, not judged. Waits end on conditions.
  */
@@ -1166,8 +1167,8 @@ async function threePlayerBots(dev) {
     const channel = 'state-board-3p';
     const said = () => dev.beacon.get(channel) ?? null;
     dev.beacon.forget(channel);
-    await openMenuRow(dev, { id: 'three-player-bots-button' }, '3 Player Chess (Bots)');
-    await dev.runSteps([{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }]);
+    await openMenuRow(dev, { id: 'three-player-chess-button' }, '3 Player Chess');
+    await dev.runSteps([{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'pick-bot-2' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }]);
     const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.turn === 0, 40_000);
     if (!start) return record(name, [`the 3-player bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
     const issues = [];

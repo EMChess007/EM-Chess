@@ -14,39 +14,60 @@ import { NowProvider } from '../components/NowClock';
 import RulesSheet from '../components/RulesSheet';
 import ScreenHeader from '../components/ScreenHeader';
 import { useStableCallback } from '../components/useStableCallback';
+import MultiSeatBotBridge from '../engine/MultiSeatBotBridge';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { triggerGameEndHaptics, triggerMoveHaptics } from '../logic/haptics';
 import { playMoveSound } from '../logic/moveSounds';
-import { EMPTY, activeSeats, type Move, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
-import { MULTI_SEAT_NAMES, boardWidthFor } from '../logic/multiSeatBoardView';
+import { EMPTY, activeSeats, isActive, type Move, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
+import { multiSeatBotRng } from '../logic/multiSeat/bot';
+import { MULTI_SEAT_NAMES, boardWidthFor, positionEpoch } from '../logic/multiSeatBoardView';
 import { canUndo, flagIfDue, newLocalGame, playLocal, resignLocal, seatStatus, undoLocal, type LocalGame } from '../logic/multiSeatGame';
-import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, gameStatusText, threePlayerRules } from '../logic/multiSeatUi';
+import { describePremove, resolvePremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
+import { humanSeatsOf, humanToPlay, playersOf, statusLine, type MultiSeatSetup } from '../logic/multiSeatSetup';
+import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, threePlayerRules } from '../logic/multiSeatUi';
 import { isAutoTurn, setAutoTurn } from '../logic/multiSeatViewSettings';
+import { describePremoveCancel } from '../logic/premove';
+import { useMultiSeatBot } from '../logic/useMultiSeatBot';
 import { useMultiSeatClock } from '../logic/useMultiSeatClock';
+import { usePremove } from '../logic/usePremove';
 import type { TimeControl } from '../types/timeControl';
 
-const SEATS: SeatCount = 3;
-
 interface MultiSeatGameScreenProps {
+  /** Who plays each seat: humans at this device and bots, in any mix with at least one human. */
+  setup: MultiSeatSetup;
   timeControl: TimeControl;
   /** A TEST SEAM: begin from this position instead of the start. The app never passes it; New Game always starts from the real start. */
   startFrom?: MultiSeatState;
+  /** A TEST SEAM: the seed of the bots' think times and mistakes (the app: a random one per screen). */
+  seed?: number;
   onExit: () => void;
 }
 
 /**
- * Local 3 Player Chess (command #89, MULTISEAT_SPEC.md section 14): three people at one device, pass and play. The game is one immutable `LocalGame` (logic/multiSeatGame.ts), the rules are the
- * engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, nothing online. Against bots: MultiSeatBotGameScreen.
+ * Local 3 Player Chess (commands #89 - #91, MULTISEAT_SPEC.md sections 14 and 15): humans at one device and / or bots, as the setup says. The game is one immutable `LocalGame`
+ * (logic/multiSeatGame.ts), the rules are the engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, nothing online.
+ *
+ * THE BOARD'S BOTTOM. One human: always that seat. Several: the human to move, and while bots play the next human to come (`humanToPlay`), unless Auto-turn is off.
+ * BOTS think in a hidden WebView (useMultiSeatBot). While they do, the human at the bottom may queue ONE premove (logic/usePremove.ts, as in 4 Player). A human who is out may watch the rest.
  */
-export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: MultiSeatGameScreenProps) {
+export default function MultiSeatGameScreen({ setup, timeControl, startFrom, seed, onExit }: MultiSeatGameScreenProps) {
   const styles = createStyles(useAppColors());
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [game, setGame] = useState<LocalGame>(() => newLocalGame(SEATS, timeControl, Date.now(), startFrom));
+  const seats = setup.length as SeatCount;
+  const humans = humanSeatsOf(setup);
+  const alone = humans.length === 1;
+  const withBots = humans.length < seats;
+
+  const [game, setGame] = useState<LocalGame>(() => newLocalGame(seats, timeControl, Date.now(), startFrom));
+  const [rng] = useState(() => multiSeatBotRng(seed ?? Math.floor(Math.random() * 0x100000000)));
+  const [players] = useState(() => playersOf(setup));
   const [autoTurn, setAutoTurnState] = useState(isAutoTurn);
-  const [fixedSeat, setFixedSeat] = useState(0);
+  const [fixedSeat, setFixedSeat] = useState(() => humanToPlay(game.state, setup));
   const [rulesOpen, setRulesOpen] = useState(false);
   const { state } = game;
+  /** The human to move, or the next one while bots play. */
+  const human = humanToPlay(state, setup);
 
   const adopt = (next: LocalGame) => {
     setGame(next);
@@ -54,7 +75,7 @@ export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: 
   };
   const now = useMultiSeatClock(game.clock, state, () => adopt(flagIfDue(game, Date.now())));
 
-  const handleMove = (move: Move) => {
+  const play = (move: Move) => {
     const next = playLocal(game, move, Date.now());
     if (next.lastMove === move) {
       const sound = { san: move.kind === 'castle' ? 'O-O' : '', captured: move.captured === EMPTY ? undefined : ('p' as const) };
@@ -63,31 +84,62 @@ export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: 
     }
     adopt(next);
   };
+  const bridgeRef = useMultiSeatBot({ game, setup, timeControl, rng, play });
 
-  // The dialog stays open while the clock runs: its buttons act on the game as it is when they are pressed.
+  /** Whose premove it is: with several humans the next one may change while it waits (a player goes out). */
+  const [premover, setPremover] = useState(human);
+  const { premove, queue, cancel, cancelReason } = usePremove<MultiSeatPremove, Move>({
+    isMyTurn: !state.result && state.turn === premover,
+    canStillPlay: isActive(state, premover),
+    gameOver: !!state.result,
+    resolve: (intent) => resolvePremove(state, premover, intent),
+    play,
+    epoch: positionEpoch(state),
+  });
+  const queueFor = (intent: MultiSeatPremove) => {
+    setPremover(human);
+    queue(intent);
+  };
+
+  /** Undo and New Game: a premove was meant for the game as it was. */
+  const jumpTo = (next: LocalGame) => {
+    cancel();
+    setGame(next);
+  };
+
+  // The dialog stays open while the clock runs and the bots play: its buttons act on the game as it is when they are pressed.
   const resign = useStableCallback((seat: number) => adopt(resignLocal(flagIfDue(game, Date.now()), seat, Date.now())));
-  // Any player may resign at any moment, also when it is not their turn (spec section 6).
+  // Any human may resign at any moment, also when it is not their turn (spec section 6).
+  const canResign = !state.result && humans.some((seat) => isActive(state, seat));
   const handleResign = () =>
-    appAlert('Who resigns?', 'That army turns grey: its pieces stay on the board, do nothing and can be captured.', [
-      { text: 'Cancel', style: 'cancel' },
-      ...activeSeats(state).map((seat) => ({
-        text: `${MULTI_SEAT_NAMES[seat]} resigns`,
-        style: 'destructive' as const,
-        onPress: () => resign(seat),
-      })),
-    ]);
+    alone
+      ? appAlert('Resign?', 'Your army turns grey and the bots play on without you.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Resign', style: 'destructive', onPress: () => resign(humans[0]) },
+        ])
+      : appAlert('Who resigns?', 'That army turns grey: its pieces stay on the board, do nothing and can be captured.', [
+          { text: 'Cancel', style: 'cancel' },
+          ...activeSeats(state)
+            .filter((seat) => humans.includes(seat))
+            .map((seat) => ({
+              text: `${MULTI_SEAT_NAMES[seat]} resigns`,
+              style: 'destructive' as const,
+              onPress: () => resign(seat),
+            })),
+        ]);
 
-  const viewSeat = autoTurn ? state.turn : fixedSeat;
+  const viewSeat = alone || autoTurn ? human : fixedSeat;
   const toggleAutoTurn = () => {
-    setFixedSeat(state.turn); // the board stays as it is seen now
+    setFixedSeat(human); // the board stays as it is seen now
     setAutoTurnState(!autoTurn);
     void setAutoTurn(!autoTurn);
   };
 
-  const width = boardWidthFor(SEATS, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom);
+  const width = boardWidthFor(seats, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom);
   return (
     <View style={styles.container} testID="multi-seat-game">
-      <ScreenHeader title={THREE_PLAYER_TITLE} subtitle={`${THREE_PLAYER_SUBTITLE} · ${timeControl.label}`} onBack={onExit} backLabel="‹ Menu" />
+      {withBots && <MultiSeatBotBridge ref={bridgeRef} />}
+      <ScreenHeader title={THREE_PLAYER_TITLE} subtitle={`${withBots ? 'vs bots' : THREE_PLAYER_SUBTITLE} · ${timeControl.label}`} onBack={onExit} backLabel="‹ Menu" />
       <MultiSeatMoveList log={game.log} />
       <GameScreenBody
         resultShown={!!state.result}
@@ -95,15 +147,15 @@ export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: 
           <>
             <GameControlBar
               items={[
-                { key: 'autoTurn', label: 'Auto-turn', onPress: toggleAutoTurn, active: autoTurn },
-                ...(autoTurn ? [] : [{ key: 'rotate', label: 'Rotate', onPress: () => setFixedSeat((fixedSeat + 1) % SEATS) }]),
-                { key: 'resign', label: 'Resign', onPress: handleResign, disabled: !!state.result },
-                { key: 'undo', label: 'Undo', onPress: () => setGame(undoLocal(game, Date.now())), disabled: !canUndo(game) },
+                ...(alone ? [] : [{ key: 'autoTurn', label: 'Auto-turn', onPress: toggleAutoTurn, active: autoTurn }]),
+                ...(alone || autoTurn ? [] : [{ key: 'rotate', label: 'Rotate', onPress: () => setFixedSeat((fixedSeat + 1) % seats) }]),
+                { key: 'resign', label: 'Resign', onPress: handleResign, disabled: !canResign },
+                { key: 'undo', label: 'Undo', onPress: () => jumpTo(undoLocal(game, Date.now(), humans)), disabled: !canUndo(game, humans) },
                 { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
               ]}
             />
             <View style={styles.footer}>
-              <Pressable testID="new-game" style={styles.button} onPress={() => setGame(newLocalGame(SEATS, timeControl, Date.now()))}>
+              <Pressable testID="new-game" style={styles.button} onPress={() => jumpTo(newLocalGame(seats, timeControl, Date.now()))}>
                 <Text style={styles.buttonText}>{state.result ? 'Rematch' : 'New Game'}</Text>
               </Pressable>
               {state.result && (
@@ -116,13 +168,36 @@ export default function MultiSeatGameScreen({ timeControl, startFrom, onExit }: 
         }
       >
         <NowProvider value={now}>
-          <MultiSeatSeatStrip game={game} />
+          <MultiSeatSeatStrip game={game} players={players} />
         </NowProvider>
         <Text testID="game-status" style={[styles.status, state.result && styles.statusOver]}>
-          {gameStatusText(state, seatStatus(game, state.turn))}
+          {statusLine(state, seatStatus(game, state.turn), setup)}
         </Text>
-        <MultiSeatBoard state={state} viewSeat={viewSeat} width={width} lastMove={game.lastMove} onMove={handleMove} enableAnnotations />
-        <MultiSeatResultCard state={state} />
+        <MultiSeatBoard
+          state={state}
+          viewSeat={viewSeat}
+          width={width}
+          lastMove={game.lastMove}
+          onMove={play}
+          enableAnnotations
+          ownSeat={withBots ? human : undefined}
+          premove={premove}
+          onPremove={queueFor}
+        />
+        {cancelReason && (
+          <Text testID="premove-cancelled" style={styles.errorText}>
+            {describePremoveCancel(cancelReason)}
+          </Text>
+        )}
+        {premove && state.turn !== premover && (
+          <View testID="premove-queued" style={styles.premoveRow}>
+            <Text style={styles.premoveText}>Premove queued: {describePremove(premove)}</Text>
+            <Pressable accessibilityLabel="Cancel premove" style={styles.premoveCancel} onPress={cancel}>
+              <Text style={styles.premoveCancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        )}
+        <MultiSeatResultCard state={state} players={players} />
       </GameScreenBody>
       <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={threePlayerRules()} />
     </View>
@@ -138,5 +213,10 @@ function createStyles(colors: AppColors) {
     buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
     status: { fontSize: 15, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 12 },
     statusOver: { color: colors.gold },
+    errorText: { fontSize: 13, color: colors.danger, textAlign: 'center' },
+    premoveRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    premoveText: { fontSize: 13, fontStyle: 'italic', color: colors.gold },
+    premoveCancel: { paddingVertical: 4, paddingHorizontal: 10, borderRadius: 6, backgroundColor: colors.buttonBackground },
+    premoveCancelText: { fontSize: 12, fontWeight: '600', color: '#fff' },
   });
 }

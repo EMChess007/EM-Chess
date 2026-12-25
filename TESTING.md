@@ -2145,8 +2145,8 @@ See the backend TESTING.md section 43 and BUGHOUSE_SPEC.md section 9.
 - `npx vitest run --project logic multiSeat capablancaBot` and `npx vitest run --project dom multiSeat capablancaBot` (the two bots share the WebView page, client, bridge and sliced runner: test both).
 - **After any change in `src/logic/multiSeat/` or `multiSeatBotProtocol.ts`: `node scripts/generate-multi-seat-bot-bundle.mjs`**, else `multiSeatBotBundle.test.ts` is red. The shared builder is `scripts/lib/botBundle.mjs`; the Capablanca bundle has its own generator.
 - Speed is measured, never asserted: `backend/node_modules/.bin/tsx scripts/bench-multi-seat-bot.ts` times the generated bundles (its header has the interpreter-only command, closer to Hermes).
-- In a rendered test two bots need two `act`s: React asks the next bot only after the first one's move is on the screen (`wait` in `multiSeatBotGame.dom.test.tsx`). The bridge is mocked; a promise that never settles is a bot that thinks for ever.
-- Matrix: `--screens setup-three-player-bots,game-three-player-bots`. Emulator: `threePlayerBots` in `touch2p` (large-touch) plays 0e2-0e4 by touch against two Maestros and requires a `runner webview` line for seat 1 and for seat 2; nodes and ms are in its EVIDENCE lines. The cells it touches: `lib/multiSeatCells.mjs`, pinned to `boardView`.
+- In a rendered test two bots need two `act`s: React asks the next bot only after the first one's move is on the screen (`wait` in `multiSeatMixed.dom.test.tsx`). The bridge is mocked; a promise that never settles is a bot that thinks for ever.
+- Matrix: `--screens setup-three-player,game-three-player-bots`. Emulator: `threePlayerBots` in `touch2p` (large-touch) plays 0e2-0e4 by touch against two Maestros and requires a `runner webview` line for seat 1 and for seat 2; nodes and ms are in its EVIDENCE lines. The cells it touches: `lib/multiSeatCells.mjs`, pinned to `boardView`.
 
 ## 61. Command #90b: a Bughouse Resign lost with its connection (branch `feat/multiseat-t4-bots`, PR 76)
 
@@ -2155,6 +2155,15 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 - **"0:00" in the evidence is NOT a clock.** The end-to-end build freezes every clock's digits at 0:00 (`AppText.tsx`, `freezeClockText`). The true time left is in the `bughouse-clocks` beacon, now printed.
 - **A wall-clock bug found on the way.** The online Bughouse clocks were estimated with `Date.now()`: a phone correcting its time by an hour moved every running clock by an hour until the next snapshot. They now run on `steadyNow` (`steadyClock.ts`), and a jump or a sleep asks the server for the room (`steadyClock`, `bughouseClockUpdates.dom`: red on the old code).
 - **No cascade.** `scripts/android/lib/bughouseServerView.mjs`: a failed game prints the server's view of the room, the app's true clocks, its `[BughouseOnline]` log and the backend's; then, passed or failed, the match is ended (Resign, else both humans leave and the server voids it), waiting on the server's answer. Test: `androidBughouseServerView`.
+
+## 62. Command #91: no word breaks inside itself; one way into 3 Player Chess (branch `fix/play-menu-words-and-three-player-card`)
+
+- **Matrix rule `split`** (`splitWords` in `android-matrix-checks.mjs`): the browser's own line boxes, character by character. A word on two lines fails, with the combination, the text and the pieces ("Tournamen" / "ts"). Allowed: a break between words, after a real hyphen or dash, after `/`, at a soft hyphen or a zero-width space, and inside a web address (`://`: it is no word). Cases for each in `--self-test`.
+- The quick profile has windows of 393 x 852 dp (the owner's phone) at 1 and 1.3, and with the wide font: the first find was there and at 412.
+- What the browser cannot show: Android's text engine does not break after the hyphen of "Three-Check", the browser does. So `rulerText` (`logic/wordFit.ts`) counts a hyphenated word as one, and the label shrinks before it could break anywhere.
+- `wordFit.test.ts` (the sums), `components/__tests__/fitText.dom.test.tsx` (the component with measures handed to its `onLayout`s; jsdom lays nothing out), the matrix (the real layout).
+- **The matrix judges the bundle the server gives.** With `CI` set, `expo start` does not watch the files: after a change restart it, or the run judges the old app (it happened here; the marker to look for in the bundle is a string of the change).
+- 3 Player Chess: `npx vitest run --project logic multiSeat`, `npx vitest run --project dom multiSeat`: `multiSeatLocal` = three humans, `multiSeatMixed` = 1 human + 2 bots, 2 humans + 1 bot, and the setup screen. A resignation while a bot thinks makes a new position, so the bot is asked again: a scripted bot needs a second answer.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
