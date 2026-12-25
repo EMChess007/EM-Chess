@@ -54,8 +54,10 @@ interface PlayModeSelectScreenProps {
   onChaturaji: () => void;
   /** Crazy Bughouse (two teams of two on two boards; a captured piece goes to your partner's pocket). */
   onBughouse: () => void;
-  /** 3 Player Chess, as the 4 Player variations (command #91): its card opens the local setup (a human or a bot per seat). Online play is a later step (MULTISEAT_SPEC.md section 11). */
+  /** 3 Player Chess, as the 4 Player variations (command #91): its card opens the local setup (a human or a bot per seat); online play is in the Online card (command #93). */
   onThreePlayer: () => void;
+  /** Set while the player has left an online 3 Player Chess game that is still going: offers "Return to your game". */
+  onThreePlayerResume?: () => void;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
   onFourPlayerResume?: () => void;
   /** Which game that left online game is (the link names it). */
@@ -123,6 +125,7 @@ export default function PlayModeSelectScreen({
   onChaturaji,
   onBughouse,
   onThreePlayer,
+  onThreePlayerResume,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
   onBughouseResume,
@@ -171,7 +174,7 @@ export default function PlayModeSelectScreen({
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={[styles.categoryCard, styles.onlineCard]}>
           <Text style={styles.categoryTitle}>Online</Text>
-          <Text style={styles.categorySubtitle}>Play live against another player - or in a room with up to four friends (4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse)</Text>
+          <Text style={styles.categorySubtitle}>Play live against another player - or in a room with up to four friends (4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse, 3 Player Chess)</Text>
           <View style={styles.subButtonRow}>
             <FitButton label="Quick Match" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleOnline} />
             <FitButton label="Challenge Friend" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleChallengeFriend} />
@@ -275,10 +278,15 @@ export default function PlayModeSelectScreen({
 
         <View style={styles.categoryCard} testID="three-player-variations-card">
           <Text style={styles.categoryTitle}>3 Player Variations</Text>
-          <Text style={styles.categorySubtitle}>Three seats - each a person or a bot - on a six-sided board. The last player standing wins</Text>
+          <Text style={styles.categorySubtitle}>Three seats - each a person or a bot - on a six-sided board. The last player standing wins. Online play (quick match, a room for friends) is in the Online card above</Text>
           <View style={styles.subButtonRow}>
             <FitButton accessibilityLabel="3 Player Chess" testID="three-player-chess-button" label="3 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onThreePlayer} />
           </View>
+          {onThreePlayerResume && (
+            <Pressable accessibilityLabel="Return to your 3 Player Chess game" testID="three-player-resume" style={styles.spectateLink} onPress={onThreePlayerResume}>
+              <Text style={styles.spectateLinkText}>Return to your 3 Player Chess game ›</Text>
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.categoryCard}>

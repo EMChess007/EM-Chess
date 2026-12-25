@@ -1,0 +1,96 @@
+/**
+ * A server for the ONLINE screens of the device matrix (command #93). The matrix runs no backend, so a screen that names one of `SERVERS` (its `server` key) gets the page's own WebSocket answered here:
+ * a request is answered with fixed data, and what the server would send afterwards follows. Nothing leaves the browser: no port, no account, no deployed server. The data are literals, worst cases for
+ * the text (long names, three seats, a player who is away); src/logic/__tests__/androidMatrixFakeServer.test.ts reads them with the app's own readers, so they stay what the real server sends.
+ *
+ * A server is { signedIn, answers: { <event>: { ack, then?: [[event, payload], ...] } } }. An event without an answer is left unanswered, as a silent server would.
+ */
+export const START = '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,0N,0B,0Q,0K,0B,0N,0R|8/8/1P,1P,1P,1P,1P,1P,1P,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/8/2P,2P,2P,2P,2P,2P,2P,2P/2R,2N,2B,2Q,2K,2B,2N,2R 0 0a0h1a1h2a2h - - 0';
+/** After 0b1-0a3 1g2-1g4 2b1-2c3 0a3x1g4: Blue is to move. */
+export const AFTER_FOUR = '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,1,0B,0Q,0K,0B,0N,0R|6,0N,1/8/1P,1P,1P,1P,1P,1P,1,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/2,2N,5/2P,2P,2P,2P,2P,2P,2P,2P/2R,1,2B,2Q,2K,2B,2N,2R 1 0a0h1a1h2a2h - - 0';
+export const FOUR_MOVES = ['0b1-0a3', '1g2-1g4', '2b1-2c3', '0a3-1g4'];
+
+const TIME = { initialSeconds: 300, incrementSeconds: 0 };
+const human = (seat, name) => ({ seat, kind: 'human', name, connected: true });
+const ROOM = {
+  roomId: 'matrix-3p',
+  variant: 'threePlayer',
+  seats: [human(0, 'magnificent_queen_47'), { ...human(1, 'grandmaster_wannabe'), connected: false, graceMsLeft: 45000 }, { seat: 2, kind: 'bot', name: 'Bot (Amateur)', elo: 1200, connected: true }],
+  timeControl: TIME,
+  timeControlLabel: '5 min',
+  seq: 4,
+  position: AFTER_FOUR,
+  clocksMs: [288000, 299000, 291000],
+  log: FOUR_MOVES.map((text, i) => ({ seat: i % 3, text })),
+};
+const FRIEND_ROOM = {
+  code: 'K7M2PQ',
+  variant: 'threePlayer',
+  timeControl: TIME,
+  timeControlLabel: '5 min',
+  youAre: 'host',
+  hostName: 'magnificent_queen_47',
+  members: ['magnificent_queen_47', 'grandmaster_wannabe'],
+  maxMembers: 3,
+  phase: 'open',
+  expiresInMs: 600000,
+};
+const OK = { ok: true };
+
+export const SERVERS = {
+  threeQueue: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_queue_update', { queued: 2, needed: 3 }]] } } },
+  threeRoom: { signedIn: true, answers: { multi_room_create: { ack: { ok: true, room: FRIEND_ROOM } } } },
+  threeGame: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_match_found', { ...ROOM, seat: 0, playerToken: 'matrix' }]] } } },
+  threeWatch: {
+    signedIn: false,
+    answers: {
+      list_active_games: { ack: { ok: true, games: [] } },
+      four_list_active_games: { ack: { ok: true, games: [] } },
+      bug_list_active_games: { ack: { ok: true, games: [] } },
+      multi_list_active_games: { ack: { ok: true, games: [{ roomId: ROOM.roomId, variant: 'threePlayer', timeControlLabel: '5 min', seats: ROOM.seats.map(({ name, kind }) => ({ name, kind })) }] } },
+      multi_spectate_game: { ack: { ok: true, state: ROOM } },
+    },
+  },
+};
+
+const SESSION = { token: 'matrix', user: { id: 'matrix', email: 'matrix@example.test', username: 'magnificent_queen_47', createdAt: '2026-01-01T00:00:00.000Z' } };
+
+/**
+ * The part of Engine.IO 4 + Socket.IO 5 the app's client uses, as text frames: `0{..}` opens, `40` connects the namespace, `42<id>["event", payload]` asks, `43<id>[ack]` answers, `2` / `3` keep alive.
+ * `current()` = the server of the screen on the page now, or null: then the connection is closed, as with no server.
+ */
+export function answerSocket(ws, current) {
+  if (!current()) return ws.close();
+  ws.onMessage((message) => {
+    const text = String(message);
+    if (text.startsWith('40')) return ws.send('40{"sid":"matrix"}');
+    const asked = /^42(\d*)(\[.*\])$/s.exec(text);
+    if (!asked) return undefined;
+    const [event] = JSON.parse(asked[2]);
+    const answer = current()?.answers[event];
+    if (!answer) return undefined;
+    if (asked[1]) ws.send(`43${asked[1]}${JSON.stringify([answer.ack])}`);
+    for (const then of answer.then ?? []) ws.send(`42${JSON.stringify(then)}`);
+    return undefined;
+  });
+  // no `pingInterval` of the real server's 25 s: a screen is judged for longer than that and nobody pings
+  return ws.send(`0${JSON.stringify({ sid: 'matrix', upgrades: [], pingInterval: 3600000, pingTimeout: 3600000, maxPayload: 1000000 })}`);
+}
+
+/** Before the page's first load: its WebSocket to the backend goes to `answerSocket`. */
+export function routeSocket(page, current) {
+  return page.routeWebSocket(/\/socket\.io\//, (ws) => void answerSocket(ws, current));
+}
+
+/** Before a screen's load: signed in or a guest, and no online game to walk back into (the page, and so its storage, is reused from one screen to the next). */
+export function setAccount(page, server) {
+  return page.addInitScript((session) => {
+    try {
+      if (session) localStorage.setItem('auth_session', session);
+      else localStorage.removeItem('auth_session');
+      localStorage.removeItem('active_online_game');
+    } catch {
+      /* storage blocked: the screen's own steps then fail and say so */
+    }
+  }, server?.signedIn ? JSON.stringify(SESSION) : null);
+}

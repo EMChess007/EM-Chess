@@ -19,6 +19,7 @@ import { fourVariantOf, validateFourVariant, type FourActiveGameSummary, type Fo
 import type { ActiveGameSummary } from '../types/multiplayer';
 import { variantFromWireFlags, variantTitlePrefix } from './onlineVariants';
 import type { BugActiveGameSummary } from './bughouse/wire';
+import type { MultiActiveGameSummary } from './multiSeatWire';
 
 // --- Seats --------------------------------------------------------------------------------------------------------------------------
 
@@ -30,7 +31,7 @@ export interface FourSeatLabel {
 }
 
 /** Whole seconds of the 45 s grace left for a disconnected human, counted down from when the seats were received; never below 0. */
-export function graceSecondsLeft(seat: FourSeatInfo, seatsAt: number, now: number): number | null {
+export function graceSecondsLeft(seat: Pick<FourSeatInfo, 'graceMsLeft'>, seatsAt: number, now: number): number | null {
   if (seat.graceMsLeft === undefined) return null;
   return Math.max(0, Math.ceil((seat.graceMsLeft - Math.max(0, now - seatsAt)) / 1000));
 }
@@ -211,7 +212,8 @@ export type SpectateRow =
   | { key: string; kind: 'header'; title: string }
   | { key: string; kind: 'two'; game: ActiveGameSummary }
   | { key: string; kind: 'four'; game: FourActiveGameSummary }
-  | { key: string; kind: 'bughouse'; game: BugActiveGameSummary };
+  | { key: string; kind: 'bughouse'; game: BugActiveGameSummary }
+  | { key: string; kind: 'threePlayer'; game: MultiActiveGameSummary };
 
 /** "A + D vs B + C": Team 1 holds seats 0 and 3 (Board A White and Board B Black), Team 2 seats 1 and 2 (bughouse/types.ts). */
 export const describeBughouseGame = (game: BugActiveGameSummary): string => {
@@ -220,13 +222,14 @@ export const describeBughouseGame = (game: BugActiveGameSummary): string => {
 };
 
 /**
- * One list for all kinds of game. A section appears only when it has games; `four` and `bughouse` are null when the server could not list those games at all (an older
+ * One list for all kinds of game. A section appears only when it has games; `four`, `bughouse` and `threePlayer` are null when the server could not list those games at all (an older
  * server without the handlers), which must not hide the 2-player list.
  */
 export function buildSpectateRows(
   two: readonly ActiveGameSummary[],
   four: readonly FourActiveGameSummary[] | null,
   bughouse: readonly BugActiveGameSummary[] | null = null,
+  threePlayer: readonly MultiActiveGameSummary[] | null = null,
 ): SpectateRow[] {
   const rows: SpectateRow[] = [];
   // Each 4-seat variant gets its own section (the list rows are tagged by the header they sit under); a server that predates Giveaway sends no variant = Chess.
@@ -249,6 +252,12 @@ export function buildSpectateRows(
   if (bughouse !== null && bughouse.length > 0) {
     rows.push({ key: 'header:bughouse', kind: 'header', title: 'Crazy Bughouse' });
     for (const game of bughouse) rows.push({ key: `bughouse:${game.roomId}`, kind: 'bughouse', game });
+  }
+  // As above: a game of this family this client does not know (5 or 6 players, a newer server) is left out.
+  const three = (threePlayer ?? []).filter((game) => game.variant === 'threePlayer');
+  if (three.length > 0) {
+    rows.push({ key: 'header:threePlayer', kind: 'header', title: '3 Player Chess' });
+    for (const game of three) rows.push({ key: `threePlayer:${game.roomId}`, kind: 'threePlayer', game });
   }
   if (two.length > 0) {
     if (rows.length > 0) rows.push({ key: 'header:two', kind: 'header', title: 'Head to head' });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { minButtonWidth, rulerText, widestWordOf, wordScale } from '../wordFit';
+import { minButtonWidth, rulerText, shortenWords, widestWordOf, wordScale } from '../wordFit';
 
 /** The rules that keep a word whole (command #91). The drawn result is judged by the device matrix's `split` rule; the numbers below are the user's phone: 87.7 dp of room in a mode button. */
 describe('no word breaks inside itself', () => {
@@ -18,6 +18,13 @@ describe('no word breaks inside itself', () => {
     expect(wordScale(200, 90)).toBe(0.8);
     expect(wordScale(200, 100, 0.6)).toBe(0.6);
     expect(wordScale(200, 150, 0.6)).toBe(0.75);
+  });
+
+  it('a player\'s name: a word longer than the limit ends with "…", the rest stays; an emoji is not cut in two', () => {
+    expect(shortenWords('magnificent_queen_47 (you)', 11)).toBe('magnificen… (you)');
+    expect(shortenWords('Bot (Amateur)', 11)).toBe('Bot (Amateur)');
+    expect(shortenWords('exactly_11c', 11)).toBe('exactly_11c');
+    expect(shortenWords('🦊🦊🦊🦊', 3)).toBe('🦊🦊…');
   });
 
   it('changes nothing before both widths are measured', () => {

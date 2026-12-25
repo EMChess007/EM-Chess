@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { Pressable } from './AppPressable';
 import { Text } from './AppText';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
-import { FOUR_SEAT_GAMES, type FourSeatGame } from '../logic/onlineGames';
+import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES, type SeatGame } from '../logic/onlineGames';
 import { LOCAL_ONLY_VARIANTS } from '../logic/localOnlyVariants';
 
 export type GameVariant =
@@ -24,13 +24,13 @@ export type GameVariant =
   | 'capablanca'
   | 'capablancaRandom';
 
-interface VariantSelectorProps<T extends GameVariant | FourSeatGame = GameVariant> {
+interface VariantSelectorProps<T extends GameVariant | SeatGame = GameVariant> {
   value: T;
   onChange: (variant: T) => void;
   /** Hides specific variants from the row — e.g. Tournaments excludes 'setupChess' for now (see
    * its own screen for why), since blind-setup-per-match doesn't have a settled design yet. */
   excludeVariants?: GameVariant[];
-  /** Adds the four 4-seat games (logic/onlineGames.ts) after the 2-player chips: Quick Match and Challenge a Friend (command #35). */
+  /** Adds the four 4-seat games and 3 Player Chess (logic/onlineGames.ts) after the 2-player chips: Quick Match and Challenge a Friend (commands #35, #93). */
   includeFourSeat?: boolean;
 }
 
@@ -69,13 +69,13 @@ export const ONLINE_VARIANT_IDS: readonly GameVariant[] = TWO_PLAYER_VARIANT_IDS
  * shared by every online setup screen that used to be a plain Chess960 checkbox
  * (OnlineTimeControlSelectScreen, ChallengeScreen, TournamentScreen), since a game is exactly one
  * of these, never a combination. */
-export default function VariantSelector<T extends GameVariant | FourSeatGame = GameVariant>({ value, onChange, excludeVariants, includeFourSeat = false }: VariantSelectorProps<T>) {
+export default function VariantSelector<T extends GameVariant | SeatGame = GameVariant>({ value, onChange, excludeVariants, includeFourSeat = false }: VariantSelectorProps<T>) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   // Every user of this selector is an ONLINE setup screen: a Local-only variant (no server support yet) is never offered here.
   const online = OPTIONS.filter((o) => !LOCAL_ONLY_VARIANTS.includes(o.value));
-  const twoPlayer: { value: GameVariant | FourSeatGame; label: string }[] = excludeVariants ? online.filter((o) => !excludeVariants.includes(o.value)) : online;
-  const options = includeFourSeat ? [...twoPlayer, ...FOUR_SEAT_GAMES] : twoPlayer;
+  const twoPlayer: { value: GameVariant | SeatGame; label: string }[] = excludeVariants ? online.filter((o) => !excludeVariants.includes(o.value)) : online;
+  const options = includeFourSeat ? [...twoPlayer, ...FOUR_SEAT_GAMES, ...MULTI_SEAT_GAMES] : twoPlayer;
   return (
     <View style={styles.row}>
       {options.map((option) => {

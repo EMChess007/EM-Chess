@@ -3,7 +3,7 @@
  *
  * A step is one of: { text, nth? } (click the nth element whose whole text is `text`), { label } (click the element with that aria-label), { id } (click the data-testid),
  * { wait } (ms), { fill: [placeholder, value] }. `boardKind` names the board's minimum cell (android-matrix-def.mjs CRITERIA.minBoardCell).
- * A screen whose steps fail is a FAILED screen of the matrix, never a silent skip.
+ * A screen whose steps fail is a FAILED screen of the matrix, never a silent skip. `server` names the scripted server of an online screen (android-matrix-fake-server.mjs).
  *
  * Screens that exist only on another branch (Bughouse is on paired/bughouse) are added there, in android-matrix-screens-extra.mjs (an optional file the runner loads, exporting EXTRA_SCREENS), and merged with `allScreens`.
  */
@@ -47,6 +47,11 @@ export const SCREENS = [
   { id: 'rules-three-player', title: 'Rules sheet: 3 Player Chess', steps: [PLAY, { label: '3 Player Chess' }, { id: 'how-to-play' }], orientation: 'portrait', webOnly: true },
   { id: 'game-three-player-bots', title: 'Game: 3 Player Chess vs bots (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'game-three-player', title: 'Game: 3 Player Chess, three people (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { label: 'Blue: human' }, { label: 'Yellow: human' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  // Command #93: 3 Player Chess online. `server` names the answers the page's socket gets (android-matrix-fake-server.mjs): no backend, no account. Web only: the phone's scenario is `threePlayerOnline`.
+  { id: 'online-three-player-queue', title: 'Queue: 3 Player Chess online', steps: [PLAY, { text: 'Quick Match' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeQueue', webOnly: true },
+  { id: 'online-three-player-room', title: 'Friend room: 3 Player Chess (the host, one friend in)', steps: [PLAY, { text: 'Challenge Friend' }, { text: 'Create Challenge' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeRoom', webOnly: true },
+  { id: 'online-three-player-game', title: 'Game: 3 Player Chess online, one player away (portrait)', steps: [PLAY, { text: 'Quick Match' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeGame', boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  { id: 'online-three-player-watch', title: 'Spectating 3 Player Chess (portrait)', steps: [PLAY, { text: 'Spectate a live game ›' }, { id: 'spectate-three-player-matrix-3p' }], server: 'threeWatch', boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'dialog-login', title: 'Dialog: login required', steps: [PLAY, { text: 'Quick Match' }] },
   { id: 'puzzles', title: 'Puzzle (daily, with the tab bar)', steps: [{ text: 'Puzzles' }], glyphs: 4 },
   { id: 'puzzle-training', title: 'Puzzle Training', steps: [{ text: 'Puzzles' }, { text: 'Puzzle Training ›' }] },

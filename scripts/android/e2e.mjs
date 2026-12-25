@@ -1155,6 +1155,71 @@ function capablancaSquareRect(board, orientation, square) {
 }
 
 /**
+ * 3 PLAYER CHESS ONLINE (command #93), on the run's own backend, modelled on fourFriendRoom: Challenge Friend -> Create Challenge -> the "3 Player Chess" chip -> Rapid 10 min opens a room of THREE seats;
+ * a friend who plays (`backend.sh three-friend <code>`) joins; Start, and a server bot takes the third seat. The phone's own seat is at the bottom whichever it is, so its e2 and e4 lie where
+ * `cellCentre` has Red's. The phone waits for its turn, plays e2-e4 by real touches, and the turn must come back after the friend and the bot. Then the app is killed and relaunched: it must be back in
+ * the game with the same position. Resigned at the end, so the account is free. Every wait ends on its condition.
+ */
+async function threePlayerOnline(dev) {
+  const name = 'online: 3 Player Chess, friend room, a move and a rejoin';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await dev.runSteps([{ text: 'Play' }, { text: 'Challenge Friend' }, { text: 'Create Challenge' }, { label: '3 Player Chess' }, { label: 'Rapid 10 min' }]);
+    const created = await dev.waitFor('the room code', (list) => list.some((n) => n.id === 'four-room-code' && /^[A-HJKMNP-Z2-9]{6}$/.test(n.text)), 40_000, 1200);
+    const slot = (list, n) => list.find((x) => x.id === `four-room-slot-${n}`)?.text ?? null;
+    issues.push(...crashIssues(created), ...textIssues(created, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
+    if (slot(created, 3) !== 'Bot fills this seat' || slot(created, 4) !== null) issues.push(`the room's seats are not three: 3 = "${slot(created, 3)}", 4 = "${slot(created, 4)}"`);
+    execFileSync('bash', ['scripts/android/backend.sh', 'three-friend', created.find((n) => n.id === 'four-room-code').text], { stdio: 'inherit' });
+    const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2) ?? ''), 40_000, 1500);
+    await dev.snapshot('three-room-joined');
+    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
+    if (!start) return record(name, [...issues, 'no Start button once the friend is in']);
+    dev.tap(start.bounds.cx, start.bounds.cy);
+    const mine = (s) => s.rect && s.rect.w > 50 && s.turn === s.viewSeat;
+    const turn = await dev.beacon.waitFor(channel, mine, 60_000);
+    if (!turn) issues.push(`the phone's turn did not come within the bound; the app says ${JSON.stringify(said())}`);
+    else {
+      const seat = turn.viewSeat;
+      const move = `${seat}e2-${seat}e4`;
+      const touch = async (cell, understood) => {
+        const tap = cellCentre(rectOfState(said() ?? turn), cell);
+        dev.tap(tap.x, tap.y);
+        if (await understood(1800)) return 'tap';
+        const press = cellCentre(rectOfState(said() ?? turn), cell);
+        dev.press(press.x, press.y, 90);
+        return (await understood(2500)) ? 'press' : null;
+      };
+      const first = await touch('0e2', (ms) => waitSelected(dev, channel, `${seat}e2`, ms));
+      // the friend and the bot may have answered already: any new last move counts
+      const second = first && (await touch('0e4', (ms) => dev.beacon.waitFor(channel, (s) => s.selected === null && s.lastMove !== turn.lastMove, ms)));
+      if (!second) issues.push(`touched ${seat}e2 (${first ?? 'not understood'}) then ${seat}e4: the app says ${JSON.stringify(said())}`);
+      else {
+        const back = await dev.beacon.waitFor(channel, (s) => mine(s) && s.lastMove !== turn.lastMove && s.lastMove !== move, 60_000);
+        if (!back) issues.push(`after ${move} the turn did not come back; the app says ${JSON.stringify(said())}`);
+        else {
+          await dev.snapshot('three-player-online-move');
+          // KILL and RELAUNCH: it is the phone's turn, so the server's position stands still
+          dev.stop();
+          dev.beacon.forget(channel);
+          dev.launch({ timeoutMs: 60_000 });
+          const again = await dev.beacon.waitFor(channel, (s) => mine(s) && s.position === back.position, 90_000);
+          if (!again) issues.push(`after a kill and a relaunch the board is not the server's "${back.position}"; the app says ${JSON.stringify(said())}`);
+          await dev.snapshot('three-player-online-rejoined');
+        }
+      }
+    }
+    // (one account, one seat: lib/endGame.mjs)
+    const notEnded = await endOnlineGame(dev, { text: 'Resign' });
+    if (notEnded) issues.push(notEnded);
+    record(name, issues, `the phone's seat was ${turn?.viewSeat ?? '?'}`);
+  });
+}
+
+/**
  * 3 PLAYER CHESS vs TWO BOTS (commands #90, #91), in the release APK: Play -> the 3 Player Variations card's button (by testID) -> the setup: Red is the human, Maestro (ELO 2400) for Blue and
  * for Yellow -> 5 min. The human plays
  * 0e2 -> 0e4 by real touches (the board's rectangle, what it selected and whose turn it is come from the app's beacon; tap, then a 90 ms press as racingKings2p). Blue's and Yellow's bots must
@@ -2023,6 +2088,8 @@ async function onlineSignedIn(dev, account) {
   await freshSignedIn(dev, account, 'after the friend room');
   await fourFriendRoom(dev);
   await freshSignedIn(dev, account, 'after the 4-seat friend room');
+  await threePlayerOnline(dev);
+  await freshSignedIn(dev, account, 'after the 3 Player Chess room');
   await premoveNotice(dev);
   await freshSignedIn(dev, account, 'after the premove notice');
   await capablancaOnline(dev, account);
@@ -2496,7 +2563,7 @@ async function fourFriendRoom(dev) {
     await dev.runSteps([{ text: 'Play' }, { text: 'Quick Match' }]);
     const picker = await dev.waitFor('the Quick Match picker', (list) => list.some((n) => n.desc === 'Crazy Bughouse' || n.text === 'Crazy Bughouse'), 30_000);
     const issues = [...crashIssues(picker), ...textIssues(picker, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`)];
-    for (const chip of ['4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse']) {
+    for (const chip of ['4 Player Chess', '4 Player Giveaway', 'Chaturaji', '3 Player Chess', 'Crazy Bughouse']) {
       if (!picker.some((n) => n.desc === chip || n.text === chip)) issues.push(`the chip "${chip}" is not on the Quick Match screen`);
     }
     await dev.snapshot('quick-match-chips');
