@@ -54,8 +54,10 @@ interface PlayModeSelectScreenProps {
   onChaturaji: () => void;
   /** Crazy Bughouse (two teams of two on two boards; a captured piece goes to your partner's pocket). */
   onBughouse: () => void;
-  /** 3 Player Chess (command #89): LOCAL only - three people on one device. Bots and online play are later steps (MULTISEAT_SPEC.md section 11), so no other card and no picker offers it. */
+  /** 3 Player Chess (command #89): three people on one device. Online play is a later step (MULTISEAT_SPEC.md section 11), so no online card and no picker offers it. */
   onThreePlayer: () => void;
+  /** 3 Player Chess against bots (command #90), in the Bots card. */
+  onBotThreePlayer: () => void;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
   onFourPlayerResume?: () => void;
   /** Which game that left online game is (the link names it). */
@@ -123,6 +125,7 @@ export default function PlayModeSelectScreen({
   onChaturaji,
   onBughouse,
   onThreePlayer,
+  onBotThreePlayer,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
   onBughouseResume,
@@ -219,6 +222,11 @@ export default function PlayModeSelectScreen({
           <View style={styles.subButtonRow}>
             <PlayVariantButton card="bots" variant="capablanca" label="Capablanca" onPress={onBotCapablanca} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
             <PlayVariantButton card="bots" variant="capablancaRandom" label="Capablanca Random" onPress={onBotCapablancaRandom} style={[styles.subButton, styles.botSubButton]} textStyle={styles.subButtonText} />
+          </View>
+          <View style={styles.subButtonRow}>
+            <Pressable accessibilityLabel="3 Player Chess vs bots" testID="three-player-bots-button" style={[styles.subButton, styles.botSubButton]} onPress={onBotThreePlayer}>
+              <ModeButtonLabel label="3 Player Chess" style={styles.subButtonText} />
+            </Pressable>
           </View>
         </View>
 

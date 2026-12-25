@@ -124,12 +124,17 @@ export function resignLocal(game: LocalGame, seat: number, now: number): LocalGa
   return { ...game, state: applied.state, clock, log: [...game.log, ...entriesOf(game.state, applied)], past: [...game.past, momentOf(game, clock)] };
 }
 
-export const canUndo = (game: LocalGame): boolean => game.past.length > 0 && !game.state.result;
+/** Where Undo goes: the last moment, or with `seat` (the one human against bots) the last one in which it was that seat's turn. -1 = nowhere. */
+const undoTarget = (game: LocalGame, seat?: number): number =>
+  game.state.result ? -1 : game.past.reduce((found, moment, i) => (seat === undefined || moment.state.turn === seat ? i : found), -1);
 
-export function undoLocal(game: LocalGame, now: number): LocalGame {
-  if (!canUndo(game)) return game;
-  const last = game.past[game.past.length - 1];
-  return { ...last, clock: { ...last.clock, since: now }, past: game.past.slice(0, -1) };
+export const canUndo = (game: LocalGame, seat?: number): boolean => undoTarget(game, seat) >= 0;
+
+export function undoLocal(game: LocalGame, now: number, seat?: number): LocalGame {
+  const target = undoTarget(game, seat);
+  if (target < 0) return game;
+  const moment = game.past[target];
+  return { ...moment, clock: { ...moment.clock, since: now }, past: game.past.slice(0, target) };
 }
 
 // --- What the screen shows, read from the game -------------------------------------------------------------------------------------------------------------

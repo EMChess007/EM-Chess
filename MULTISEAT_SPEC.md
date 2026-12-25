@@ -1,7 +1,8 @@
 # Multi-seat chess on fused half-boards (3 players, then 5 and 6): spec (v1)
 
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
-T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89. No bot, no backend, nothing online yet.**
+T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89.
+T4 = bots, and premoves against them (section 15), command #90. No backend, nothing online yet.**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -199,7 +200,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them. T6 online, premoves there too; the backend mirror comes before it. Then the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T6 online, premoves there too; the backend mirror comes before it. Then the same with 5 and 6 seats.
 
 ## 12. The engine (built in T1)
 
@@ -238,7 +239,7 @@ More > Diagnostics > **3-player board** (`MultiSeatPreviewScreen`): one person p
 ## 14. The local game (built in T3)
 
 Play > card "3 Players" > **3 Player Chess** > the shared time-control picker > the game (`MultiSeatGameScreen`). Three people, one device. A mode of its own like 4 Player Chess, not a `GameVariant`: it
-combines with no variant, and no Bots, Online, Challenge, Tournament or Spectate picker knows it (`multiSeatWiring.test.ts` pins each file). Not saved, not restored and not rated, like the local 4 Player game.
+combines with no variant, and no Online, Challenge, Tournament or Spectate picker knows it (`multiSeatWiring.test.ts` pins each file). Not saved, not restored and not rated, like the local 4 Player game.
 
 - **One immutable `LocalGame`** (`logic/multiSeatGame.ts`): the engine's state, the clocks, the last move, the log, and the earlier moments for Undo. No rule lives there: who is out and who won is the engine's answer.
 - **Clocks** (`logic/multiSeatClock.ts`, `useMultiSeatClock`): the time each seat had at an instant; the time left now is computed, so a tick renders only the clock texts. A seat at 0:00.0 is out. "No time limit" and
@@ -251,4 +252,27 @@ combines with no variant, and no Bots, Online, Challenge, Tournament or Spectate
   drags the piece, as before. Kept as cells, drawn straight between centroids through the current rotation. Cleared by a move, Undo or a new game; not by a turn, a skip, an elimination or a turned board.
 - **Cell sizes** are section 13's: the board has the same width in the game.
 - **Proof**: `multiSeatGame.test.ts`, `multiSeatLocal.dom.test.tsx` (a 14-move game from the start to a winner, played by fingers on the drawn cells), `annotationLifecycle.test.ts`, matrix screens `game-three-player` and
-  `rules-three-player`. There is no `android-e2e` scenario yet: on a phone this is a manual check.
+  `rules-three-player`. The local game has no `android-e2e` scenario: on a phone it is a manual check (the same board is played by touch in `threePlayerBots`, section 15).
+
+## 15. Bots and premoves (built in T4)
+
+Play > card "Bots" > **3 Player Chess** > your colour and a bot for each other seat (or one level for both) > the time control > the game (`MultiSeatBotGameScreen`). Your army stays at the bottom.
+
+- **The search** (`multiSeat/bot.ts`, pure, any number of seats) is a **best-reply search**: between two moves of the bot only ONE opponent moves, the one whose move hurts it most. Why this one: it is a
+  two-sided tree, so ordinary alpha-beta cuts it, and the bot sees its own next move at depth 3 instead of N + 1. Paranoid search (everybody against me) pays a ply per opponent and plays too timidly;
+  max^n (everybody for themselves) can hardly prune. The price: two opponents' moves that hurt only together are not seen. With one opponent left it is plain alpha-beta.
+- **What it values**: material and small terms for the centre, advanced pawns and a king that stays home until few pieces are left; opponents' material counts 0.7 while there are several, and an elimination is
+  worth 2000. Grey pieces count nothing. The end of the game (last standing, stalemate Q2, threefold, 50 rounds Q5) is the engine's answer, not a second rule. Of what a root move gains at once, 1/50 is
+  added, so a queen or a mate that "will still be there" is taken now.
+- **Levels** are the app's bots by ELO, each with a depth and a NODE budget (1,500 at 400 to 80,000 from 2800), never a clock; weak ones add seeded noise and now and then a random move. `MULTI_SEAT_BOT_LEVELS`.
+- **Where it runs**: a hidden WebView with the generated bundle (`multiSeatBotProtocol.ts`, generator `scripts/generate-multi-seat-bot-bundle.mjs`, `--check` in the tests), one for all bots of the
+  game; the in-app JS runner when it cannot answer. The Capablanca bot and this one share the page, the client, the bridge and the sliced runner (`engine/botWebView*.ts`, `createBotBridge.tsx`). After any change
+  in `src/logic/multiSeat/` run the generator.
+- **Pace**: the app's think time from the bot's own clock, at most 2.5 s a move. The search never gets longer than that; a move found sooner waits.
+- **Diagnostics**: `[multi-seat-bot] runner webview|js seat N elo N depth N nodes N budget N reached yes|no stop X think N cap N ms N ...`; one formatter (`multiSeatBotLine.ts`), one parser (`scripts/android/lib/`).
+- **Premoves** (`multiSeatPremove.ts` + the shared `usePremove`): tap-tap or drag while another seat is to move; one at a time, a new one replaces it, "Cancel" drops it. The squares are blue. Nothing is
+  judged when it is queued (a promotion only asks for its piece): it is played on your turn if it is legal then, else dropped with the app's sentence. Your elimination, the end, Undo and New Game drop it.
+- **Undo** goes back to your last own turn, over the bots' moves. If you resign or are mated the bots play on.
+- **Not saved, not rated**, like the local game. No backend, nothing online.
+- **Proof**: `multiSeatBot`, `multiSeatBotBundle`, `multiSeatBotLine`, `multiSeatBotGame`, `multiSeatCells` (`.test.ts`), `multiSeatBotGame.dom.test.tsx`, the emulator scenario `threePlayerBots` (large-touch), matrix screens
+  `setup-three-player-bots` and `game-three-player-bots`.

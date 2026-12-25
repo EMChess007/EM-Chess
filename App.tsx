@@ -23,8 +23,12 @@ import BotSetupChessFlowScreen from './src/screens/BotSetupChessFlowScreen';
 import ChallengeScreen from './src/screens/ChallengeScreen';
 import DailyPuzzleScreen from './src/screens/DailyPuzzleScreen';
 import DiagnosticLogsScreen from './src/screens/DiagnosticLogsScreen';
+import MultiSeatBotGameScreen from './src/screens/MultiSeatBotGameScreen';
+import MultiSeatBotSetupScreen from './src/screens/MultiSeatBotSetupScreen';
 import MultiSeatGameScreen from './src/screens/MultiSeatGameScreen';
 import MultiSeatPreviewScreen from './src/screens/MultiSeatPreviewScreen';
+import { MULTI_SEAT_NAMES } from './src/logic/multiSeatBoardView';
+import { defaultBotSetup, withBotElo, type MultiSeatBotSetup } from './src/logic/multiSeatBotGame';
 import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE } from './src/logic/multiSeatUi';
 import { restoreMultiSeatViewSetting } from './src/logic/multiSeatViewSettings';
 import PieceGalleryScreen from './src/screens/PieceGalleryScreen';
@@ -209,9 +213,14 @@ type Screen =
   // Crazy Bughouse FRIEND ROOMS (W6, moved to Challenge a Friend by command #35): Create Challenge -> a room; Join by Code (or an invite link) -> the room.
   | { name: 'bughouseRoom'; token: string; mode: BughouseRoomMode }
   | { name: 'bughouseOnlineGame'; token: string; match: BugMatchFoundPayload; timeControl: TimeControl; resume: boolean }
-  // 3 Player Chess (command #89): local only, a mode of its own - nobody to choose per seat yet, so the time control comes first.
+  // 3 Player Chess (command #89), a mode of its own. Local: nobody to choose per seat, so the time control comes first.
   | { name: 'threePlayerTimeControl' }
   | { name: 'threePlayerGame'; timeControl: TimeControl }
+  // Against bots (command #90): the colour and the bots travel in the screen state, like the 4 Player seats.
+  | { name: 'threePlayerBotSetup'; setup: MultiSeatBotSetup }
+  | { name: 'threePlayerBotSelect'; setup: MultiSeatBotSetup; seat: number }
+  | { name: 'threePlayerBotTimeControl'; setup: MultiSeatBotSetup }
+  | { name: 'threePlayerBotGame'; setup: MultiSeatBotSetup; timeControl: TimeControl }
   | { name: 'themeSelect' }
   | { name: 'streak' }
   | { name: 'puzzleRush'; themeFilter?: string[] }
@@ -486,6 +495,7 @@ export default function App() {
         onChaturaji={() => setScreen({ name: 'fourPlayerSetup', variant: 'chaturaji', seats: defaultSeatConfig() })}
         onBughouse={() => setScreen({ name: 'bughouseSetup', seats: presetSeatConfig('solo') })}
         onThreePlayer={() => setScreen({ name: 'threePlayerTimeControl' })}
+        onBotThreePlayer={() => setScreen({ name: 'threePlayerBotSetup', setup: defaultBotSetup(3) })}
         fourPlayerResumeVariant={fourResume ? fourVariantOf(fourResume.match) : undefined}
         onFourPlayerResume={
           fourResume && authSession?.token === fourResume.token
@@ -1134,6 +1144,38 @@ export default function App() {
     );
   } else if (screen.name === 'threePlayerGame') {
     content = <MultiSeatGameScreen timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
+  } else if (screen.name === 'threePlayerBotSetup') {
+    const { setup } = screen;
+    content = (
+      <MultiSeatBotSetupScreen
+        setup={setup}
+        onChange={(next) => setScreen({ name: 'threePlayerBotSetup', setup: next })}
+        onPickBot={(seat) => setScreen({ name: 'threePlayerBotSelect', setup, seat })}
+        onContinue={() => setScreen({ name: 'threePlayerBotTimeControl', setup })}
+        onBack={() => setScreen({ name: 'playModeSelect' })}
+      />
+    );
+  } else if (screen.name === 'threePlayerBotSelect') {
+    const { setup, seat } = screen;
+    content = (
+      <BotSelectScreen
+        subtitle={`${THREE_PLAYER_TITLE} · ${setup.sameLevel ? 'Both bots' : MULTI_SEAT_NAMES[seat]}`}
+        engineLabel={`${THREE_PLAYER_TITLE} bot`}
+        onSelect={(bot) => setScreen({ name: 'threePlayerBotSetup', setup: withBotElo(setup, seat, bot.elo) })}
+        onBack={() => setScreen({ name: 'threePlayerBotSetup', setup })}
+      />
+    );
+  } else if (screen.name === 'threePlayerBotTimeControl') {
+    const { setup } = screen;
+    content = (
+      <TimeControlSelectScreen
+        subtitle={`${THREE_PLAYER_TITLE} · vs bots`}
+        onSelect={(timeControl) => setScreen({ name: 'threePlayerBotGame', setup, timeControl })}
+        onBack={() => setScreen({ name: 'threePlayerBotSetup', setup })}
+      />
+    );
+  } else if (screen.name === 'threePlayerBotGame') {
+    content = <MultiSeatBotGameScreen setup={screen.setup} timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
   } else if (screen.name === 'bughouseSetup') {
     const { seats } = screen;
     content = (

@@ -44,6 +44,7 @@ import type { ReservePieceType } from '../logic/crazyhouse';
 import type { SeatConfig } from '../logic/fourPlayer/setup';
 import { botDisplayName } from '../logic/fourPlayerBots';
 import { resultOf, serverNowAt, type BughouseOnlineAction, type BughouseOnlineView } from '../logic/bughouseOnline';
+import { steadyNow } from '../logic/steadyClock';
 import type { BughouseConnection } from '../logic/bughouseOnlineSession';
 import { matchIntroLine, seatDisplayName } from '../logic/bughouseOnlineUi';
 import { CANT_REACH } from '../logic/bughouseOnlineSession';
@@ -156,7 +157,7 @@ export default function BughouseGameScreen({ seats, timeControl, onExit, rng, cl
   onlineRef.current = online;
   // The instant the clocks are drawn at lives in a store, NOT in this screen's state (command #33, the lag): a tick re-renders the clock texts that subscribe to it (NowClock.tsx), not the
   // screen with its two boards. Local: the screen's own elapsed time; online: the server's "now" estimated from the local clock (below).
-  const clockStore = useRef(createNowStore(online ? serverNowAt(online.view, online.nowSource ? Date.now() : online.now) : 0)).current;
+  const clockStore = useRef(createNowStore(online ? serverNowAt(online.view, online.nowSource ? steadyNow() : online.now) : 0)).current;
   const [flagKick, setFlagKick] = useState(0);
   const [swapped, setSwapped] = useState(false);
   const [autoFlip, setAutoFlip] = useState(true);
@@ -215,13 +216,14 @@ export default function BughouseGameScreen({ seats, timeControl, onExit, rng, cl
     return () => clearInterval(id);
   }, [over, online, elapsed, clockStore]);
   // Online: the displayed instant follows the binding - at once when a snapshot arrives or the coarse clock moves (before the next paint), and on every tick of the binding's own source
-  // (250 ms, no re-render of this screen). The estimate is `serverNowAt`: the server's instant plus the LOCAL time since the snapshot, never the wall clock compared with the server's.
+  // (250 ms, no re-render of this screen). The estimate is `serverNowAt`: the server's instant plus the LOCAL time since the snapshot, measured on the steady clock the session uses
+  // (steadyClock.ts), never on the wall clock: a time correction of the phone moved every running clock by as much (command #90b).
   const onlineViewForClock = online?.view;
   const onlineCoarseNow = online?.now;
   const onlineSource = online?.nowSource;
   useLayoutEffect(() => {
     if (onlineViewForClock === undefined || onlineCoarseNow === undefined) return;
-    const publish = () => clockStore.set(serverNowAt(onlineViewForClock, onlineSource ? Date.now() : onlineCoarseNow));
+    const publish = () => clockStore.set(serverNowAt(onlineViewForClock, onlineSource ? steadyNow() : onlineCoarseNow));
     publish();
     return onlineSource ? onlineSource.subscribe(publish) : undefined;
   }, [onlineViewForClock, onlineCoarseNow, onlineSource, clockStore]);

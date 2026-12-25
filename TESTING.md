@@ -2140,6 +2140,22 @@ See the backend TESTING.md section 43 and BUGHOUSE_SPEC.md section 9.
 - `startFrom` on `MultiSeatGameScreen` is a test seam (a position string of MULTISEAT_SPEC.md section 12); `multiSeatWiring.test.ts` pins that App.tsx does not pass it.
 - Matrix: `node scripts/browser/android-matrix.mjs --profile quick --screens game-three-player,rules-three-player,play-menu` (about a minute). Phone: manual, there is no `android-e2e` scenario.
 
+## 60. Command #90: 3 Player Chess against bots, and premoves (branch `feat/multiseat-t4-bots`)
+
+- `npx vitest run --project logic multiSeat capablancaBot` and `npx vitest run --project dom multiSeat capablancaBot` (the two bots share the WebView page, client, bridge and sliced runner: test both).
+- **After any change in `src/logic/multiSeat/` or `multiSeatBotProtocol.ts`: `node scripts/generate-multi-seat-bot-bundle.mjs`**, else `multiSeatBotBundle.test.ts` is red. The shared builder is `scripts/lib/botBundle.mjs`; the Capablanca bundle has its own generator.
+- Speed is measured, never asserted: `backend/node_modules/.bin/tsx scripts/bench-multi-seat-bot.ts` times the generated bundles (its header has the interpreter-only command, closer to Hermes).
+- In a rendered test two bots need two `act`s: React asks the next bot only after the first one's move is on the screen (`wait` in `multiSeatBotGame.dom.test.tsx`). The bridge is mocked; a promise that never settles is a bot that thinks for ever.
+- Matrix: `--screens setup-three-player-bots,game-three-player-bots`. Emulator: `threePlayerBots` in `touch2p` (large-touch) plays 0e2-0e4 by touch against two Maestros and requires a `runner webview` line for seat 1 and for seat 2; nodes and ms are in its EVIDENCE lines. The cells it touches: `lib/multiSeatCells.mjs`, pinned to `boardView`.
+
+## 61. Command #90b: a Bughouse Resign lost with its connection (branch `feat/multiseat-t4-bots`, PR 76)
+
+PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no end of the game; the next scenario refused ("already playing a game on another device").
+- **Lost Resign: a real app bug.** `bug_resign` was one emit. Reproduced with the real session and socket.io client through a TCP proxy against a private backend: pressed while reconnecting, socket.io sent it BEFORE `bug_rejoin` and the server refused it (`noGame`), 0 of 5 ended; pressed on a connection that had died silently it got no answer and was dropped, 0 of 5 and 0 of 3. Now the session keeps it until the connection holds the seat, closes a connection that does not answer, and sends it again after the rejoin (3 tries, then "Try again"): 5 of 5, 5 of 5, 3 of 3. Tests: `bughouseOnlineSession`, `bughouseOnline.dom`. That the silent death is what CI hit is inferred from its timeline: that run logged neither the emit nor the server's side.
+- **"0:00" in the evidence is NOT a clock.** The end-to-end build freezes every clock's digits at 0:00 (`AppText.tsx`, `freezeClockText`). The true time left is in the `bughouse-clocks` beacon, now printed.
+- **A wall-clock bug found on the way.** The online Bughouse clocks were estimated with `Date.now()`: a phone correcting its time by an hour moved every running clock by an hour until the next snapshot. They now run on `steadyNow` (`steadyClock.ts`), and a jump or a sleep asks the server for the room (`steadyClock`, `bughouseClockUpdates.dom`: red on the old code).
+- **No cascade.** `scripts/android/lib/bughouseServerView.mjs`: a failed game prints the server's view of the room, the app's true clocks, its `[BughouseOnline]` log and the backend's; then, passed or failed, the match is ended (Resign, else both humans leave and the server voids it), waiting on the server's answer. Test: `androidBughouseServerView`.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

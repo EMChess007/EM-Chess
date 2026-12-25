@@ -39,7 +39,7 @@ const describeCaptured = (captured: readonly CapturedPiece[]): string =>
  * One card per seat (command #89): colour and name, the material it still has on the board, its time, what it is doing (to move, in check, skipped, eliminated and why) and what it has
  * captured, each piece in its owner's colour, grey when the owner was already out. Drawn inside a `NowProvider`; memoized on the game, so only a move re-renders the cards.
  */
-function MultiSeatSeatStrip({ game }: { game: SeatGame }) {
+function MultiSeatSeatStrip({ game, players }: { game: SeatGame; /** Who plays each seat, against bots ("You", "Club Player"). */ players?: readonly string[] }) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const { state, clock, log } = game;
@@ -55,7 +55,7 @@ function MultiSeatSeatStrip({ game }: { game: SeatGame }) {
           <View
             key={seat}
             testID={`seat-${seat}`}
-            accessibilityLabel={`${MULTI_SEAT_NAMES[seat]}, ${seatStatusText(status)}${out ? '' : `, material ${material}`}${captured.length > 0 ? `, captured ${describeCaptured(captured)}` : ''}`}
+            accessibilityLabel={`${MULTI_SEAT_NAMES[seat]}${players ? ` (${players[seat]})` : ''}, ${seatStatusText(status)}${out ? '' : `, material ${material}`}${captured.length > 0 ? `, captured ${describeCaptured(captured)}` : ''}`}
             style={[styles.card, current && { borderColor: MULTI_SEAT_COLORS[seat], borderWidth: 2, backgroundColor: colors.background }, out && styles.out]}
           >
             <View style={styles.topRow}>
@@ -67,6 +67,11 @@ function MultiSeatSeatStrip({ game }: { game: SeatGame }) {
                 </Text>
               )}
             </View>
+            {players && (
+              <Text testID={`seat-player-${seat}`} style={styles.player}>
+                {players[seat]}
+              </Text>
+            )}
             {clock.enabled && <SeatTime game={game} seat={seat} style={styles.time} lowStyle={styles.timeLow} />}
             <Text testID={`seat-status-${seat}`} style={[styles.status, status.kind === 'check' && styles.check]}>
               {seatStatusText(status)}
@@ -96,6 +101,7 @@ function createStyles(colors: AppColors) {
     dot: { width: 10, height: 10, borderRadius: 5 },
     name: { flexGrow: 1, flexShrink: 1, fontSize: 13, fontWeight: '700', color: colors.text },
     material: { fontSize: 13, fontWeight: '800', color: colors.text },
+    player: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
     time: { fontSize: 18, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
     timeLow: { color: colors.danger },
     status: { fontSize: 11, color: colors.textSecondary },

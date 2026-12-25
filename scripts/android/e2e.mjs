@@ -45,9 +45,12 @@ import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
 import { ACTION_MARGIN_MS, ONLINE_BUGHOUSE_CONTROL, gameOverVerdict, overEvidence } from './lib/bughouseGameOver.mjs';
+import { appClockWords, endBughouseGame, evidenceLines, serverGames, sessionLines } from './lib/bughouseServerView.mjs';
 import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 import { comparePlies, fenAtPly, gameBoardVerdict, lastPly, moveListLines } from './lib/plyCompare.mjs';
 import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
+import { multiSeatBotEvidence, parseMultiSeatBotLine } from './lib/multiSeatBotLine.mjs';
+import { cellCentre } from './lib/multiSeatCells.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -961,9 +964,11 @@ async function openLocalRow(dev, variant, what) {
   await dev.runSteps([{ text: '5 min' }]);
 }
 
-/** Home's Play -> the row of `variant` in `card` ('local' / 'bots'), found by its testID and scrolled clear of the bottom quarter (see openLocalRow); touches it. */
-async function openPlayRow(dev, card, variant, what) {
-  const row = playRow(card, variant);
+/** Home's Play -> the row of `variant` in `card` ('local' / 'bots'); see openMenuRow. */
+const openPlayRow = (dev, card, variant, what) => openMenuRow(dev, playRow(card, variant), what);
+
+/** Home's Play -> a row of the menu, found by its testID and scrolled clear of the bottom quarter (see openLocalRow); touches it. */
+async function openMenuRow(dev, row, what) {
   await dev.runSteps([{ text: 'Play' }]);
   let found = await dev.find(row);
   if (isLowRow(found, dev.display.h)) {
@@ -1147,6 +1152,56 @@ function capablancaSquareRect(board, orientation, square) {
   const x = board.x1 + col * cell;
   const y = board.y1 + row * cell;
   return { x, y, w: cell, h: cell, cx: Math.round(x + cell / 2), cy: Math.round(y + cell / 2) };
+}
+
+/**
+ * 3 PLAYER CHESS vs TWO BOTS (command #90), in the release APK: Play -> the Bots card's 3 Player Chess row (by testID) -> Maestro (ELO 2400) for both -> 5 min. The human is Red and plays
+ * 0e2 -> 0e4 by real touches (the board's rectangle, what it selected and whose turn it is come from the app's beacon; tap, then a 90 ms press as racingKings2p). Blue's and Yellow's bots must
+ * answer (the turn is back at seat 0 with another last move), each with its own logcat line saying `runner webview`; nodes and ms are printed, not judged. Waits end on conditions.
+ */
+async function threePlayerBots(dev) {
+  const name = '3 Player Chess vs 2 bots: one move, both bots answer from the WebView';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await openMenuRow(dev, { id: 'three-player-bots-button' }, '3 Player Chess (Bots)');
+    await dev.runSteps([{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }]);
+    const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.turn === 0, 40_000);
+    if (!start) return record(name, [`the 3-player bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
+    const issues = [];
+    const board = () => rectOfState(said() ?? start);
+    const touch = async (cell, understood) => {
+      const tap = cellCentre(board(), cell);
+      dev.tap(tap.x, tap.y);
+      if (await understood(1800)) return 'tap';
+      const press = cellCentre(board(), cell);
+      dev.press(press.x, press.y, 90);
+      return (await understood(2500)) ? 'press' : null;
+    };
+    const first = await touch('0e2', (ms) => waitSelected(dev, channel, '0e2', ms));
+    // the bots may have answered already: the human's move is in the position, not in "whose turn"
+    const second = first && (await touch('0e4', (ms) => dev.beacon.waitFor(channel, (s) => s.lastMove !== null, ms)));
+    if (!second) issues.push(`touched 0e2 (${first ?? 'not understood'}) then 0e4: the app says ${JSON.stringify(said())}`);
+    else {
+      const back = await dev.beacon.waitFor(channel, (s) => s.turn === 0 && s.lastMove !== null && s.lastMove !== '0e2-0e4', 60_000);
+      if (!back) issues.push(`the turn did not come back after both bots within the bound; the app says ${JSON.stringify(said())}`);
+      const text = String(dev.sh('logcat -d -t 6000 | grep -F "[multi-seat-bot]" | tail -8 || true', { timeout: 30_000 }) ?? '');
+      for (const seat of [1, 2]) {
+        const line = text.split('\n').map((one) => parseMultiSeatBotLine(one, seat)).filter((one) => one !== null).at(-1);
+        if (!line) issues.push(`no "[multi-seat-bot] runner .. seat ${seat}" line in logcat: ${rawLines(text) || '(none)'}`);
+        else {
+          if (line.runner !== 'webview') issues.push(`seat ${seat}'s search ran in runner ${line.runner}, not webview: ${rawLines(text)}`);
+          log(`  EVIDENCE multi-seat-bot: ${multiSeatBotEvidence(line)}`);
+        }
+      }
+      if (back) log(`3 Player Chess: 0e2-0e4 by ${first}/${second}; position after both bots "${back.position}"`);
+    }
+    await dev.snapshot('three-player-bots-after-answers');
+    await toHome(dev);
+    record(name, issues, `board ${board().w}x${board().h} px (from the app's beacon)`);
+  });
 }
 
 /**
@@ -1943,16 +1998,20 @@ async function onlineSignedIn(dev, account) {
   await scenario(dev, 'online: Bughouse game', async () => {
     dev.dumpAttempts = 8; // a live game screen is "not idle" for seconds at a time: read it patiently (restored below, whatever happens)
     dev.dumpGapMs = 1500;
+    const firstOfGame = results.length;
+    let threw = false;
     try {
       const progress = { issues: [] };
       try {
         await onlineGame(dev, account, progress);
       } catch (e) {
+        threw = true;
         // an exception hides what the check had already found: say it first
         if (progress.issues.length > 0) e.message = `already found: ${progress.issues.join(' ; ').slice(0, 900)} || ${e.message}`;
         throw e;
       }
     } finally {
+      await leaveNoBughouseGame(dev, account, threw || results.slice(firstOfGame).some((r) => !r.ok));
       dev.dumpAttempts = undefined;
       dev.dumpGapMs = undefined;
     }
@@ -2489,6 +2548,57 @@ async function fourFriendRoom(dev) {
   });
 }
 
+/**
+ * The end of "online: Bughouse game", whatever happened in it (command #90b, lib/bughouseServerView.mjs): a failed game first prints what the SERVER, the app's session log and its true clocks
+ * say; then, passed or failed, no match of this account may be left on the server (it would refuse the next scenario). A match that cannot be ended is a failure of its own. Never throws.
+ */
+async function leaveNoBughouseGame(dev, account, failed) {
+  const name = 'online: Bughouse game';
+  const games = () => serverGames(API, account.username);
+  if (failed) {
+    let logcat = '';
+    let backendLog = [];
+    try {
+      logcat = dev.adb(['logcat', '-d', '-s', 'ReactNativeJS:*'], { timeout: 30_000 }); // (the app's own tag alone: the general tail of 6000 lines held none of its lines on PR #76)
+    } catch (e) {
+      log(`  EVIDENCE ${name}: could not read logcat (${String(e.message).slice(0, 120)})`);
+    }
+    try {
+      backendLog = readFileSync(join(process.env.ANDROID_E2E_STATE ?? join(process.env.RUNNER_TEMP ?? '/tmp', 'android-e2e-state'), 'backend.log'), 'utf8').split('\n').filter((l) => /\[(bughouse\w*|socket)\]/.test(l)).slice(-20);
+    } catch {
+      /* no backend log here: said by the empty list */
+    }
+    const seen = await games().catch((e) => `could not be asked (${String(e.message).slice(0, 160)})`);
+    for (const line of evidenceLines({ games: seen, clocks: appClockWords(dev.beacon.channels.get('bughouse-clocks'), Date.now()), session: sessionLines(logcat), backendLog })) log(`  EVIDENCE ${name}: ${line}`);
+  }
+  let stopped = false;
+  try {
+    const left = await endBughouseGame({
+      games,
+      resign: () => endOnlineGame(dev, { id: 'bughouse-resign' }, { attempts: 1 }),
+      abandon: async () => {
+        stopped = true;
+        dev.stop();
+        execFileSync('bash', ['scripts/android/backend.sh', 'stop-buddy'], { stdio: 'inherit' });
+      },
+      log: (m) => log(`  ${name}: ${m}`),
+      sleep,
+    });
+    if (left) record(`${name} (its match ended)`, [left]);
+  } catch (e) {
+    record(`${name} (its match ended)`, [`the backend could not be asked whether the match ended: ${String(e.message).slice(0, 200)}`]);
+  }
+  // (the harness stopped the app itself: started again, so the evidence that follows does not read "no process" as a crash)
+  if (stopped) {
+    try {
+      dev.launch();
+      await dev.waitHome(120_000);
+    } catch (e) {
+      log(`  ${name}: the app did not come back to Home after the match was given up: ${String(e.message).slice(0, 160)}`);
+    }
+  }
+}
+
 async function onlineGame(dev, account, progress = { issues: [] }) {
   {
     await toHome(dev);
@@ -2734,12 +2844,15 @@ async function onlineGame(dev, account, progress = { issues: [] }) {
     if (!confirmed && !alreadyOver) issues.push('the Resign dialog did not open after 4 taps: ' + lastError);
     if (confirmed || alreadyOver) {
       let found = alreadyOver ?? null;
+      // (command #90b) THE CONDITION FIRST: the app's own report says the match is over. After the network drop the app may find its connection dead only when the Resign gets no answer (6 s), and
+      // then reconnects, rejoins and sends it again; the screen is judged from the moment the match ended. A report that never comes is printed, and the tree below still decides.
+      if (!alreadyOver && !(await dev.beacon.waitFor('bughouse-clocks', (s) => s.over === true, 45_000))) log('  EVIDENCE the app did not report the end of the match within 45 s after Resign was confirmed');
       try {
         found = await dev.waitFor('the result', finished, 30_000, 1000);
       } catch {
         // (the result was not on the screen for 30 s: the finder scrolled to it - which is itself the finding of command #33)
         found = await dev.find({ id: 'game-over-headline' }).catch(() => null);
-        issues.push('the result card was below the visible screen: it was only found by scrolling');
+        if (found) issues.push('the result card was below the visible screen: it was only found by scrolling');
       }
       if (found) log('result: ' + (found.text || found.id));
       else issues.push('no sign of a finished game 30 s after the dialog was confirmed (no game-over node, no won / lost / resigned text, even after scrolling)');
@@ -2873,6 +2986,7 @@ try {
       await fromPosition2p(dev); // From Position (command #53): a typed FEN with Black to move, vs the real Stockfish and Local
       await capablancaLandscape2p(dev); // Capablanca C3 (command #78): landscape while the game is open, portrait after, read from Android
       await capablancaBot2p(dev); // Capablanca C4 (command #79): vs the bot in landscape, one move by touch, the bot answers
+      await threePlayerBots(dev); // 3 Player Chess vs two bots (command #90): one move by touch, both bots answer from the WebView
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);

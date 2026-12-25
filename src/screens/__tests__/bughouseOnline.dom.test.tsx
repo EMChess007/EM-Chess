@@ -265,6 +265,22 @@ describe('leaving and resigning', () => {
     expect(text('bughouse-online-resign-error')).toBe('The game is over.');
   });
 
+  it('Resign confirmed while the connection is lost says it will be sent, goes out after the rejoin, and the sentence goes once the server has it (command #90b)', () => {
+    renderGame();
+    socket.connected = false;
+    fire('disconnect');
+    fireEvent.click(screen.getByTestId('bughouse-resign'));
+    fireEvent.click(screen.getAllByText('Resign').at(-1)!);
+    expect(text('bughouse-online-resign-error')).toBe('No connection right now: your resignation is sent as soon as it is back.');
+    expect(socket.pending('bug_resign')).toHaveLength(0);
+    socket.connected = true;
+    act(() => socket.fireManager('reconnect'));
+    answer('bug_rejoin', roomAck(first.match, 3000));
+    expect(socket.pending('bug_resign')).toHaveLength(1);
+    answer('bug_resign', { ok: true });
+    expect(screen.queryByTestId('bughouse-online-resign-error')).toBeNull();
+  });
+
   it('Cancel in the Resign question sends nothing', () => {
     renderGame();
     fireEvent.click(screen.getByTestId('bughouse-resign'));

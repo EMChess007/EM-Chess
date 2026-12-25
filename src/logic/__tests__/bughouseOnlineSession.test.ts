@@ -372,18 +372,141 @@ describe('the end of the game and resigning', () => {
     expect(h.sounds.ends).toBe(1);
   });
 
-  it('resign emits bug_resign with the room; a refusal is reported in words and silence as "Can\'t reach the server"; success reports nothing', () => {
+  it('resign emits bug_resign with the room; a refusal is reported in words; success reports nothing', () => {
     const h = harness();
-    const errors: string[] = [];
-    h.session.resign((m) => errors.push(m));
+    const said: (string | null)[] = [];
+    h.session.resign((m) => said.push(m));
     expect(h.socket.pending('bug_resign')[0].payload).toEqual({ roomId: 'room-1' });
     h.socket.answer('bug_resign', { ok: true });
-    h.session.resign((m) => errors.push(m));
+    h.session.resign((m) => said.push(m));
     h.socket.answer('bug_resign', { ok: false, error: 'x', reason: 'over' });
-    h.session.resign((m) => errors.push(m));
+    expect(said).toEqual(['The game is over.']);
+    expect(h.log.some((l) => /bug_resign sent \(try 1 of 3, room room-1\)/.test(l))).toBe(true);
+    expect(h.log.some((l) => /bug_resign accepted/.test(l))).toBe(true);
+    expect(h.log.some((l) => /bug_resign refused: over/.test(l))).toBe(true);
+  });
+
+  // Command #90b: the online slice of PR #76 lost its Resign after a network drop and the game (and the account's seat) went on.
+  const WAITING = 'No connection right now: your resignation is sent as soon as it is back.';
+  /** What socket.io does when the connection goes, and when it is back (a new connection: the server knows it only after `bug_rejoin`). */
+  const drop = (h: ReturnType<typeof harness>) => {
+    h.socket.connected = false;
+    h.socket.fire('disconnect');
+  };
+  const back = (h: ReturnType<typeof harness>) => {
+    h.socket.connected = true;
+    h.socket.fireManager('reconnect');
+  };
+
+  it('a Resign pressed while reconnecting is NOT sent before the seat is back (the server would refuse it): it goes right after the rejoin\'s answer', () => {
+    const h = harness();
+    const said: (string | null)[] = [];
+    drop(h);
+    h.session.resign((m) => said.push(m));
+    expect(h.socket.pending('bug_resign')).toHaveLength(0);
+    expect(said).toEqual([WAITING]);
+    back(h);
+    expect(h.socket.pending('bug_resign')).toHaveLength(0);
+    h.socket.answer('bug_rejoin', roomAck(first.match, 3000));
+    expect(h.socket.pending('bug_resign').map((a) => a.payload)).toEqual([{ roomId: 'room-1' }]);
+    h.socket.answer('bug_resign', { ok: true });
+    expect(said).toEqual([WAITING, null]); // the sentence goes: it is no longer true
+  });
+
+  it('an unanswered Resign (a dead connection) closes that connection, and is sent again on the next one after the rejoin', () => {
+    const h = harness();
+    const said: (string | null)[] = [];
+    let closed = 0;
+    (h.socket.io as BugSocket['io']).engine = { close: () => (closed++, drop(h)) };
+    h.session.resign((m) => said.push(m));
     h.socket.silence('bug_resign');
-    expect(errors).toEqual(['The game is over.', `${CANT_REACH} Try again.`]);
+    expect(closed).toBe(1);
+    expect(said).toEqual([WAITING]);
+    expect(h.session.state.connection).toBe('reconnecting');
+    back(h);
+    h.socket.answer('bug_rejoin', roomAck(first.match, 9000));
+    expect(h.socket.pending('bug_resign')).toHaveLength(1);
     expect(h.log.filter((l) => /bug_resign was not answered/.test(l))).toHaveLength(1);
+  });
+
+  it('a Resign in flight when the connection drops is sent once more after the rejoin, and the old emit\'s late timeout changes nothing', () => {
+    const h = harness();
+    let closed = 0;
+    (h.socket.io as BugSocket['io']).engine = { close: () => void closed++ };
+    h.session.resign(() => undefined);
+    const lost = h.socket.asked.splice(0, 1)[0];
+    drop(h);
+    back(h);
+    h.socket.answer('bug_rejoin', roomAck(first.match, 3000));
+    lost.cb(new Error('operation has timed out'));
+    expect(closed).toBe(0);
+    expect(h.socket.pending('bug_resign')).toHaveLength(1);
+  });
+
+  it('a Resign refused with noGame asks for the room and goes again once the seat is confirmed', () => {
+    const h = harness();
+    const said: (string | null)[] = [];
+    h.session.resign((m) => said.push(m));
+    h.socket.answer('bug_resign', { ok: false, error: 'x', reason: 'noGame' });
+    h.socket.answer('bug_rejoin', roomAck(first.match, 3000));
+    expect(h.socket.pending('bug_resign')).toHaveLength(1);
+    expect(said).toEqual([]);
+  });
+
+  it('three unanswered tries end in "Can\'t reach the server. Try again.": nothing is sent for ever, and a new Resign starts afresh', () => {
+    const h = harness();
+    const said: (string | null)[] = [];
+    (h.socket.io as BugSocket['io']).engine = { close: () => drop(h) };
+    h.session.resign((m) => said.push(m));
+    for (let i = 0; i < 2; i++) {
+      h.socket.silence('bug_resign');
+      back(h);
+      h.socket.answer('bug_rejoin', roomAck(first.match, 3000));
+    }
+    h.socket.silence('bug_resign');
+    expect(said).toEqual([WAITING, "Can't reach the server. Try again."]);
+    expect(h.socket.pending('bug_resign')).toHaveLength(0);
+    h.session.resign((m) => said.push(m));
+    expect(h.socket.pending('bug_resign')).toHaveLength(1);
+  });
+
+  it('a second Resign while one is on its way sends nothing more; a game that ended meanwhile (the rejoin says so) has nothing left to resign', () => {
+    const h = harness();
+    const said: (string | null)[] = [];
+    h.session.resign((m) => said.push(m));
+    h.session.resign((m) => said.push(m));
+    expect(h.socket.pending('bug_resign')).toHaveLength(1);
+    h.socket.asked.length = 0;
+    drop(h);
+    back(h);
+    const ended = settle(start(), { seat: 1, action: { kind: 'resign' } }, 3000);
+    h.socket.answer('bug_rejoin', { ok: true, finished: true, gameOver: { roomId: ROOM, result: ended.match.result!, state: serializeMatch(ended.match) } });
+    expect(isOver(h.session.state.view!)).toBe(true);
+    expect(h.socket.pending('bug_resign')).toHaveLength(0);
+    expect(said).toEqual([WAITING, null]);
+  });
+
+  it('the log says what the clocks read after a rejoin', () => {
+    const h = harness();
+    drop(h);
+    back(h);
+    h.socket.answer('bug_rejoin', roomAck(first.match, 12000)); // White on A moved at 2 s of a 1 minute game; Black on A has been thinking for 10 s
+    expect(h.log.some((l) => l.includes('clocks after the rejoin: seat 0: 58 s, seat 1: 50 s running, seat 2: 48 s running, seat 3: 60 s'))).toBe(true);
+  });
+
+  it('a phone whose clock was corrected (or that slept) asks the server for the room; off line the reconnect does it, and a finished game asks nothing', () => {
+    const h = harness();
+    h.session.clockDrifted(3_600_000);
+    expect(h.socket.pending('bug_rejoin')).toHaveLength(1);
+    const off = harness();
+    drop(off);
+    off.session.clockDrifted(3_600_000);
+    expect(off.socket.pending('bug_rejoin')).toHaveLength(0);
+    const over = harness();
+    const ended = settle(start(), { seat: 1, action: { kind: 'resign' } }, 3000);
+    over.socket.fire('bug_game_over', { roomId: ROOM, result: ended.match.result!, state: serializeMatch(ended.match) });
+    over.session.clockDrifted(3_600_000);
+    expect(over.socket.asked).toHaveLength(0);
   });
 
   it('resigning a finished game sends nothing', () => {

@@ -7,14 +7,16 @@ import type { BughouseOnlineAction } from './bughouseOnline';
 import { hasGraceCountdown } from './bughouseOnlineUi';
 import { triggerGameEndHaptics, triggerMoveHaptics } from './haptics';
 import { playMoveSound } from './moveSounds';
+import { createClockDriftWatch, steadyNow } from './steadyClock';
 
 /** How often the clocks and the grace countdowns are redrawn (the clock text has a tenth of a second under 10 s; 4 times a second is smooth enough and cheap). */
 const TICK_MS = 250;
 /** How often the screen itself re-renders for a clock-like reason (the whole-second offline countdown of a seat). */
 const COARSE_TICK_MS = 1000;
 
+// (every local instant of this game - the session's, the clock store's, the screen's - is `steadyNow`, never the wall clock: a time correction of the phone moved the clocks, command #90b)
 const REAL_EFFECTS: BughouseSessionEffects = {
-  now: () => Date.now(),
+  now: steadyNow,
   moveSound: () => {
     playMoveSound(null);
     triggerMoveHaptics(null);
@@ -30,8 +32,8 @@ const REAL_EFFECTS: BughouseSessionEffects = {
  */
 export function useBughouseOnlineGame(authToken: string | null, role: BughouseOnlineRole) {
   const roomId = 'spectate' in role ? role.spectate.roomId : role.match.roomId;
-  const [state, setState] = useState<BughouseSessionState>(() => initialSessionState(role, Date.now()));
-  const [now, setNow] = useState(() => Date.now());
+  const [state, setState] = useState<BughouseSessionState>(() => initialSessionState(role, steadyNow()));
+  const [now, setNow] = useState(() => steadyNow());
   const sessionRef = useRef<BughouseOnlineSession | null>(null);
 
   useEffect(() => {
@@ -52,24 +54,30 @@ export function useBughouseOnlineGame(authToken: string | null, role: BughouseOn
   // Two rates (command #33, the lag): the CLOCKS tick at TICK_MS into a store that only the clock texts subscribe to (no render of the screen); the coarse `now` the screen reads (a seat's
   // offline countdown, in whole seconds) moves once a second - and ONLY while a seat has such a countdown (command #66, item 1: it ticked for the whole game and re-rendered the two-board
   // screen every second with nobody moving; `bughouseIdle.dom.test.tsx` counts the renders).
-  const [nowSource] = useState(() => createNowStore(Date.now()));
+  const [nowSource] = useState(() => createNowStore(steadyNow()));
   useEffect(() => {
     if (!live) return;
-    setNow(Date.now());
-    nowSource.set(Date.now());
-    const timer = setInterval(() => nowSource.set(Date.now()), TICK_MS);
+    setNow(steadyNow());
+    nowSource.set(steadyNow());
+    // (the phone's time was corrected, or it slept: the local clock cannot tell how much of the game passed, so the server is asked - steadyClock.ts)
+    const drifted = createClockDriftWatch();
+    const timer = setInterval(() => {
+      nowSource.set(steadyNow());
+      const drift = drifted();
+      if (drift !== 0) sessionRef.current?.clockDrifted(drift);
+    }, TICK_MS);
     return () => clearInterval(timer);
   }, [live, nowSource]);
   const countingDown = live && state.view !== null && hasGraceCountdown(state.view.seats);
   useEffect(() => {
     if (!countingDown) return;
-    setNow(Date.now());
-    const coarse = setInterval(() => setNow(Date.now()), COARSE_TICK_MS);
+    setNow(steadyNow());
+    const coarse = setInterval(() => setNow(steadyNow()), COARSE_TICK_MS);
     return () => clearInterval(coarse);
   }, [countingDown]);
 
   const sendAction = useCallback((action: BughouseOnlineAction) => sessionRef.current?.sendAction(action), []);
-  const resign = useCallback((onError: (message: string) => void) => sessionRef.current?.resign(onError), []);
+  const resign = useCallback((onError: (message: string | null) => void) => sessionRef.current?.resign(onError), []);
   const retry = useCallback(() => sessionRef.current?.retry(), []);
   const leave = useCallback(() => {
     sessionRef.current?.stopSpectating();
