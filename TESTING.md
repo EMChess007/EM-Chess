@@ -2181,6 +2181,9 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
   In a cloud session: `E2E_BROWSER_PATH=/opt/pw-browsers/chromium node scripts/browser/android-matrix.mjs --profile mini --sheets --screens online-three-player-game --out <dir>`.
 - **Phone** (`threePlayerOnline` in `scripts/android/e2e.mjs`): the phone opens a room, `backend.sh three-friend <code>` starts a friend who plays (`scripts/android/three-player-friend.mjs`), a server bot takes the third seat; one move by
   touch, kill and relaunch on the phone's turn, the same position, resign. Seats are shuffled: the scenario learns its seat from the beacon (`viewSeat`).
+- **Command #93b: a chip row wraps where the font lets it.** The first run was red in "online: Quick Match chips and controls": the new chip was the last one, on a row of its own below a 360 x 640 window at font scale 1.3, and the
+  scenario read one screenful. The chips are now in the order of the number of players (3, then 4), and the scenario finds every chip by scrolling (`scripts/android/lib/chipRow.mjs`, `androidChipRow.test.ts`) and prints each one's
+  bounds. A scenario that lists what a scrolling page offers uses `readByScrolling`, never one tree. Matrix screens: `online-quick-match`, `online-create-challenge`.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 

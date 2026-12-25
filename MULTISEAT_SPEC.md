@@ -303,7 +303,7 @@ USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. Thi
 
 As section 16: the 4 Player pattern, with every difference listed. No server change.
 
-- **Ways in.** The chip "3 Player Chess" in Quick Match and in Challenge Friend, where the 4 Player chips are. The code field of Challenge Friend finds a 3 Player room too (`friendCodeJoin.ts`). Running games are in the Watch list.
+- **Ways in.** The chip "3 Player Chess" in Quick Match and in Challenge Friend, right before the 4 Player chips (by number of players, command #93b). The code field of Challenge Friend finds a 3 Player room too (`friendCodeJoin.ts`). Running games are in the Watch list.
 - **Queue** (`MultiSeatMatchmakingScreen`): "2 of 3 players". It says that bots do not fill it.
 - **Friend room**: the 4 Player screen itself (`FourPlayerRoomScreen`) with a table of `multi_room_*` events and three seats. As in 4 Player the host needs at least one friend before Start, and a bot takes a seat that is still empty;
   its level is the server's (1200), there is nothing to choose.

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SEAT_GAME_CHIPS } from '../../../scripts/android/lib/chipRow.mjs';
 import AppAlertHost from '../../components/AppAlert';
 import { cellOf, fireTouch } from '../../test/domKit';
 import { FakeBugSocket } from '../../test/fakeBugSocket';
@@ -95,6 +96,22 @@ function watch() {
 }
 
 describe('the way in', () => {
+  it('both pickers list the games by number of players: 3 Player Chess right after the 2-player variants, then the 4 Player ones (command #93b)', () => {
+    const lastSix = () => {
+      const chips = [...document.querySelectorAll('[aria-selected]')].map((chip) => chip.getAttribute('aria-label'));
+      return chips.slice(chips.indexOf('Classic')).slice(-6);
+    };
+    const wanted = ['Capablanca Random', '3 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse'];
+    const first = render(<OnlineTimeControlSelectScreen onSelect={vi.fn()} onBack={() => undefined} />);
+    expect(lastSix()).toEqual(wanted);
+    expect(SEAT_GAME_CHIPS).toEqual(wanted.slice(1)); // what the phone's scenario looks for
+    first.unmount();
+
+    render(<ChallengeScreen authToken="t" onMatchFound={vi.fn()} onFriendRoom={vi.fn()} onSetupChessPaired={vi.fn()} onBack={vi.fn()} />);
+    press('Create Challenge');
+    expect(lastSix()).toEqual(wanted);
+  });
+
   it('Quick Match and Challenge a Friend offer the chip beside the 4 Player games; the game and its time control go on', () => {
     const onSelect = vi.fn();
     const first = render(<OnlineTimeControlSelectScreen onSelect={onSelect} onBack={() => undefined} />);

@@ -30,7 +30,7 @@ interface VariantSelectorProps<T extends GameVariant | SeatGame = GameVariant> {
   /** Hides specific variants from the row — e.g. Tournaments excludes 'setupChess' for now (see
    * its own screen for why), since blind-setup-per-match doesn't have a settled design yet. */
   excludeVariants?: GameVariant[];
-  /** Adds the four 4-seat games and 3 Player Chess (logic/onlineGames.ts) after the 2-player chips: Quick Match and Challenge a Friend (commands #35, #93). */
+  /** Adds 3 Player Chess and then the four 4-seat games (logic/onlineGames.ts) after the 2-player chips, by number of players: Quick Match and Challenge a Friend (commands #35, #93, #93b). */
   includeFourSeat?: boolean;
 }
 
@@ -75,7 +75,7 @@ export default function VariantSelector<T extends GameVariant | SeatGame = GameV
   // Every user of this selector is an ONLINE setup screen: a Local-only variant (no server support yet) is never offered here.
   const online = OPTIONS.filter((o) => !LOCAL_ONLY_VARIANTS.includes(o.value));
   const twoPlayer: { value: GameVariant | SeatGame; label: string }[] = excludeVariants ? online.filter((o) => !excludeVariants.includes(o.value)) : online;
-  const options = includeFourSeat ? [...twoPlayer, ...FOUR_SEAT_GAMES, ...MULTI_SEAT_GAMES] : twoPlayer;
+  const options = includeFourSeat ? [...twoPlayer, ...MULTI_SEAT_GAMES, ...FOUR_SEAT_GAMES] : twoPlayer;
   return (
     <View style={styles.row}>
       {options.map((option) => {

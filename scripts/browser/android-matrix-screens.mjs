@@ -52,6 +52,9 @@ export const SCREENS = [
   { id: 'online-three-player-room', title: 'Friend room: 3 Player Chess (the host, one friend in)', steps: [PLAY, { text: 'Challenge Friend' }, { text: 'Create Challenge' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeRoom', webOnly: true },
   { id: 'online-three-player-game', title: 'Game: 3 Player Chess online, one player away (portrait)', steps: [PLAY, { text: 'Quick Match' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeGame', boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'online-three-player-watch', title: 'Spectating 3 Player Chess (portrait)', steps: [PLAY, { text: 'Spectate a live game ›' }, { id: 'spectate-three-player-matrix-3p' }], server: 'threeWatch', boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  // Command #93b: the two online pickers themselves (their chip row was judged by no matrix screen). The phone's scenario is "online: Quick Match chips and controls".
+  { id: 'online-quick-match', title: 'Quick Match: the game chips and the time controls', steps: [PLAY, { text: 'Quick Match' }], server: 'threeQueue', webOnly: true },
+  { id: 'online-create-challenge', title: 'Challenge Friend: Create Challenge, the game chips and the time controls', steps: [PLAY, { text: 'Challenge Friend' }, { text: 'Create Challenge' }], server: 'threeRoom', webOnly: true },
   { id: 'dialog-login', title: 'Dialog: login required', steps: [PLAY, { text: 'Quick Match' }] },
   { id: 'puzzles', title: 'Puzzle (daily, with the tab bar)', steps: [{ text: 'Puzzles' }], glyphs: 4 },
   { id: 'puzzle-training', title: 'Puzzle Training', steps: [{ text: 'Puzzles' }, { text: 'Puzzle Training ›' }] },

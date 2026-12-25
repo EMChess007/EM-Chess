@@ -39,13 +39,15 @@ describe('the device matrix\'s server for the online screens', () => {
     expect([closed, sent.length]).toEqual([1, 4]);
   });
 
-  it('the queue, the friend room, the game and the watched game are screens of the matrix, each with a server that exists', () => {
+  it('the queue, the friend room, the game, the watched game and the two pickers are screens of the matrix, each with a server that exists', () => {
     const online = (SCREENS as { id: string; server?: string; webOnly?: boolean; boardKind?: string }[]).filter((screen) => screen.server);
     expect(online.map(({ id, server }) => [id, server])).toEqual([
       ['online-three-player-queue', 'threeQueue'],
       ['online-three-player-room', 'threeRoom'],
       ['online-three-player-game', 'threeGame'],
       ['online-three-player-watch', 'threeWatch'],
+      ['online-quick-match', 'threeQueue'],
+      ['online-create-challenge', 'threeRoom'],
     ]);
     for (const { server, webOnly } of online) expect([server! in servers, webOnly]).toEqual([true, true]);
     expect(online.filter(({ boardKind }) => boardKind === 'multiSeat')).toHaveLength(2);

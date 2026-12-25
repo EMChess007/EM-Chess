@@ -29,6 +29,7 @@ import { PHONE_BUDGET, judgePerf, latenciesOf, scaledBudget, summarize, windowSt
 import { exitStatus, judgeHealth, labelAttempt, measureDump, measureInput } from './lib/health.mjs';
 import { byClass, findNodes, scrollUntilVisible, visibleWords } from './lib/hierarchy.mjs';
 import { FROM_POSITION_ROW, isLowRow, playRow } from './lib/playMenu.mjs';
+import { SEAT_GAME_CHIPS, placesLine, readByScrolling } from './lib/chipRow.mjs';
 import { checkEditorGrid, editorSquares } from './lib/editorGrid.mjs';
 import { boardFromScreenshot, darkSquareMeasure, gameAgeS, gameOverShown,startPositionMarkers, crashIssues, judgePieceCell, judgeSelection, LIGHT_SHARE_BY_THEME, lightShareOfCell, markerFromWords, narrowestLabel, orientationFromA1, parseGalleryLabel, parseTextFit, selectedSquares, squareRect, stableCells, textIssues, cornerColour } from './lib/checks.mjs';
 import { crop, decodePng, encodePng, shrink } from './lib/png.mjs';
@@ -2551,8 +2552,8 @@ async function friendRoom(dev) {
 }
 
 /**
- * THE ONLINE CARD'S NEW SCREENS AND A 4-SEAT FRIEND ROOM (command #35), on the phone against the run's own backend. (1) Quick Match: the chip row names the four 4 Player Variations next to the 2-player
- * variants and the time-control list has Daily and No time limit - the text checks run on it. (2) Challenge a Friend > Create Challenge with Chaturaji: a ROOM opens (a 6-character code, four seats:
+ * THE ONLINE CARD'S NEW SCREENS AND A 4-SEAT FRIEND ROOM (command #35), on the phone against the run's own backend. (1) Quick Match: the chip row names 3 Player Chess and the four 4 Player Variations next to
+ * the 2-player variants and the time-control list has Daily and No time limit - the text checks run on it. (2) Challenge a Friend > Create Challenge with Chaturaji: a ROOM opens (a 6-character code, four seats:
  * "Bot fills this seat" x3, the countdown; Start is disabled), a FRIEND (`backend.sh four-friend <code>`, a second logged-in account) enters and the second seat names them, Start now says two bots
  * fill the empty seats, and starting it opens the game screen (its Resign control). The text checks run on the room screen in both states.
  */
@@ -2561,21 +2562,15 @@ async function fourFriendRoom(dev) {
   await scenario(dev, 'online: Quick Match chips and controls', async () => {
     await toHome(dev);
     await dev.runSteps([{ text: 'Play' }, { text: 'Quick Match' }]);
-    const picker = await dev.waitFor('the Quick Match picker', (list) => list.some((n) => n.desc === 'Crazy Bughouse' || n.text === 'Crazy Bughouse'), 30_000);
-    const issues = [...crashIssues(picker), ...textIssues(picker, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`)];
-    for (const chip of ['4 Player Chess', '4 Player Giveaway', 'Chaturaji', '3 Player Chess', 'Crazy Bughouse']) {
-      if (!picker.some((n) => n.desc === chip || n.text === chip)) issues.push(`the chip "${chip}" is not on the Quick Match screen`);
-    }
+    await dev.waitFor('the Quick Match picker', (list) => findNodes(list, { text: 'Play Online' }).length > 0 && findNodes(list, { label: 'Classic' }).length > 0, 30_000);
     await dev.snapshot('quick-match-chips');
-    // the controls: scroll down to Daily and No time limit
-    let daily = null;
-    // (the whole page scrolls - the chips are inside the scroll view since command #35b; the first run's page scrolled only below the chips, which filled a 360 x 640 phone, and found nothing)
-    for (let i = 0; i < 10 && daily === null; i++) {
-      const list = await dev.dump();
-      daily = list.find((n) => n.desc === 'Daily 1 day' || n.text === 'Daily 1 day') ?? null;
-      if (daily === null) dev.scrollDown();
-    }
-    if (daily === null) issues.push('"Daily 1 day" is not in the Quick Match time-control list');
+    // The whole page scrolls (the chips are inside the scroll view since command #35b): the chips and then Daily are looked for a swipe at a time, never on the first screenful only (command #93b,
+    // lib/chipRow.mjs), and every screenful that was read is judged.
+    const wanted = [...SEAT_GAME_CHIPS, 'Daily 1 day'];
+    const { found, missing, trees } = await readByScrolling(dev, wanted, { sleep });
+    log(`  EVIDENCE online: Quick Match chips and controls: ${placesLine(wanted, found, dev.display)}`);
+    const judged = trees.flatMap((tree) => [...crashIssues(tree), ...textIssues(tree, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`)]);
+    const issues = [...missing.map((label) => `"${label}" is not on the Quick Match screen (the whole page was scrolled)`), ...new Set(judged)];
     await dev.snapshot('quick-match-daily');
     record('online: Quick Match chips and controls', issues);
   });
