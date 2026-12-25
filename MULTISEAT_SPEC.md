@@ -3,7 +3,7 @@
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
 T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89.
 T4 = bots, and premoves against them (section 15), command #90. T5 = the server: engine mirror, rooms, queue, friend rooms, wire (section 16), command #92.
-No online screen yet (T6).**
+T6 = the online screens: queue, friend room, game, spectator, rejoin (section 17), command #93.**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -201,7 +201,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too. Then the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too (done, command #93: section 17). Then the same with 5 and 6 seats.
 
 ## 12. The engine (built in T1)
 
@@ -283,7 +283,7 @@ Any seat of section 14's setup may be a bot (default: you are Red, two 1200 bots
 
 ## 16. The server (built in T5)
 
-USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. This section says what is the same and lists every difference; for the rest FOUR_PLAYER_ONLINE_SPEC.md holds. No screen uses it yet (T6).
+USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. This section says what is the same and lists every difference; for the rest FOUR_PLAYER_ONLINE_SPEC.md holds. The app's side is section 17.
 
 - **Engine.** The server plays the app's own files, copied by `npm run sync:multiseat` in the backend from `src/logic/multiSeat/MIRRORED_TO_BACKEND.json` (geometry, state, moves, game, bot, and the wire contract); its
   CI fails when a copy is old. The server alone judges moves, results and clocks.
@@ -298,3 +298,24 @@ USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. Thi
   no seat is put out; after 45 s of that the game ends with no winner. Daily controls have no such countdown: their clock decides. A player who is out can still rejoin, to watch.
 - **Not saved, not rated**, as 4 Player Online (its spec, C1): rooms live in the server's memory and a restart ends them. A result is kept 5 minutes for a player who comes back late.
 - **Proof** (backend): `npm run test:multiseat` (mirror, whole games in lockstep with the app's engine, rooms, clocks, grace, bots, lobby; fake timers) and `npm run test:multiseatHandlers` (real sockets). App: `multiSeatWire.test.ts`.
+
+## 17. The online screens (built in T6)
+
+As section 16: the 4 Player pattern, with every difference listed. No server change.
+
+- **Ways in.** The chip "3 Player Chess" in Quick Match and in Challenge Friend, right before the 4 Player chips (by number of players, command #93b). The code field of Challenge Friend finds a 3 Player room too (`friendCodeJoin.ts`). Running games are in the Watch list.
+- **Queue** (`MultiSeatMatchmakingScreen`): "2 of 3 players". It says that bots do not fill it.
+- **Friend room**: the 4 Player screen itself (`FourPlayerRoomScreen`) with a table of `multi_room_*` events and three seats. As in 4 Player the host needs at least one friend before Start, and a bot takes a seat that is still empty;
+  its level is the server's (1200), there is nothing to choose.
+- **Game** (`MultiSeatOnlineGameScreen`): the board, the seat cards, the move list and the result card of the local game. My seat is always at the bottom. The clocks are the server's.
+  - *My move* is drawn at once beside the server's position (`pending`) and dropped when the server refuses it. An answer that does not come in 6 s takes it back and reads the room again.
+  - *Order*: `seq` goes up by one; a gap asks for the whole room once.
+  - *Premoves and arrows* as against bots (section 15): one premove, played when my turn comes, cancelled with a sentence when it is no longer legal.
+  - *Resign* waits for a connection that holds the seat and is sent again until the server has it (the server counts it once).
+  - *A player who is away*: "offline · 32s" on the card and above the board. A seat that is out turns grey, with the reason. There are no draw offers: 4 Player has none.
+  - *Names*: a word too long for a card ends with "…" (`shortenWords`); the line above the board and the accessibility label have the whole name.
+- **Spectator**: the same screen without a seat: no moves, three clocks, Rotate, the chat read-only.
+- **Rejoin**: `activeGame` keeps the room and the seat's token (kind `threePlayer`). After a restart nothing can be played until the server answers `multi_rejoin`; position and clocks are then the server's, and the move list and the
+  captured pieces are replayed from its moves. LIMIT: the moves do not say when somebody resigned out of turn, so after a rejoin that line may stand a little later in the list.
+- **Files**: `multiSeatOnline.ts` (the view, pure), `multiSeatOnlineSession.ts` (when to send what), `multiSeatOnlineUi.ts` (sentences), `useMultiSeatOnlineGame.ts` (the hook).
+- **Proof**: TESTING.md section 64.

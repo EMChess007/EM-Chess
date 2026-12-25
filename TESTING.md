@@ -2168,9 +2168,22 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 ## 63. Command #92: the 3 Player Chess server (branch `paired/three-player-chess`, both repos)
 
 - App side: `npx vitest run --project logic multiSeatWire` = the wire contract (event names and variant as literals, every validator) and the list the backend copies (each file exists and imports only what is copied too).
-  `multiSeatWiring` pins that nothing the app runs imports the contract before the online screens (T6).
+  `multiSeatWiring` pins which files use the contract (since command #93: the online ones, never the local game).
 - After a change in `src/logic/multiSeat/` or `multiSeatWire.ts`: the bot bundle (section 60) AND, in `backend/`, `npm run sync:multiseat`; both have a `--check`.
 - The server's own tests: the backend's TESTING.md section 46. What the server does: MULTISEAT_SPEC.md section 16.
+
+## 64. Command #93: 3 Player Chess online, the screens (branch `paired/three-player-online`, app only)
+
+- `src/test/fakeMultiRoom.ts` is the server of these tests: the real engine behind the wire contract. `npx vitest run --project logic multiSeatOnline` = the view (late, doubled, lost, broken messages) and the session (reject, silence,
+  resignation sent again, rejoin); `npx vitest run --project dom multiSeatOnline` = the screens (entry, queue, friend room, game, premove, spectator, rejoin). The room screen is shared with 4 Player: run `fourPlayer` too after a change there.
+- **Online screens in the device matrix.** A screen with a `server` key (`android-matrix-screens.mjs`) gets a scripted server inside the browser (`android-matrix-fake-server.mjs`, through Playwright's `routeWebSocket`): no backend, no
+  account. `androidMatrixFakeServer.test.ts` checks its messages with the app's own validators and engine. Names there are long on purpose: they found names cut in two on the seat cards and in the friend room.
+  In a cloud session: `E2E_BROWSER_PATH=/opt/pw-browsers/chromium node scripts/browser/android-matrix.mjs --profile mini --sheets --screens online-three-player-game --out <dir>`.
+- **Phone** (`threePlayerOnline` in `scripts/android/e2e.mjs`): the phone opens a room, `backend.sh three-friend <code>` starts a friend who plays (`scripts/android/three-player-friend.mjs`), a server bot takes the third seat; one move by
+  touch, kill and relaunch on the phone's turn, the same position, resign. Seats are shuffled: the scenario learns its seat from the beacon (`viewSeat`).
+- **Command #93b: a chip row wraps where the font lets it.** The first run was red in "online: Quick Match chips and controls": the new chip was the last one, on a row of its own below a 360 x 640 window at font scale 1.3, and the
+  scenario read one screenful. The chips are now in the order of the number of players (3, then 4), and the scenario finds every chip by scrolling (`scripts/android/lib/chipRow.mjs`, `androidChipRow.test.ts`) and prints each one's
+  bounds. A scenario that lists what a scrolling page offers uses `readByScrolling`, never one tree. Matrix screens: `online-quick-match`, `online-create-challenge`.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 

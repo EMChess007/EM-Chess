@@ -24,6 +24,9 @@ import ChallengeScreen from './src/screens/ChallengeScreen';
 import DailyPuzzleScreen from './src/screens/DailyPuzzleScreen';
 import DiagnosticLogsScreen from './src/screens/DiagnosticLogsScreen';
 import MultiSeatGameScreen from './src/screens/MultiSeatGameScreen';
+import MultiSeatMatchmakingScreen from './src/screens/MultiSeatMatchmakingScreen';
+import MultiSeatOnlineGameScreen from './src/screens/MultiSeatOnlineGameScreen';
+import type { MultiMatchFoundPayload } from './src/logic/multiSeatWire';
 import MultiSeatPreviewScreen from './src/screens/MultiSeatPreviewScreen';
 import MultiSeatSetupScreen from './src/screens/MultiSeatSetupScreen';
 import { MULTI_SEAT_NAMES } from './src/logic/multiSeatBoardView';
@@ -66,7 +69,7 @@ import type { BugMatchFoundPayload } from './src/logic/bughouse/wire';
 import BughouseSetupScreen from './src/screens/BughouseSetupScreen';
 import FourPlayerGameScreen from './src/screens/FourPlayerGameScreen';
 import FourPlayerMatchmakingScreen from './src/screens/FourPlayerMatchmakingScreen';
-import FourPlayerRoomScreen, { type FourPlayerRoomMode } from './src/screens/FourPlayerRoomScreen';
+import FourPlayerRoomScreen, { type FourPlayerRoomMode, type MultiSeatRoomMode } from './src/screens/FourPlayerRoomScreen';
 import { fourVariantOfGame, isFourSeatGame } from './src/logic/onlineGames';
 import { presetOrCustom } from './src/logic/timeControls';
 import FourPlayerOnlineGameScreen from './src/screens/FourPlayerOnlineGameScreen';
@@ -217,6 +220,11 @@ type Screen =
   | { name: 'threePlayerBotSelect'; setup: MultiSeatSetup; seat: number }
   | { name: 'threePlayerTimeControl'; setup: MultiSeatSetup }
   | { name: 'threePlayerGame'; setup: MultiSeatSetup; timeControl: TimeControl }
+  // Online 3 Player Chess (command #93), as Online 4 Player: Quick Match -> queue -> the game; Challenge a Friend -> a room; spectating.
+  | { name: 'threePlayerMatchmaking'; token: string; timeControl: TimeControl }
+  | { name: 'threePlayerRoom'; token: string; mode: MultiSeatRoomMode }
+  | { name: 'threePlayerOnlineGame'; token: string; match: MultiMatchFoundPayload; timeControl: TimeControl; resume: boolean }
+  | { name: 'threePlayerSpectate'; token: string | null; roomId: string }
   | { name: 'themeSelect' }
   | { name: 'streak' }
   | { name: 'puzzleRush'; themeFilter?: string[] }
@@ -271,6 +279,7 @@ if (__DEV__) {
 /** The game screen that rejoins a saved online game (a restart, or "Return to your game" from the "already playing" refusal: logic/accountBusy.ts). */
 function resumedScreen(game: ActiveOnlineGame, token: string): Screen {
   if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };
+  if (game.kind === 'threePlayer') return { name: 'threePlayerOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };
   return game.kind === 'twoPlayer'
     ? { name: 'onlineGame', token, match: game.match, returnToTournamentId: game.returnToTournamentId, resume: true }
     : { name: 'fourPlayerOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };
@@ -292,6 +301,8 @@ export default function App() {
   const [fourResume, setFourResume] = useState<{ token: string; match: FourMatchFoundPayload; timeControl: TimeControl } | null>(null);
   // The same for an online Bughouse game (W4b): left while the seat was live -> "Return to your game" on the Bughouse card; also persisted for a restart.
   const [bughouseResume, setBughouseResume] = useState<{ token: string; match: BugMatchFoundPayload; timeControl: TimeControl } | null>(null);
+  // The same for online 3 Player Chess (command #93); there an empty seat is OUT after 45 s, no bot takes it.
+  const [threeResume, setThreeResume] = useState<{ token: string; match: MultiMatchFoundPayload; timeControl: TimeControl } | null>(null);
   // Gates the very first render on the persisted Dark/Light preference having actually loaded —
   // without this, every screen mounts once with useAppColors()'s synchronous default ('light',
   // see colorSchemeSettings.ts) and only corrects itself once restoreColorSchemeMode's AsyncStorage
@@ -400,12 +411,14 @@ export default function App() {
       void saveActiveGame({ kind: 'fourPlayer', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });
     } else if (screen.name === 'bughouseOnlineGame') {
       void saveActiveGame({ kind: 'bughouse', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });
+    } else if (screen.name === 'threePlayerOnlineGame') {
+      void saveActiveGame({ kind: 'threePlayer', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });
     }
   }, [screen, authSession]);
   const liveGameRoomId =
-    screen.name === 'onlineGame' || screen.name === 'fourPlayerOnlineGame' || screen.name === 'bughouseOnlineGame'
+    screen.name === 'onlineGame' || screen.name === 'fourPlayerOnlineGame' || screen.name === 'bughouseOnlineGame' || screen.name === 'threePlayerOnlineGame'
       ? screen.match.roomId
-      : (fourResume?.match.roomId ?? bughouseResume?.match.roomId ?? null);
+      : (fourResume?.match.roomId ?? bughouseResume?.match.roomId ?? threeResume?.match.roomId ?? null);
   useEffect(() => {
     if (!liveGameRoomId) return;
     const id = setInterval(() => void touchActiveGame(liveGameRoomId), 20_000);
@@ -495,6 +508,11 @@ export default function App() {
         onFourPlayerResume={
           fourResume && authSession?.token === fourResume.token
             ? () => setScreen({ name: 'fourPlayerOnlineGame', token: fourResume.token, match: fourResume.match, timeControl: fourResume.timeControl, resume: true })
+            : undefined
+        }
+        onThreePlayerResume={
+          threeResume && authSession?.token === threeResume.token
+            ? () => setScreen({ name: 'threePlayerOnlineGame', token: threeResume.token, match: threeResume.match, timeControl: threeResume.timeControl, resume: true })
             : undefined
         }
         onBughouseResume={
@@ -698,6 +716,10 @@ export default function App() {
             setScreen(fourVariant === null ? { name: 'bughouseMatchmaking', token, timeControl } : { name: 'fourPlayerMatchmaking', variant: fourVariant, token, timeControl });
             return;
           }
+          if (game === 'threePlayerChess') {
+            setScreen({ name: 'threePlayerMatchmaking', token, timeControl });
+            return;
+          }
           setScreen({ name: 'matchmaking', token, timeControl, variant: game });
         }}
         onBack={() => setScreen({ name: 'playModeSelect' })}
@@ -777,6 +799,8 @@ export default function App() {
           if (target.kind === 'createBughouse') setScreen({ name: 'bughouseRoom', token, mode: { kind: 'create', timeControl: bughouseTimeControlOf(target.timeControl) } });
           else if (target.kind === 'createFour') setScreen({ name: 'fourPlayerRoom', token, mode: { kind: 'create', variant: target.variant, timeControl: { initialSeconds: target.timeControl.initialSeconds, incrementSeconds: target.timeControl.incrementSeconds } } });
           else if (target.kind === 'joinedBughouse') setScreen({ name: 'bughouseRoom', token, mode: { kind: 'joined', room: target.room } });
+          else if (target.kind === 'createMulti') setScreen({ name: 'threePlayerRoom', token, mode: { kind: 'create', variant: target.variant, timeControl: { initialSeconds: target.timeControl.initialSeconds, incrementSeconds: target.timeControl.incrementSeconds } } });
+          else if (target.kind === 'joinedMulti') setScreen({ name: 'threePlayerRoom', token, mode: { kind: 'joined', room: target.room } });
           else setScreen({ name: 'fourPlayerRoom', token, mode: { kind: 'joined', room: target.room } });
         }}
         onSetupChessPaired={(paired) => setScreen({ name: 'setupChessOnline', token, pairingId: paired.pairingId, color: paired.color })}
@@ -799,11 +823,14 @@ export default function App() {
         }
         onWatchFour={(game) => setScreen({ name: 'fourPlayerSpectate', token, roomId: game.roomId })}
         onWatchBughouse={(game) => setScreen({ name: 'bughouseSpectate', token, roomId: game.roomId })}
+        onWatchThreePlayer={(game) => setScreen({ name: 'threePlayerSpectate', token, roomId: game.roomId })}
         onBack={() => setScreen({ name: 'playModeSelect' })}
       />
     );
   } else if (screen.name === 'bughouseSpectate') {
     content = <BughouseSpectatorScreen key={screen.roomId} authToken={screen.token} roomId={screen.roomId} onExit={() => setScreen({ name: 'spectateList', token: screen.token })} />;
+  } else if (screen.name === 'threePlayerSpectate') {
+    content = <MultiSeatOnlineGameScreen key={screen.roomId} authToken={screen.token} watch={screen.roomId} onExit={() => setScreen({ name: 'spectateList', token: screen.token })} />;
   } else if (screen.name === 'fourPlayerSpectate') {
     content = <FourPlayerSpectatorScreen authToken={screen.token} roomId={screen.roomId} onExit={() => setScreen({ name: 'spectateList', token: screen.token })} />;
   } else if (screen.name === 'spectatorGame') {
@@ -1243,6 +1270,57 @@ export default function App() {
         }}
       />
     );
+  } else if (screen.name === 'threePlayerRoom') {
+    const { token, mode } = screen;
+    content = (
+      <FourPlayerRoomScreen
+        authToken={token}
+        findSavedGame={findSavedGame}
+        mode={mode}
+        onMatchFound={(match: MultiMatchFoundPayload) => {
+          const { initialSeconds, incrementSeconds } = match.timeControl;
+          setThreeResume(null);
+          setScreen({ name: 'threePlayerOnlineGame', token, match, timeControl: presetOrCustom(initialSeconds, incrementSeconds, match.timeControlLabel, `multi-room-${initialSeconds}-${incrementSeconds}`), resume: false });
+        }}
+        onExit={() => setScreen({ name: 'playModeSelect' })}
+      />
+    );
+  } else if (screen.name === 'threePlayerMatchmaking') {
+    const { token, timeControl } = screen;
+    content = (
+      <MultiSeatMatchmakingScreen
+        variant="threePlayer"
+        authToken={token}
+        findSavedGame={findSavedGame}
+        timeControl={timeControl}
+        onMatchFound={(match) => {
+          setThreeResume(null);
+          setScreen({ name: 'threePlayerOnlineGame', token, match, timeControl, resume: false });
+        }}
+        onCancel={() => setScreen({ name: 'playModeSelect' })}
+      />
+    );
+  } else if (screen.name === 'threePlayerOnlineGame') {
+    const { token, match, timeControl, resume } = screen;
+    content = (
+      <MultiSeatOnlineGameScreen
+        key={match.roomId}
+        authToken={token}
+        match={match}
+        resume={resume}
+        onGameEnded={() => void clearActiveGame()}
+        onExit={(resumable, reason) => {
+          if (!resumable && reason !== 'seatTakenOver') void clearActiveGame(); // a taken-over seat's record belongs to the other tab now
+          setThreeResume(resumable ? { token, match, timeControl } : null);
+          setScreen({ name: 'playModeSelect' });
+        }}
+        onPlayAgain={() => {
+          void clearActiveGame();
+          setThreeResume(null);
+          setScreen({ name: 'threePlayerMatchmaking', token, timeControl }); // the same game again
+        }}
+      />
+    );
   } else if (screen.name === 'fourPlayerRoom') {
     const { token, mode } = screen;
     content = (
@@ -1250,7 +1328,7 @@ export default function App() {
         authToken={token}
         findSavedGame={findSavedGame}
         mode={mode}
-        onMatchFound={(match) => {
+        onMatchFound={(match: FourMatchFoundPayload) => {
           setFourResume(null);
           setScreen({
             name: 'fourPlayerOnlineGame',

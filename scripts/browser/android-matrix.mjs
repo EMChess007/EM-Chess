@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { PAGE_CHECKS_SOURCE } from './android-matrix-checks.mjs';
 import { checkPieceColours, evidenceSummary } from './android-matrix-pieces.mjs';
 import { comboId, CRITERIA, fullCombos, GEAR_ZONE, insetSweep, insetsFor, miniCombos, orientationOf, quickCombos, SCREEN_SIZES, viewportFor, FONTS } from './android-matrix-def.mjs';
+import { SERVERS, routeSocket, setAccount } from './android-matrix-fake-server.mjs';
 import { openProgress, progressKey } from './android-matrix-progress.mjs';
 import { defectLines, distinctDefects } from './android-matrix-report.mjs';
 import { SETTLE, settledChecksSource } from './android-matrix-settle.mjs';
@@ -202,6 +203,9 @@ async function openContext(browser, scale, theme) {
   return context;
 }
 
+/** The server of the screen a page shows now (null: none, as every screen that needs no backend). */
+const matrixServer = new WeakMap();
+
 async function navigate(page, cdp, baseUrl, screen) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...NAV_VIEWPORT, deviceScaleFactor: 1, mobile: false });
   // The piece theme is the app's own persisted setting (the key themeSettings.ts writes; on the web AsyncStorage is localStorage). Every screen sets it - the built-in theme included - because
@@ -221,6 +225,11 @@ async function navigate(page, cdp, baseUrl, screen) {
       /* storage blocked: the built-in board is drawn */
     }
   }, screen.boardTheme ?? 'default');
+  // An online screen names its server (command #93): the page's socket is answered by android-matrix-fake-server.mjs.
+  const server = screen.server ? SERVERS[screen.server] : null;
+  if (server === undefined) throw new Error(`the screen ${screen.id} names an unknown server: ${screen.server}`);
+  matrixServer.set(page, server);
+  await setAccount(page, server);
   await page.goto(baseUrl, { waitUntil: 'load' });
   await page.getByText('Play', { exact: true }).first().waitFor({ timeout: 240000 });
   // A screen that needs a fixed position (Bughouse's full pockets, all twelve pieces) names a fixture; the game screen reads it when it opens (src/logic/bughouseFixture.ts: web, dev build only).
@@ -283,6 +292,7 @@ function groupByPage(combos) {
 async function runGroup(browser, baseUrl, group, screens, outerRecord, sheets, progress) {
   const context = await openContext(browser, group.scale, group.theme);
   const page = await context.newPage();
+  await routeSocket(page, () => matrixServer.get(page) ?? null);
   const cdp = await context.newCDPSession(page);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));

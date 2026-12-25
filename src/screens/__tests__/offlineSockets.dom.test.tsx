@@ -204,7 +204,7 @@ describe('Challenge create / join', () => {
     expect(requests).toHaveLength(2); // a refusal about the player ends the search: no room request was sent
   });
 
-  it('Join: ONE code field for every game (command #35) - the code is tried as a challenge, a Crazy Bughouse room, then a 4-seat room, with the 6000 ms deadline on each; a wrong code is the one sentence', async () => {
+  it('Join: ONE code field for every game (command #35) - the code is tried as a challenge, a Crazy Bughouse room, a 4-seat room, then a 3 Player Chess room, with the 6000 ms deadline on each; a wrong code is the one sentence', async () => {
     renderChallenge();
     fireEvent.click(screen.getByText('Join by Code'));
     fireEvent.change(screen.getByPlaceholderText('ABC123'), { target: { value: 'QQQ222' } });
@@ -218,7 +218,10 @@ describe('Challenge create / join', () => {
     expect(last().event).toBe('four_room_join');
     expect(last().ms).toBe(6000);
     await act(async () => last().answer(null, { ok: false, error: 'That code was not found or has expired.' }));
-    expect(requests.map((r) => r.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join']);
+    expect(last().event).toBe('multi_room_join'); // 3 Player Chess (command #93)
+    expect(last().ms).toBe(6000);
+    await act(async () => last().answer(null, { ok: false, error: 'That code was not found or has expired.' }));
+    expect(requests.map((r) => r.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join', 'multi_room_join']);
     expect(screen.getByText('That code was not found or has expired.')).toBeTruthy();
   });
 

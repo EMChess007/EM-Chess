@@ -1,4 +1,5 @@
 import type { GameOverPayload, RejoinAck, RejoinStatePayload } from '../types/multiplayer';
+import type { MultiGameOverPayload, MultiRejoinAck, MultiRejoinState } from './multiSeatWire';
 
 /**
  * What a `rejoin_game` answer means for the Online game screen — kept as a pure function so the three cases can be unit-tested without
@@ -20,4 +21,18 @@ export function classifyRejoinAck(ack: RejoinAck): RejoinOutcome {
   if (!ack.ok) return { kind: 'unavailable', error: ack.error };
   if ('state' in ack) return { kind: 'state', state: ack.state };
   return { kind: 'unavailable', error: 'Unexpected reply from the server.' };
+}
+
+/** The same three cases for a 3 Player Chess room (`multi_rejoin`). `ack` is `undefined` when the answer was not an object at all. */
+export type MultiRejoinOutcome =
+  | { kind: 'state'; state: MultiRejoinState }
+  | { kind: 'finished'; gameOver: MultiGameOverPayload }
+  | { kind: 'unavailable'; error: string };
+
+export function classifyMultiRejoinAck(ack: MultiRejoinAck | undefined): MultiRejoinOutcome {
+  const unexpected: MultiRejoinOutcome = { kind: 'unavailable', error: 'Unexpected reply from the server.' };
+  if (!ack || typeof ack !== 'object') return unexpected;
+  if ('finished' in ack && ack.finished === true) return { kind: 'finished', gameOver: ack.gameOver };
+  if (!ack.ok) return typeof ack.error === 'string' ? { kind: 'unavailable', error: ack.error } : unexpected;
+  return 'state' in ack ? { kind: 'state', state: ack.state } : unexpected;
 }

@@ -5,30 +5,48 @@
 import type { FourFriendRoomView, FourRoomClosedReason } from './fourPlayerRoomWire';
 import { FOUR_ROOM_MAX_MEMBERS } from './fourPlayerRoomWire';
 import { variantTitle } from './fourPlayerVariant';
+import type { FourVariant } from './fourPlayerWire';
+import { multiVariantTitle } from './multiSeatOnlineUi';
+import type { MultiFriendRoomView, MultiVariant } from './multiSeatWire';
+import { shortenWords } from './wordFit';
+
+/** The longest word of a name a seat's line shows whole on a 320 dp window with the largest text Android offers. */
+const ROW_WORD = 16;
+
+/** A friend room of the 4-seat games or of 3 Player Chess (command #93): the same view, the same room screen, another number of seats and other event names. */
+export type SeatRoomVariant = FourVariant | MultiVariant;
+export type SeatRoomView = FourFriendRoomView | MultiFriendRoomView;
+
+export const roomTitle = (variant: SeatRoomVariant): string => (variant === 'threePlayer' ? multiVariantTitle(variant) : variantTitle(variant));
+
+/** The seats of the room's game. (A view without the number is a 4-seat one.) */
+const seatsOf = ({ maxMembers }: { maxMembers?: number }): number => maxMembers ?? FOUR_ROOM_MAX_MEMBERS;
+type Seats = Pick<SeatRoomView, 'members'> & { maxMembers?: number };
 
 /** The host can start once at least one friend is in; bots take every empty seat. */
-export const canStartRoom = (room: Pick<FourFriendRoomView, 'youAre' | 'members'>): boolean => room.youAre === 'host' && room.members.length >= 2;
+export const canStartRoom = (room: Pick<SeatRoomView, 'youAre' | 'members'>): boolean => room.youAre === 'host' && room.members.length >= 2;
 
 /** How many seats the bots will take if the host starts now. */
-export const botSeatsOf = (room: Pick<FourFriendRoomView, 'members'>): number => Math.max(0, FOUR_ROOM_MAX_MEMBERS - room.members.length);
+export const botSeatsOf = (room: Seats): number => Math.max(0, seatsOf(room) - room.members.length);
 
 /** "You are the host" / "You joined Ana's room". */
-export function roomHeadline(room: Pick<FourFriendRoomView, 'youAre' | 'hostName' | 'variant' | 'timeControlLabel'>): string {
-  const game = `${variantTitle(room.variant)} · ${room.timeControlLabel}`;
-  return room.youAre === 'host' ? `${game} - send your code to up to three friends.` : `${game} - you joined ${room.hostName}'s room.`;
+export function roomHeadline(room: Pick<SeatRoomView, 'youAre' | 'hostName' | 'variant' | 'timeControlLabel'> & { maxMembers?: number }): string {
+  const game = `${roomTitle(room.variant)} · ${room.timeControlLabel}`;
+  return room.youAre === 'host' ? `${game} - send your code to up to ${seatsOf(room) === 3 ? 'two' : 'three'} friends.` : `${game} - you joined ${room.hostName}'s room.`;
 }
 
-/** The four seats of the room as lines: the members first ("You (host)", "Ben"), then "Bot" for every empty seat the bots would take. */
-export function roomLines(room: Pick<FourFriendRoomView, 'youAre' | 'members'>, myName?: string): { text: string; bot: boolean }[] {
-  const lines = room.members.map((name, index) => {
-    const mine = (room.youAre === 'host' && index === 0) || (room.youAre === 'friend' && myName !== undefined && name === myName);
+/** The seats of the room as lines: the members first ("You (host)", "Ben"), then "Bot" for every empty seat the bots would take. */
+export function roomLines(room: Pick<SeatRoomView, 'youAre'> & Seats, myName?: string): { text: string; bot: boolean }[] {
+  const lines = room.members.map((member, index) => {
+    const mine = (room.youAre === 'host' && index === 0) || (room.youAre === 'friend' && myName !== undefined && member === myName);
+    const name = shortenWords(member, ROW_WORD);
     return { text: index === 0 ? (mine ? `${name} (you, host)` : `${name} (host)`) : mine ? `${name} (you)` : name, bot: false };
   });
-  for (let i = room.members.length; i < FOUR_ROOM_MAX_MEMBERS; i++) lines.push({ text: 'Bot fills this seat', bot: true });
+  for (let i = 0; i < botSeatsOf(room); i++) lines.push({ text: 'Bot fills this seat', bot: true });
   return lines;
 }
 
-export function startText(room: Pick<FourFriendRoomView, 'members'>): string {
+export function startText(room: Seats): string {
   const bots = botSeatsOf(room);
   return bots === 0 ? 'Start the game' : `Start - ${bots} bot${bots === 1 ? '' : 's'} fill${bots === 1 ? 's' : ''} the empty seat${bots === 1 ? '' : 's'}`;
 }

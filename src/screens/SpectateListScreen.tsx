@@ -11,6 +11,8 @@ import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { buildSpectateRows, describeBughouseGame, describeFourGame, describeTwoPlayerGame, type SpectateRow } from '../logic/fourPlayerOnlineUi';
 import type { BugActiveGameSummary, BugAck } from '../logic/bughouse/wire';
 import type { FourActiveGameSummary, FourAck } from '../logic/fourPlayerWire';
+import { describeMultiGame } from '../logic/multiSeatOnlineUi';
+import type { MultiAck, MultiActiveGameSummary } from '../logic/multiSeatWire';
 import type { ActiveGameSummary, Ack } from '../types/multiplayer';
 
 interface SpectateListScreenProps {
@@ -19,13 +21,15 @@ interface SpectateListScreenProps {
   onWatchFour: (game: FourActiveGameSummary) => void;
   /** Bughouse (W4b): optional so a caller that predates it still renders the list without that section. */
   onWatchBughouse?: (game: BugActiveGameSummary) => void;
+  /** 3 Player Chess (command #93); optional for the same reason. */
+  onWatchThreePlayer?: (game: MultiActiveGameSummary) => void;
   onBack: () => void;
 }
 
 /** A server without 4 Player support never answers `four_list_active_games`; the 4 Player section then simply stays out of the list. */
 const FOUR_LIST_TIMEOUT_MS = 5000;
 
-export default function SpectateListScreen({ authToken, onWatch, onWatchFour, onWatchBughouse, onBack }: SpectateListScreenProps) {
+export default function SpectateListScreen({ authToken, onWatch, onWatchFour, onWatchBughouse, onWatchThreePlayer, onBack }: SpectateListScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [rows, setRows] = useState<SpectateRow[] | null>(null);
@@ -39,18 +43,19 @@ export default function SpectateListScreen({ authToken, onWatch, onWatchFour, on
     setLoading(true);
     setError(null);
     const socket = connectSocket(authToken);
-    let pending = 3;
+    let pending = 4;
     let twoGames: ActiveGameSummary[] | null = null;
     let twoError: string | null = null;
     let fourGames: FourActiveGameSummary[] | null = null;
     let bughouseGames: BugActiveGameSummary[] | null = null;
+    let threeGames: MultiActiveGameSummary[] | null = null;
     let settled = false;
     const settle = () => {
       if (settled || request !== requestRef.current) return;
       settled = true;
       socket.off('connect_error', onConnectError);
-      if (twoGames === null && (fourGames === null || fourGames.length === 0) && (bughouseGames === null || bughouseGames.length === 0)) setError(twoError ?? 'Could not load games.');
-      else setRows(buildSpectateRows(twoGames ?? [], fourGames, bughouseGames));
+      if (twoGames === null && (fourGames === null || fourGames.length === 0) && (bughouseGames === null || bughouseGames.length === 0) && (threeGames === null || threeGames.length === 0)) setError(twoError ?? 'Could not load games.');
+      else setRows(buildSpectateRows(twoGames ?? [], fourGames, bughouseGames, threeGames));
       setLoading(false);
     };
     const finish = () => {
@@ -58,7 +63,7 @@ export default function SpectateListScreen({ authToken, onWatch, onWatchFour, on
       if (pending > 0) return;
       settle();
     };
-    // A server that REFUSES the connection (it is stopped, the address is wrong) says so at once; waiting out the three deadlines (5, 5 and 6 s) before saying it only made the screen slow
+    // A server that REFUSES the connection (it is stopped, the address is wrong) says so at once; waiting out the deadlines (5 and 6 s) before saying it only made the screen slow
     // (found by the Android end-to-end run: 14 s from the tap to "Can't reach the server"). The deadlines stay for a server that accepts and never answers.
     function onConnectError() {
       twoError = twoError ?? SERVER_UNREACHABLE_MESSAGE;
@@ -80,6 +85,11 @@ export default function SpectateListScreen({ authToken, onWatch, onWatchFour, on
     // The Bughouse section, with the same soft failure: a server without it simply leaves the section out.
     socket.timeout(FOUR_LIST_TIMEOUT_MS).emit('bug_list_active_games', {}, (err: unknown, ack?: BugAck<{ games: BugActiveGameSummary[] }>) => {
       if (!err && ack && ack.ok && Array.isArray(ack.games)) bughouseGames = ack.games;
+      finish();
+    });
+    // The 3 Player Chess section (command #93), the same way.
+    socket.timeout(FOUR_LIST_TIMEOUT_MS).emit('multi_list_active_games', {}, (err: unknown, ack?: MultiAck<{ games: MultiActiveGameSummary[] }>) => {
+      if (!err && ack && ack.ok && Array.isArray(ack.games)) threeGames = ack.games;
       finish();
     });
   }, [authToken]);
@@ -146,6 +156,14 @@ export default function SpectateListScreen({ authToken, onWatch, onWatchFour, on
               return (
                 <Pressable style={styles.row} onPress={() => onWatchBughouse?.(item.game)} testID={`spectate-bughouse-${item.game.roomId}`}>
                   <Text style={styles.rowTitle}>{describeBughouseGame(item.game)}</Text>
+                  <Text style={styles.rowMeta}>{item.game.timeControlLabel}</Text>
+                </Pressable>
+              );
+            }
+            if (item.kind === 'threePlayer') {
+              return (
+                <Pressable style={styles.row} onPress={() => onWatchThreePlayer?.(item.game)} testID={`spectate-three-player-${item.game.roomId}`}>
+                  <Text style={styles.rowTitle}>{describeMultiGame(item.game)}</Text>
                   <Text style={styles.rowMeta}>{item.game.timeControlLabel}</Text>
                 </Pressable>
               );
