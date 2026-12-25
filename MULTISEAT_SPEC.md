@@ -2,7 +2,8 @@
 
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
 T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89.
-T4 = bots, and premoves against them (section 15), command #90. No backend, nothing online yet.**
+T4 = bots, and premoves against them (section 15), command #90. T5 = the server: engine mirror, rooms, queue, friend rooms, wire (section 16), command #92.
+No online screen yet (T6).**
 The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -200,7 +201,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T6 online, premoves there too; the backend mirror comes before it. Then the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too. Then the same with 5 and 6 seats.
 
 ## 12. The engine (built in T1)
 
@@ -279,3 +280,21 @@ Any seat of section 14's setup may be a bot (default: you are Red, two 1200 bots
 - **Not saved, not rated**, like the local game. No backend, nothing online.
 - **Proof**: `multiSeatBot`, `multiSeatBotBundle`, `multiSeatBotLine`, `multiSeatSetup`, `multiSeatCells` (`.test.ts`), `multiSeatMixed.dom.test.tsx`, the emulator scenario `threePlayerBots` (large-touch), matrix screens
   `setup-three-player` and `game-three-player-bots`.
+
+## 16. The server (built in T5)
+
+USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. This section says what is the same and lists every difference; for the rest FOUR_PLAYER_ONLINE_SPEC.md holds. No screen uses it yet (T6).
+
+- **Engine.** The server plays the app's own files, copied by `npm run sync:multiseat` in the backend from `src/logic/multiSeat/MIRRORED_TO_BACKEND.json` (geometry, state, moves, game, bot, and the wire contract); its
+  CI fails when a copy is old. The server alone judges moves, results and clocks.
+- **Protocol** (`src/logic/multiSeatWire.ts`): 13 `multi_*` events from the client, 9 from the server, with their validators. The variant is `threePlayer`. A name of its own per family keeps this mode apart from the
+  2-player variants, the 4-seat games and Bughouse; one account has one seat at a time across all of them, in a queue, a room or a game. A move is the engine's text (`0d2-0d4`, `1b2-1b1=Q`); a position is `serializePosition`.
+- **Authority.** The seat is the socket's, never the payload's. A move out of turn, of an eliminated seat or not legal is refused and changes nothing. Seats out of the game and stalemated seats (Q2) are skipped by the engine and
+  cost nobody time. Clocks are three, counted on the server; a fallen flag puts the seat out (grey pieces, Q3).
+- **Queue.** Three humans with the same time control start at once, in shuffled seats. DIFFERENCE: bots never fill it (4 Player fills after 30 s).
+- **Friend room.** A code, up to three members; the host starts, and bots (server-side, "Bot (Amateur)", 1200) take the empty seats, as in 4 Player. No server bot is stronger than 1500, so that one decision stays short on the
+  server's one thread.
+- **Leaving.** Resign puts the seat out; sent twice, it is answered `ok` twice and happens once. A lost connection has 45 s to come back, then the seat is out. DIFFERENCE: no bot takes the seat over. While nobody at all is connected
+  no seat is put out; after 45 s of that the game ends with no winner. Daily controls have no such countdown: their clock decides. A player who is out can still rejoin, to watch.
+- **Not saved, not rated**, as 4 Player Online (its spec, C1): rooms live in the server's memory and a restart ends them. A result is kept 5 minutes for a player who comes back late.
+- **Proof** (backend): `npm run test:multiseat` (mirror, whole games in lockstep with the app's engine, rooms, clocks, grace, bots, lobby; fake timers) and `npm run test:multiseatHandlers` (real sockets). App: `multiSeatWire.test.ts`.

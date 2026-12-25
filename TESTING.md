@@ -2165,6 +2165,13 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 - **The matrix judges the bundle the server gives.** With `CI` set, `expo start` does not watch the files: after a change restart it, or the run judges the old app (it happened here; the marker to look for in the bundle is a string of the change).
 - 3 Player Chess: `npx vitest run --project logic multiSeat`, `npx vitest run --project dom multiSeat`: `multiSeatLocal` = three humans, `multiSeatMixed` = 1 human + 2 bots, 2 humans + 1 bot, and the setup screen. A resignation while a bot thinks makes a new position, so the bot is asked again: a scripted bot needs a second answer.
 
+## 63. Command #92: the 3 Player Chess server (branch `paired/three-player-chess`, both repos)
+
+- App side: `npx vitest run --project logic multiSeatWire` = the wire contract (event names and variant as literals, every validator) and the list the backend copies (each file exists and imports only what is copied too).
+  `multiSeatWiring` pins that nothing the app runs imports the contract before the online screens (T6).
+- After a change in `src/logic/multiSeat/` or `multiSeatWire.ts`: the bot bundle (section 60) AND, in `backend/`, `npm run sync:multiseat`; both have a `--check`.
+- The server's own tests: the backend's TESTING.md section 46. What the server does: MULTISEAT_SPEC.md section 16.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

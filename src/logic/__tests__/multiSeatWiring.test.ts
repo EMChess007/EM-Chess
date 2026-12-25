@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
 
 /**
- * 3 Player Chess is played at ONE DEVICE, by humans and bots in any mix (commands #89 - #91); online is step T6 (MULTISEAT_SPEC.md section 11), so Quick Match, Challenge a Friend, Tournaments and Spectate
- * do not know it. It is a mode of its own, like 4 Player Chess: not a `GameVariant`, so it can be combined with no variant and no picker lists it. Pinned here place by place; the step that
+ * In the APP 3 Player Chess is played at ONE DEVICE, by humans and bots in any mix (commands #89 - #91). The server and the wire contract exist (command #92, multiSeatWire.ts), but the online screens are
+ * step T6 (MULTISEAT_SPEC.md section 11), so Quick Match, Challenge a Friend, Tournaments and Spectate do not know it, and no file of the app uses the contract yet. It is a mode of its own, like 4 Player Chess: not a `GameVariant`, so it can be combined with no variant and no picker lists it. Pinned here place by place; the step that
  * opens a mode changes its line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx.
  */
 const root = path.join(__dirname, '..', '..', '..');
@@ -60,6 +60,11 @@ describe('only the local game and the bots offer it', () => {
   it('the screens and what they are made of reach no server, no saved game and no finished-game record', () => {
     expect(own.length).toBeGreaterThanOrEqual(16);
     for (const file of own) expect(importsOf(file), file).not.toMatch(/\/api\/|socket|activeGame|gamePayload|savedGames|gameHistory|\.\/ChessEngine|chess\.js|\.\/GameScreen/i);
+  });
+
+  it('the online contract waits for T6: nothing the app runs imports it', () => {
+    expect(own).toContain('src/logic/multiSeatWire.ts');
+    for (const file of [...own, 'App.tsx', 'src/api/socket.ts']) expect(importsOf(file), file).not.toMatch(/multiSeatWire'/);
   });
 
   it('one game screen and one setup screen, whoever plays; without a bot no WebView is mounted', () => {

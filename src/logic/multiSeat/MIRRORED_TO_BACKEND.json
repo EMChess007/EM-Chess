@@ -1,0 +1,11 @@
+{
+  "_comment": "The files copied (GENERATED, never hand-edited) into the backend repo by backend/scripts/sync-multiseat.mjs (npm run sync:multiseat), paths relative to src/logic. Every relative import of a listed file must resolve to another listed file or to a file of fourPlayer/MIRRORED_TO_BACKEND.json (sync:fourplayer copies those), and no package may be imported, or the generator refuses to run - so client-only modules can never leak into the server. Entries under multiSeat/ are re-exported, in this order, by the generated backend multiSeat/index.ts; multiSeatWire.ts (the multi_* protocol) is generated next to it as src/game/multiSeatWire.ts. All of these files are our own code: they may go into the backend.",
+  "files": [
+    "multiSeat/geometry.ts",
+    "multiSeat/state.ts",
+    "multiSeat/moves.ts",
+    "multiSeat/game.ts",
+    "multiSeat/bot.ts",
+    "multiSeatWire.ts"
+  ]
+}
