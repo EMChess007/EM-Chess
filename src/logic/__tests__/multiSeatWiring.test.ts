@@ -2,38 +2,40 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
+import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES } from '../onlineGames';
 
 /**
- * In the APP 3 Player Chess is played at ONE DEVICE, by humans and bots in any mix (commands #89 - #91). The server and the wire contract exist (command #92, multiSeatWire.ts), but the online screens are
- * step T6 (MULTISEAT_SPEC.md section 11), so Quick Match, Challenge a Friend, Tournaments and Spectate do not know it, and no file of the app uses the contract yet. It is a mode of its own, like 4 Player Chess: not a `GameVariant`, so it can be combined with no variant and no picker lists it. Pinned here place by place; the step that
- * opens a mode changes its line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx.
+ * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate). It is a mode of its own, like 4 Player Chess:
+ * not a `GameVariant`, so it can be combined with no variant, and the 2-player screens, the bot screens and the tournaments do not know it. Pinned here place by place; the step that opens a mode changes its
+ * line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx, the online screens in multiSeatOnline.dom.test.tsx.
  */
 const root = path.join(__dirname, '..', '..', '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const MULTI_SEAT = /multi-?seat|threePlayer|three-player|3 Player Chess/i;
 
-describe('only the local game and the bots offer it', () => {
+describe('a mode of its own', () => {
   it.each([
-    'src/components/VariantSelector.tsx',
     'src/logic/onlineVariants.ts',
-    'src/logic/onlineGames.ts',
     'src/logic/localOnlyVariants.ts',
-    'src/logic/friendCodeJoin.ts',
-    'src/logic/activeGame.ts',
-    'src/logic/onlineRejoin.ts',
     'src/logic/bots.ts',
     'src/api/socket.ts',
     'src/types/multiplayer.ts',
     'src/screens/BotSelectScreen.tsx',
     'src/screens/BotGameScreen.tsx',
     'src/screens/MatchmakingScreen.tsx',
-    'src/screens/ChallengeScreen.tsx',
     'src/screens/TournamentScreen.tsx',
     'src/screens/SpectatorGameScreen.tsx',
     'src/screens/OnlineGameScreen.tsx',
     'src/screens/LocalGameScreen.tsx',
   ])('%s does not know it', (file) => {
     expect(read(file)).not.toMatch(MULTI_SEAT);
+  });
+
+  it('no 2-player variant is called so: the chip of the online pickers is a seat game beside the 4 Player ones, not a GameVariant', () => {
+    const selector = read('src/components/VariantSelector.tsx');
+    expect(/export type GameVariant =[\s\S]*?;/.exec(selector)![0]).not.toMatch(MULTI_SEAT);
+    expect(MULTI_SEAT_GAMES).toEqual([{ value: 'threePlayerChess', label: '3 Player\nChess' }]);
+    expect(FOUR_SEAT_GAMES.map(({ value }) => value as string)).not.toContain('threePlayerChess');
   });
 
   it('the Play menu has ONE button for it, on the 3 Player Variations card; none in the Online, Bots or Local cards (command #91)', () => {
@@ -45,7 +47,8 @@ describe('only the local game and the bots offer it', () => {
     expect(menu.slice(start)).toContain('testID="three-player-chess-button"');
     const threeCards = menu.slice(menu.indexOf('>Online</Text>'), start);
     expect(threeCards).toContain('>Bots</Text>');
-    expect(threeCards.replace(/\{\/\*[\s\S]*?\*\/\}/g, '')).not.toMatch(MULTI_SEAT);
+    // the Online card names it among the games of its two buttons, as it names the 4 Player ones
+    expect(threeCards.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace('Crazy Bughouse, 3 Player Chess)', '')).not.toMatch(MULTI_SEAT);
     expect(menu).not.toMatch(/onBotThreePlayer|three-player-bots/);
     expect(menu).not.toMatch(/variant="(multiSeat|threePlayer)/);
   });
@@ -57,18 +60,35 @@ describe('only the local game and the bots offer it', () => {
   ];
   const importsOf = (file: string) => read(file).match(/from '[^']+'/g)!.join('\n');
 
-  it('the screens and what they are made of reach no server, no saved game and no finished-game record', () => {
-    expect(own.length).toBeGreaterThanOrEqual(16);
-    for (const file of own) expect(importsOf(file), file).not.toMatch(/\/api\/|socket|activeGame|gamePayload|savedGames|gameHistory|\.\/ChessEngine|chess\.js|\.\/GameScreen/i);
+  const ONLINE = [
+    'src/logic/multiSeatOnlineSession.ts',
+    'src/logic/useMultiSeatOnlineGame.ts',
+    'src/screens/MultiSeatMatchmakingScreen.tsx',
+    'src/screens/MultiSeatOnlineGameScreen.tsx',
+  ];
+
+  it('the local game and what it is made of reach no server; nothing of the mode reaches a finished-game record', () => {
+    expect(own.length).toBeGreaterThanOrEqual(22);
+    expect(own).toEqual(expect.arrayContaining(ONLINE));
+    for (const file of own) {
+      expect(importsOf(file), file).not.toMatch(/gamePayload|savedGames|gameHistory|\.\/ChessEngine|chess\.js|\.\/GameScreen/i);
+      if (!ONLINE.includes(file)) expect(importsOf(file), file).not.toMatch(/\/api\/|socket|activeGame/i);
+    }
   });
 
-  it('the online contract waits for T6: nothing the app runs imports it', () => {
-    expect(own).toContain('src/logic/multiSeatWire.ts');
-    for (const file of [...own, 'App.tsx', 'src/api/socket.ts']) expect(importsOf(file), file).not.toMatch(/multiSeatWire'/);
+  it('the online game is judged by the server alone: no bot, no local clock and no Undo on its screen', () => {
+    for (const file of ONLINE) expect(importsOf(file), file).not.toMatch(/multiSeat\/bot|BotBridge|useMultiSeatBot|playMove|premoveOf/);
+    expect(read('src/screens/MultiSeatOnlineGameScreen.tsx')).not.toMatch(/playLocal|undoLocal|onBot/);
   });
 
-  it('one game screen and one setup screen, whoever plays; without a bot no WebView is mounted', () => {
-    expect(own.filter((file) => file.startsWith('src/screens/')).sort()).toEqual(['src/screens/MultiSeatGameScreen.tsx', 'src/screens/MultiSeatPreviewScreen.tsx', 'src/screens/MultiSeatSetupScreen.tsx']);
+  it('one setup screen and one game screen for each of the two ways to play; without a bot no WebView is mounted', () => {
+    expect(own.filter((file) => file.startsWith('src/screens/')).sort()).toEqual([
+      'src/screens/MultiSeatGameScreen.tsx',
+      'src/screens/MultiSeatMatchmakingScreen.tsx',
+      'src/screens/MultiSeatOnlineGameScreen.tsx',
+      'src/screens/MultiSeatPreviewScreen.tsx',
+      'src/screens/MultiSeatSetupScreen.tsx',
+    ]);
     expect(read('src/screens/MultiSeatGameScreen.tsx')).toContain('{withBots && <MultiSeatBotBridge ref={bridgeRef} />}');
   });
 
@@ -107,7 +127,7 @@ describe('App.tsx', () => {
   });
 
   it('nothing saves or restores a local game of it, exactly as for a local 4 Player game', () => {
-    expect(app).not.toMatch(/saveActiveGame\([^\n]*(threePlayer|multiSeat)/i);
+    expect(app.match(/screen\.name === 'threePlayer\w*'\) \{\n\s*void saveActiveGame/g)).toEqual([expect.stringContaining("'threePlayerOnlineGame'")]);
     expect(read('src/screens/FourPlayerGameScreen.tsx')).not.toContain('saveActiveGame');
   });
 });

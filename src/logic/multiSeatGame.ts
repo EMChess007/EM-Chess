@@ -78,7 +78,8 @@ export function moveLabel(before: MultiSeatState, move: Move, after: MultiSeatSt
   return `${letter}${cellName(move.from)}${move.captured === EMPTY ? '-' : 'x'}${cellName(move.to)}${promotion}${check}`;
 }
 
-function entriesOf(before: MultiSeatState, applied: Applied): LogEntry[] {
+/** What the move list says about one step of the engine (the online game's list is made of the same entries, multiSeatOnline.ts). */
+export function entriesOf(before: MultiSeatState, applied: Applied): LogEntry[] {
   return applied.events.flatMap((event: MultiSeatEvent): LogEntry[] => {
     switch (event.kind) {
       case 'move': {

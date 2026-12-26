@@ -172,6 +172,8 @@ interface MultiSeatBoardProps {
   enableAnnotations?: boolean;
   /** Against bots: the ONE seat this board plays. On another seat's turn its pieces set a premove instead (command #90). Omitted: whoever is to move plays, pass and play. */
   ownSeat?: number;
+  /** Online: false while a move cannot be sent (a spectator, no connection, the last move not answered yet). Nothing can be played; a premove can still be set. */
+  interactive?: boolean;
   /** The queued premove, shown on its two cells, and where a new one goes (it replaces the old one). */
   premove?: MultiSeatPremove | null;
   onPremove?: (premove: MultiSeatPremove) => void;
@@ -184,11 +186,11 @@ interface MultiSeatBoardProps {
  * A diagonal that branches at the centre needs no extra question: every cell is reached by ONE route (multiSeatGeometry.test.ts), so the target cell names the branch. The only moves that
  * share both ends are the four promotions, and the picker asks which.
  */
-export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false, ownSeat, premove = null, onPremove }: MultiSeatBoardProps) {
+export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false, ownSeat, interactive = true, premove = null, onPremove }: MultiSeatBoardProps) {
   const theme = useActiveBoardTheme();
   const { images } = useActivePieceTheme();
   const view = useMemo(() => boardView(state.seats, viewSeat, width), [state.seats, viewSeat, width]);
-  const playing = ownSeat === undefined || state.turn === ownSeat;
+  const playing = interactive && (ownSeat === undefined || state.turn === ownSeat);
   const premoving = ownSeat !== undefined && onPremove !== undefined && canPremove(state, ownSeat);
   const moves = useMemo(() => (playing ? legalMoves(state) : []), [playing, state]);
   const [selection, setSelection] = useState<On<number> | null>(null);

@@ -10,33 +10,65 @@ import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { logDiagnostic } from '../logic/diagnosticLog';
 import { formatRoomCountdown, roomSecondsLeft } from '../logic/bughouseFriendRoomUi';
 import { SERVER_UNREACHABLE_MESSAGE } from '../logic/loadError';
-import type { FourFriendRoomView, FourRoomAck, FourRoomClosedPayload, FourRoomStartAck } from '../logic/fourPlayerRoomWire';
-import { canStartRoom, closedText, inviteText, roomHeadline, roomLines, startText } from '../logic/fourPlayerRoomUi';
-import { variantTitle } from '../logic/fourPlayerVariant';
-import { checkMatchVariant } from '../logic/fourPlayerOnlineUi';
-import type { FourMatchFoundPayload, FourTimeControl, FourVariant } from '../logic/fourPlayerWire';
+import type { FourFriendRoomView, FourRoomClosedPayload, FourRoomStartAck } from '../logic/fourPlayerRoomWire';
+import { canStartRoom, closedText, inviteText, roomHeadline, roomLines, roomTitle, startText, type SeatRoomVariant, type SeatRoomView } from '../logic/fourPlayerRoomUi';
+import { checkMatchVariant, type FourMatchCheck } from '../logic/fourPlayerOnlineUi';
+import type { FourAck, FourMatchFoundPayload, FourTimeControl, FourVariant } from '../logic/fourPlayerWire';
+import { WRONG_MATCH, isMatchOf } from '../logic/multiSeatOnlineUi';
+import type { MultiFriendRoomView, MultiMatchFoundPayload, MultiTimeControl, MultiVariant } from '../logic/multiSeatWire';
 import AccountBusyError from '../components/AccountBusyError';
 import type { FindSavedGame } from '../logic/accountBusy';
 
 /** `joined`: the player is ALREADY in the room (Challenge a Friend's "Join by Code" found it); the screen starts from the view the join answered with. */
 export type FourPlayerRoomMode = { kind: 'create'; variant: FourVariant; timeControl: FourTimeControl } | { kind: 'joined'; room: FourFriendRoomView };
+/** The same for 3 Player Chess (command #93). */
+export type MultiSeatRoomMode = { kind: 'create'; variant: MultiVariant; timeControl: MultiTimeControl } | { kind: 'joined'; room: MultiFriendRoomView };
 
-interface FourPlayerRoomScreenProps {
+/** `onMatchFound`: the game began (the host started it): the same hand-off as the queue's. */
+type RoomGame = { mode: FourPlayerRoomMode; onMatchFound: (match: FourMatchFoundPayload) => void } | { mode: MultiSeatRoomMode; onMatchFound: (match: MultiMatchFoundPayload) => void };
+type SeatMatch = FourMatchFoundPayload | MultiMatchFoundPayload;
+
+type FourPlayerRoomScreenProps = RoomGame & {
   authToken: string;
-  mode: FourPlayerRoomMode;
-  /** The game began (the host started it): the same hand-off as the queue's. */
-  onMatchFound: (match: FourMatchFoundPayload) => void;
   /** Back to the Play menu (after leaving or closing the room). */
   onExit: () => void;
   /** This device's rejoin for "already playing a game on another device" (logic/accountBusy.ts); App.tsx gives it (command #70c). */
   findSavedGame?: FindSavedGame;
-}
+};
+
+/** The two families of rooms have one protocol under two sets of names (multiSeatWire.ts). */
+const FOUR_EVENTS = {
+  create: 'four_room_create',
+  start: 'four_room_start',
+  leave: 'four_room_leave',
+  update: 'four_room_update',
+  closed: 'four_room_closed',
+  found: 'four_match_found',
+  resign: 'four_resign',
+  tag: '[FourRoom]',
+} as const;
+const MULTI_EVENTS = {
+  create: 'multi_room_create',
+  start: 'multi_room_start',
+  leave: 'multi_room_leave',
+  update: 'multi_room_update',
+  closed: 'multi_room_closed',
+  found: 'multi_match_found',
+  resign: 'multi_resign',
+  tag: '[MultiRoom]',
+} as const;
+
+const checkMatch = (variant: SeatRoomVariant, match: SeatMatch): FourMatchCheck => {
+  if (variant !== 'threePlayer') return checkMatchVariant(variant, match as FourMatchFoundPayload);
+  return isMatchOf(variant, match as MultiMatchFoundPayload) ? { ok: true } : { ok: false, error: WRONG_MATCH };
+};
 
 type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; text: string };
 
 /**
- * 4-SEAT FRIEND ROOMS (command #35): one screen for the room of 4 Player Chess, 4 Player Giveaway and Chaturaji, seen by the host ("Challenge a Friend" > Create Challenge) and by a friend (who entered the
- * code in "Join by Code" - that screen joined already and hands the room over). The host sees the 6-character code with Copy and Share, the four seats (the friends, then "Bot fills this seat" for
+ * FRIEND ROOMS of the 4-seat games (command #35) and of 3 Player Chess (command #93): one screen for the room of 4 Player Chess, 4 Player Giveaway, Chaturaji and 3 Player Chess, seen by the host
+ * ("Challenge a Friend" > Create Challenge) and by a friend (who entered the
+ * code in "Join by Code" - that screen joined already and hands the room over). The host sees the 6-character code with Copy and Share, the seats (the friends, then "Bot fills this seat" for
  * every empty one), the countdown of the code's life, Start (needs one friend; the bots take the empty seats and the game begins at once) and Close room. A friend sees the same seats, the
  * countdown, "Waiting for the host to start" and Leave. The server owns every rule (backend friendRooms.ts); this screen sends create / start / leave and shows the room the server last described.
  *
@@ -46,7 +78,7 @@ type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; t
 export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, onExit, findSavedGame }: FourPlayerRoomScreenProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
-  const [view, setView] = useState<{ room: FourFriendRoomView; receivedAt: number } | null>(() => (mode.kind === 'joined' ? { room: mode.room, receivedAt: Date.now() } : null));
+  const [view, setView] = useState<{ room: SeatRoomView; receivedAt: number } | null>(() => (mode.kind === 'joined' ? { room: mode.room, receivedAt: Date.now() } : null));
   const [closed, setClosed] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -54,21 +86,24 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
   const [now, setNow] = useState(() => Date.now());
   // Leaving the room is sent on unmount unless the game began or the player already left on purpose.
   const inRoomRef = useRef(mode.kind === 'joined');
-  const variantRef = useRef<FourVariant>(mode.kind === 'joined' ? mode.room.variant : mode.variant);
-  const matchRef = useRef(onMatchFound);
-  matchRef.current = onMatchFound;
+  // The game is fixed for the screen's lifetime.
+  const variant: SeatRoomVariant = mode.kind === 'joined' ? mode.room.variant : mode.variant;
+  const events = variant === 'threePlayer' ? MULTI_EVENTS : FOUR_EVENTS;
+  // `checkMatch` has proved whose match it is before this is called
+  const matchRef = useRef(onMatchFound as (match: SeatMatch) => void);
+  matchRef.current = onMatchFound as (match: SeatMatch) => void;
 
   const socketOf = useCallback(() => connectSocket(authToken), [authToken]);
 
   const create = useCallback(() => {
     if (mode.kind !== 'create') return;
     setFailure(null);
-    emitWithin<FourRoomAck>(socketOf(), 'four_room_create', { variant: mode.variant, timeControl: mode.timeControl }, (result) => {
+    emitWithin<FourAck<{ room: SeatRoomView }>>(socketOf(), events.create, { variant: mode.variant, timeControl: mode.timeControl }, (result) => {
       if (result.unreachable) {
-        logDiagnostic("[FourRoom] four_room_create was not answered; the room screen shows \"Can't reach the server\".");
+        logDiagnostic(`${events.tag} ${events.create} was not answered; the room screen shows "Can't reach the server".`);
         setFailure({ kind: 'unreachable', retry: create });
       } else if (!result.ack.ok) {
-        logDiagnostic('[FourRoom] four_room_create refused.');
+        logDiagnostic(`${events.tag} ${events.create} refused.`);
         setFailure({ kind: 'refused', text: result.ack.error });
       } else {
         inRoomRef.current = true;
@@ -80,17 +115,17 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
 
   useEffect(() => {
     const socket = socketOf();
-    const onUpdate = (room: FourFriendRoomView) => setView({ room, receivedAt: Date.now() });
+    const onUpdate = (room: SeatRoomView) => setView({ room, receivedAt: Date.now() });
     const onClosed = (payload: FourRoomClosedPayload) => {
       inRoomRef.current = false;
       setClosed(closedText(payload.reason));
     };
-    const onFound = (payload: FourMatchFoundPayload) => {
+    const onFound = (payload: SeatMatch) => {
       inRoomRef.current = false; // the room is consumed by the game
-      const check = checkMatchVariant(variantRef.current, payload);
+      const check = checkMatch(variant, payload);
       if (!check.ok) {
-        logDiagnostic('[FourRoom] four_match_found was for another game.');
-        socket.emit('four_resign', { roomId: payload.roomId });
+        logDiagnostic(`${events.tag} ${events.found} was for another game.`);
+        socket.emit(events.resign, { roomId: payload.roomId });
         setClosed(check.error);
         return;
       }
@@ -101,17 +136,17 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
       inRoomRef.current = false;
       setClosed('The connection was lost, so the room is closed.');
     };
-    socket.on('four_room_update', onUpdate);
-    socket.on('four_room_closed', onClosed);
-    socket.on('four_match_found', onFound);
+    socket.on(events.update, onUpdate);
+    socket.on(events.closed, onClosed);
+    socket.on(events.found, onFound);
     socket.on('disconnect', onDisconnect);
     if (mode.kind === 'create') create();
     return () => {
-      socket.off('four_room_update', onUpdate);
-      socket.off('four_room_closed', onClosed);
-      socket.off('four_match_found', onFound);
+      socket.off(events.update, onUpdate);
+      socket.off(events.closed, onClosed);
+      socket.off(events.found, onFound);
       socket.off('disconnect', onDisconnect);
-      if (inRoomRef.current) socket.emit('four_room_leave', {});
+      if (inRoomRef.current) socket.emit(events.leave, {});
     };
     // fixed for the screen's lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,24 +160,24 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
 
   const start = () => {
     setNotice(null);
-    emitWithin<FourRoomStartAck>(socketOf(), 'four_room_start', {}, (result) => {
+    emitWithin<FourRoomStartAck>(socketOf(), events.start, {}, (result) => {
       if (result.unreachable) {
-        logDiagnostic("[FourRoom] four_room_start was not answered; the room screen shows \"Can't reach the server\".");
+        logDiagnostic(`${events.tag} ${events.start} was not answered; the room screen shows "Can't reach the server".`);
         setNotice(SERVER_UNREACHABLE_MESSAGE);
       } else if (!result.ack.ok) {
-        logDiagnostic('[FourRoom] four_room_start refused.');
+        logDiagnostic(`${events.tag} ${events.start} refused.`);
         setNotice(result.ack.error);
       }
     });
   };
 
   const leaveRoom = () => {
-    if (inRoomRef.current) socketOf().emit('four_room_leave', {});
+    if (inRoomRef.current) socketOf().emit(events.leave, {});
     inRoomRef.current = false;
     onExit();
   };
 
-  const copyCode = async (room: FourFriendRoomView) => {
+  const copyCode = async (room: SeatRoomView) => {
     try {
       await Clipboard.setStringAsync(room.code);
       setCopied(true);
@@ -152,8 +187,8 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
     }
   };
 
-  const share = async (room: FourFriendRoomView) => {
-    const message = inviteText(room.code, variantTitle(room.variant));
+  const share = async (room: SeatRoomView) => {
+    const message = inviteText(room.code, roomTitle(room.variant));
     if (Platform.OS === 'web') {
       try {
         await Clipboard.setStringAsync(message);

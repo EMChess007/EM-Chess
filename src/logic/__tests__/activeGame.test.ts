@@ -8,6 +8,7 @@ import {
   serializeActiveGame,
   type ActiveOnlineGame,
 } from '../activeGame';
+import { FakeMultiRoom } from '../../test/fakeMultiRoom';
 
 // The online game the player is in survives a page reload / app kill: App.tsx saves it, refreshes a heartbeat, restores it on start and the
 // game screens rejoin the seat with the saved token. Server twin: backend/scripts/test-rejoin-persist.mjs (real sockets, a genuinely new process).
@@ -65,7 +66,22 @@ const bughouse: ActiveOnlineGame = {
   timeControl: { id: 'bullet-1', label: '1 min', initialSeconds: 60, incrementSeconds: 0, category: 'bullet' } as never,
 };
 
+const three: ActiveOnlineGame = {
+  kind: 'threePlayer',
+  userId: 'user-1',
+  match: { ...new FakeMultiRoom().match(2), playerToken: TOKEN },
+  timeControl: { id: 'blitz-5', label: '5 min', initialSeconds: 300, incrementSeconds: 0, category: 'blitz' } as never,
+};
+
 describe('the record', () => {
+  it('a 3 Player Chess game (command #93): round-trips; another variant, two seats, a seat that is not there or no position is no record', () => {
+    expect(parseActiveGame(serializeActiveGame(three))).toEqual(three);
+    for (const broken of [{ variant: 'ffa' }, { seats: three.match.seats.slice(0, 2) }, { seat: 3 }, { position: 5 }]) {
+      expect(parseActiveGame(serializeActiveGame({ ...three, match: { ...three.match, ...broken } } as never)), JSON.stringify(broken)).toBeNull();
+    }
+    expect(parseActiveGame(serializeActiveGame({ ...three, timeControl: null } as never))).toBeNull();
+  });
+
   it('round-trips all three kinds, token included', () => {
     expect(parseActiveGame(serializeActiveGame(two))).toEqual(two);
     expect(parseActiveGame(serializeActiveGame(four))).toEqual(four);
@@ -261,7 +277,13 @@ describe('the wiring', () => {
     expect(app).toContain("void saveActiveGame({ kind: 'fourPlayer', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });");
     expect(app).toContain('setInterval(() => void touchActiveGame(liveGameRoomId), 20_000)');
     // cleared: game over (both kinds), leaving a 2-player game, a 4 Player exit without a live seat, playing again, logout
-    expect(app.match(/onGameEnded=\{\(\) => void clearActiveGame\(\)\}/g)?.length).toBe(3);
+    expect(app.match(/onGameEnded=\{\(\) => void clearActiveGame\(\)\}/g)?.length).toBe(4);
+    // 3 Player Chess (command #93), the same way
+    expect(app).toContain("if (game.kind === 'threePlayer') return { name: 'threePlayerOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };");
+    expect(app).toContain("void saveActiveGame({ kind: 'threePlayer', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });");
+    expect(app).toContain('void clearActiveGame();\n          setThreeResume(null);');
+    expect(app).toContain('setThreeResume(resumable ? { token, match, timeControl } : null);');
+    expect(app).toContain('threeResume && authSession?.token === threeResume.token');
     // Bughouse (W4b): restored, saved, offered as "Return to your game" and forgotten like the other two
     expect(app).toContain("if (game.kind === 'bughouse') return { name: 'bughouseOnlineGame', token, match: game.match, timeControl: game.timeControl, resume: true };");
     expect(app).toContain("void saveActiveGame({ kind: 'bughouse', userId: authSession.user.id, match: screen.match, timeControl: screen.timeControl });");
@@ -271,7 +293,7 @@ describe('the wiring', () => {
     // leaving is a decision: the seat is not kept - except a seat taken over by another tab / device (command #68, seatTakeover.ts)
     expect(app).toContain("if (reason !== 'seatTakenOver') void clearActiveGame();");
     // a Bughouse and a 4 Player exit without a live seat clears it - unless taken over (command #69 added Bughouse to the takeover rule)
-    expect(app.match(/if \(!resumable && reason !== 'seatTakenOver'\) void clearActiveGame\(\);/g)?.length).toBe(2);
+    expect(app.match(/if \(!resumable && reason !== 'seatTakenOver'\) void clearActiveGame\(\);/g)?.length).toBe(3);
     expect(app).toContain('void clearActiveGame();\n          setFourResume(null);');
     expect(app).toContain('const handleLogout = () => {\n    void clearActiveGame();');
   });

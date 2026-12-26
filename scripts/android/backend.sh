@@ -95,6 +95,17 @@ case "${1:-}" in
     echo "[backend] its first lines:"
     head -n 3 "$state/four-friend.log" || true
     ;;
+  three-friend)
+    # command #93: a logged-in FRIEND for the phone's 3 Player Chess room, who plays (scripts/android/three-player-friend.mjs, in THIS repo) and resigns after the phone does.
+    code="${2:?usage: backend.sh three-friend <room code>}"
+    stop_one "$state/three-friend.pid"
+    BACKEND_URL=http://localhost:3000 nohup node ../scripts/android/three-player-friend.mjs "$code" > "$state/three-friend.log" 2>&1 &
+    echo $! > "$state/three-friend.pid"
+    echo "[backend] a 3 Player Chess friend started for the room (pid $(cat "$state/three-friend.pid"))"
+    sleep 4
+    echo "[backend] its first lines:"
+    head -n 3 "$state/three-friend.log" || true
+    ;;
   premove-opponent)
     # command #35b: the scripted 2-player opponent that joins the phone's Classic challenge and makes its premove illegal, twice (backend/scripts/premove-opponent.mjs).
     code="${2:?usage: backend.sh premove-opponent <challenge code>}"
@@ -123,6 +134,7 @@ case "${1:-}" in
   stop)
     stop_one "$state/capablanca-opponent.pid"
     stop_one "$state/premove-opponent.pid"
+    stop_one "$state/three-friend.pid"
     stop_one "$state/four-friend.pid"
     stop_one "$state/friend.pid"
     for n in 1 2 3; do stop_one "$state/buddy$n.pid"; done

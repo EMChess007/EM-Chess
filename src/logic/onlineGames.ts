@@ -22,7 +22,16 @@ export const FOUR_SEAT_GAME_TITLES: Readonly<Record<FourSeatGame, string>> = {
   crazyBughouse: 'Crazy Bughouse',
 };
 
-export const isFourSeatGame = (value: unknown): value is FourSeatGame => typeof value === 'string' && (value as string) in FOUR_SEAT_GAME_TITLES;
+/**
+ * 3 Player Chess (command #93), beside the four: its own engine and its own events (`multi_*`: the queue starts with three people, the friend room fills empty seats with bots). Never a
+ * `FourSeatGame`: nothing of the 4-seat code may take it for one of its variants.
+ */
+export type MultiSeatGame = 'threePlayerChess';
+export const MULTI_SEAT_GAMES: readonly { value: MultiSeatGame; label: string }[] = [{ value: 'threePlayerChess', label: '3 Player\nChess' }];
+/** Every game of the chip row that has its own queue and friend room. */
+export type SeatGame = FourSeatGame | MultiSeatGame;
+
+export const isFourSeatGame =(value: unknown): value is FourSeatGame => typeof value === 'string' && (value as string) in FOUR_SEAT_GAME_TITLES;
 
 /** The 4-seat engine's variant of a game; null for Crazy Bughouse (its own engine). */
 export function fourVariantOfGame(game: FourSeatGame): FourVariant | null {

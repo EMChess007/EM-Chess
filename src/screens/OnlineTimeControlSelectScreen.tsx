@@ -4,14 +4,14 @@ import ScreenHeader from '../components/ScreenHeader';
 import TimeControlSections from '../components/TimeControlSections';
 import VariantSelector, { type GameVariant } from '../components/VariantSelector';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
-import type { FourSeatGame } from '../logic/onlineGames';
+import type { SeatGame } from '../logic/onlineGames';
 import { ONLINE_DAILY_NOTE } from '../logic/timeControls';
 import type { TimeControl } from '../types/timeControl';
 
-type OnlineGame = GameVariant | FourSeatGame;
+type OnlineGame = GameVariant | SeatGame;
 
 interface OnlineTimeControlSelectScreenProps {
-  /** `game` is a 2-player variant or one of the four 4 Player Variations (command #35): App routes the latter to its own queue. */
+  /** `game` is a 2-player variant, one of the four 4 Player Variations (command #35) or 3 Player Chess (command #93): App routes the last two kinds to their own queues. */
   onSelect: (timeControl: TimeControl, game: OnlineGame) => void;
   onBack: () => void;
 }

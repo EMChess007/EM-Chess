@@ -132,8 +132,8 @@ describe('the Play menu', () => {
     const card = screen.getByTestId('three-player-variations-card');
     expect(within(card).getByText('3 Player Variations')).toBeTruthy();
     expect(within(card).getAllByText('3 Player Chess')).toHaveLength(1);
-    // the only one on the whole menu, so the other cards have none
-    expect(screen.getAllByText(/3 Player Chess/)).toHaveLength(1);
+    // the only one on the whole menu, so the other cards have none (the Online card's sentence names the game: command #93)
+    expect(screen.getAllByText('3 Player Chess')).toHaveLength(1);
     expect(screen.getAllByLabelText(/3 Player Chess/)).toHaveLength(1);
     for (const title of ['Online', 'Bots', 'Local']) expect(card.contains(screen.getByText(title)), title).toBe(false);
     fireEvent.click(within(card).getByLabelText('3 Player Chess'));

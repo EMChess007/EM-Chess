@@ -33,5 +33,15 @@ export function wordScale(widestWord: number, room: number, floor: number = MIN_
   return Math.max(floor, room / widestWord);
 }
 
+/**
+ * A player's name for a narrow place (command #93): a name has no longest length and is often one word, so no size of text fits them all. A word longer than `max` characters ends with "…"; the whole name
+ * stands where there is room for it (the accessibility label, the line under the cards).
+ */
+export const shortenWords = (text: string, max: number): string =>
+  text
+    .split(' ')
+    .map((word) => ([...word].length > max ? `${[...word].slice(0, max - 1).join('')}…` : word))
+    .join(' ');
+
 /** The narrowest a button may get: its words at the smallest size, plus its padding. */
 export const minButtonWidth = (widestWord: number, padding: number, floor: number = MIN_WORD_SCALE): number => (widestWord > 0 ? Math.ceil(widestWord * floor + padding) : 0);

@@ -20,6 +20,32 @@ describe('the emulator driver and the 3-player board', () => {
     }
   });
 
+  it('online the phone may have any seat (command #93): with that seat at the bottom its own e2 and e4 lie where Red\'s do', () => {
+    for (const seat of [0, 1, 2]) {
+      const view = boardView(3, seat, 412);
+      for (const square of ['e2', 'e4']) {
+        const { x, y } = cellCentre({ x1: 0, y1: 0, w: view.width, h: view.height }, `0${square}`);
+        expect(cellAtPoint(view, { x, y }), `${seat}${square}`).toBe(parseCell(`${seat}${square}`, 3));
+      }
+    }
+  });
+
+  it('the online scenario: in the online phase, by the ids and labels the app has, with a friend who plays; a rejoin; its game is ended', () => {
+    const e2e = read('scripts/android/e2e.mjs');
+    expect(e2e).toContain("  await threePlayerOnline(dev);\n  await freshSignedIn(dev, account, 'after the 3 Player Chess room');");
+    expect(read('scripts/android/smoke.mjs')).not.toContain('threePlayerOnline');
+    const scenario = e2e.slice(e2e.indexOf('async function threePlayerOnline(dev)'));
+    const body = scenario.slice(0, scenario.indexOf('\n}\n'));
+    expect(body).toContain("{ label: '3 Player Chess' }, { label: 'Rapid 10 min' }");
+    for (const id of ['four-room-code', 'four-room-start']) {
+      expect(body).toContain(`'${id}'`);
+      expect(read('src/screens/FourPlayerRoomScreen.tsx')).toContain(`testID="${id}"`);
+    }
+    expect(body.indexOf('dev.stop();')).toBeGreaterThan(body.indexOf('const back ='));
+    expect(body).toMatch(/endOnlineGame\(dev, \{ text: 'Resign' \}\)/);
+    expect(read('scripts/android/backend.sh')).toContain('node ../scripts/android/three-player-friend.mjs "$code"');
+  });
+
   it('a cell without a centre is an error, not a touch somewhere', () => {
     expect(() => cellCentre({ x1: 0, y1: 0, w: 100, h: 100 }, '1a1')).toThrow('no centre for cell 1a1');
   });

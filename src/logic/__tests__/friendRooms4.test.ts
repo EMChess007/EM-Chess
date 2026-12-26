@@ -94,7 +94,7 @@ describe('the games of the online chip row', () => {
   });
 });
 
-describe('Join by Code: one field, tried as a challenge, a Crazy Bughouse room and a 4-seat room', () => {
+describe('Join by Code: one field, tried as a challenge, a Crazy Bughouse room, a 4-seat room and a 3 Player Chess room', () => {
   type Sent = { event: string; code: string };
   const run = async (code: string, answers: Record<string, FriendCodeAnswer>) => {
     const sent: Sent[] = [];
@@ -121,10 +121,16 @@ describe('Join by Code: one field, tried as a challenge, a Crazy Bughouse room a
     expect(four.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join']);
   });
 
+  it('a 3 Player Chess room code is found fourth (command #93)', async () => {
+    const three = await run('ABC234', { join_challenge: NOT_FOUND, multi_room_join: { ack: { ok: true, room: { code: 'ABC234', variant: 'threePlayer' } } } });
+    expect(three.result).toEqual({ kind: 'multi', room: { code: 'ABC234', variant: 'threePlayer' } });
+    expect(three.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join', 'multi_room_join']);
+  });
+
   it('a wrong code is ONE sentence, whichever service refused; nothing is sent for what cannot be a room code beyond the challenge', async () => {
     const wrong = await run('ZZZZZZ', {});
     expect(wrong.result).toEqual({ kind: 'refused', error: FRIEND_CODE_NOT_FOUND });
-    expect(wrong.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join']);
+    expect(wrong.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join', 'multi_room_join']);
     const notACode = await run('QQQ111', {});
     expect(notACode.result).toEqual({ kind: 'refused', error: FRIEND_CODE_NOT_FOUND });
     expect(notACode.sent.map((s) => s.event)).toEqual(['join_challenge']); // '1' is not in the alphabet: no room can have it
@@ -137,7 +143,7 @@ describe('Join by Code: one field, tried as a challenge, a Crazy Bughouse room a
     expect(busy.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join']);
     const cooldown = await run('ABC234', { join_challenge: { ack: { ok: false, error: 'Too many wrong codes. Try again in 5 minutes.' } } });
     expect(cooldown.result).toEqual({ kind: 'refused', error: 'Too many wrong codes. Try again in 5 minutes.' });
-    expect(cooldown.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join']); // the other services' limiters are independent
+    expect(cooldown.sent.map((s) => s.event)).toEqual(['join_challenge', 'bug_room_join', 'four_room_join', 'multi_room_join']); // the other services' limiters are independent
   });
 
   it('no answer from any of them is "unreachable" and stops there', async () => {
