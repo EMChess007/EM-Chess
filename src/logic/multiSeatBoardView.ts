@@ -9,11 +9,14 @@
 import { geometryForSeats, rotateCell, type MultiSeatState, type Point, type SeatCount } from './multiSeat';
 import { SEAT_COLORS, SEAT_NAMES } from './fourPlayer';
 
-/** Seat 0, 1, 2, .. (3 players use the first three). The first four are the 4 Player seats' own colours. */
-export const MULTI_SEAT_COLORS: readonly string[] = [...SEAT_COLORS, '#7b1fa2', '#00838f'];
-export const MULTI_SEAT_NAMES: readonly string[] = [...SEAT_NAMES, 'Purple', 'Teal'];
-/** Which half of a two-colour piece theme stands on the seat's disc: the one that contrasts with it (black pieces on Yellow only, as in 4 Player Chess). */
-export const MULTI_SEAT_PIECE_SET: readonly ('w' | 'b')[] = ['w', 'w', 'b', 'w', 'w', 'w'];
+/**
+ * Seat 0, 1, 2, .. (3 players use the first three). The first four are the 4 Player seats' own colours; Purple and Cyan were chosen so that no two of the six come closer to each other than the
+ * four already do, for normal sight and for each kind of colour blindness (multiSeatBoardView.test.ts simulates them; a dark teal was too close to Green and Blue).
+ */
+export const MULTI_SEAT_COLORS: readonly string[] = [...SEAT_COLORS, '#6a1b9a', '#26c6da'];
+export const MULTI_SEAT_NAMES: readonly string[] = [...SEAT_NAMES, 'Purple', 'Cyan'];
+/** Which half of a two-colour piece theme stands on the seat's disc: the one that contrasts with it (black pieces on the light discs, Yellow and Cyan). */
+export const MULTI_SEAT_PIECE_SET: readonly ('w' | 'b')[] = ['w', 'w', 'b', 'w', 'w', 'b'];
 
 export interface CellShape {
   /** The cell's four corners, in order around it. */
@@ -95,9 +98,14 @@ export function cellAtPoint(view: BoardView, point: Point): number {
  */
 export const positionEpoch = (state: Pick<MultiSeatState, 'cells'>): string => state.cells.join();
 
+/** The board's width divided by its height. */
+export function boardRatio(seats: SeatCount): number {
+  const bounds = boundsOf(geometryForSeats(seats).outline);
+  return bounds.width / bounds.height;
+}
+
 /** How wide the board is drawn in a window (dp, without the side insets): all of a portrait window, in landscape as much as the height allows. */
 export function boardWidthFor(seats: SeatCount, windowWidth: number, windowHeight: number): number {
-  const bounds = boundsOf(geometryForSeats(seats).outline);
-  const byHeight = ((windowHeight - CHROME_HEIGHT) * bounds.width) / bounds.height;
+  const byHeight = (windowHeight - CHROME_HEIGHT) * boardRatio(seats);
   return Math.floor(Math.min(windowWidth - 2 * BOARD_MARGIN, Math.max(MIN_LANDSCAPE_WIDTH, byHeight)));
 }

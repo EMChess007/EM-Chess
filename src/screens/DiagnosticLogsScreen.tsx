@@ -14,7 +14,7 @@ interface DiagnosticLogsScreenProps {
   onBack: () => void;
   /** Opens the Piece gallery (command #27d). */
   onOpenPieceGallery: () => void;
-  /** Opens the 3-player board preview (command #88). */
+  /** Opens the preview of the 3, 5 and 6 player boards (commands #88, #94). */
   onOpenMultiSeatPreview: () => void;
 }
 
@@ -88,7 +88,7 @@ export default function DiagnosticLogsScreen({ onBack, onOpenPieceGallery, onOpe
           <Text style={styles.buttonText}>Piece gallery</Text>
         </Pressable>
         <Pressable style={styles.button} onPress={onOpenMultiSeatPreview} testID="open-multi-seat-preview">
-          <Text style={styles.buttonText}>3-player board</Text>
+          <Text style={styles.buttonText}>Multi-player boards</Text>
         </Pressable>
       </View>
       {probing && <TextFitProbe onDone={handleProbeDone} />}

@@ -52,12 +52,16 @@ const describeCaptured = (captured: readonly CapturedPiece[]): string =>
 /**
  * One card per seat (command #89): colour and name, the material it still has on the board, its time, what it is doing (to move, in check, skipped, eliminated and why) and what it has
  * captured, each piece in its owner's colour, grey when the owner was already out. Drawn inside a `NowProvider`; memoized on the game, so only a move re-renders the cards.
+ *
+ * `grid` (the side panel of 5 and 6 players, command #94): three smaller cards to a row, the material beside the time. The frame shows whose turn it is, so "to move" and "waiting" are only spoken.
  */
 function MultiSeatSeatStrip({
   game,
   players,
   online,
+  grid = false,
 }: {
+  grid?: boolean;
   game: SeatGame;
   /** Who plays each seat, against bots ("You", "Club Player") and online. */
   players?: readonly string[];
@@ -69,7 +73,7 @@ function MultiSeatSeatStrip({
   const window = useWindowDimensions();
   const { state, clock, log } = game;
   return (
-    <View style={styles.strip}>
+    <View style={[styles.strip, grid && styles.grid]}>
       {Array.from({ length: state.seats }, (_, seat) => {
         const status = seatStatus(game, seat);
         const out = status.kind === 'eliminated';
@@ -77,21 +81,23 @@ function MultiSeatSeatStrip({
         const material = materialOf(state, seat);
         const captured = capturedBy(log, seat);
         const away = !!online && !out && !state.result && online.seats[seat].kind === 'human' && !online.seats[seat].connected;
+        const materialText = !out && (
+          <Text testID={`seat-material-${seat}`} style={styles.material}>
+            {material}
+          </Text>
+        );
+        const time = clock.enabled && <SeatTime game={game} seat={seat} style={[styles.time, grid && styles.gridTime]} lowStyle={styles.timeLow} />;
         return (
           <View
             key={seat}
             testID={`seat-${seat}`}
             accessibilityLabel={`${MULTI_SEAT_NAMES[seat]}${players ? ` (${players[seat]})` : ''}${away ? ', offline' : ''}, ${seatStatusText(status)}${out ? '' : `, material ${material}`}${captured.length > 0 ? `, captured ${describeCaptured(captured)}` : ''}`}
-            style={[styles.card, current && { borderColor: MULTI_SEAT_COLORS[seat], borderWidth: 2, backgroundColor: colors.background }, out && styles.out]}
+            style={[styles.card, grid && styles.gridCard, current && { borderColor: MULTI_SEAT_COLORS[seat], borderWidth: 2, backgroundColor: colors.background }, out && styles.out]}
           >
             <View style={styles.topRow}>
               <View style={[styles.dot, { backgroundColor: out ? GREY : MULTI_SEAT_COLORS[seat] }]} />
               <Text style={styles.name}>{MULTI_SEAT_NAMES[seat]}</Text>
-              {!out && (
-                <Text testID={`seat-material-${seat}`} style={styles.material}>
-                  {material}
-                </Text>
-              )}
+              {!grid && materialText}
             </View>
             {players && (
               <Text testID={`seat-player-${seat}`} style={styles.player}>
@@ -99,10 +105,19 @@ function MultiSeatSeatStrip({
               </Text>
             )}
             {away && <SeatAway online={online} seat={seat} style={styles.away} />}
-            {clock.enabled && <SeatTime game={game} seat={seat} style={styles.time} lowStyle={styles.timeLow} />}
-            <Text testID={`seat-status-${seat}`} style={[styles.status, status.kind === 'check' && styles.check]}>
-              {seatStatusText(status)}
-            </Text>
+            {grid ? (
+              <View style={styles.timeRow}>
+                {time}
+                {materialText}
+              </View>
+            ) : (
+              time
+            )}
+            {!(grid && (status.kind === 'toMove' || status.kind === 'waiting')) && (
+              <Text testID={`seat-status-${seat}`} style={[styles.status, grid && styles.gridStatus, status.kind === 'check' && styles.check]}>
+                {seatStatusText(status)}
+              </Text>
+            )}
             <View style={styles.captured} testID={`seat-captured-${seat}`}>
               {captured.map(({ piece, grey }, i) => (
                 <View key={i} style={styles.capturedPiece}>
@@ -123,6 +138,11 @@ function createStyles(colors: AppColors) {
   return StyleSheet.create({
     strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 6, alignSelf: 'stretch' },
     card: { flex: 1, gap: 1, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+    grid: { flexWrap: 'wrap', paddingHorizontal: 0 },
+    gridCard: { flexGrow: 1, flexShrink: 1, flexBasis: '30%', gap: 0, paddingVertical: 2, paddingHorizontal: 4 },
+    gridTime: { fontSize: 15 },
+    gridStatus: { fontSize: 10 },
+    timeRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 4 },
     out: { opacity: 0.6 },
     topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 },
     dot: { width: 10, height: 10, borderRadius: 5 },

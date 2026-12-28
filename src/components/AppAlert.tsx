@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable } from './AppPressable';
 import { Text } from './AppText';
@@ -76,7 +76,8 @@ export default function AppAlertHost() {
     // The card keeps clear of the system bars and the display cutout; the dimmed backdrop still covers the whole window.
     <View style={[styles.overlay, { paddingTop: 24 + insets.top, paddingBottom: 24 + insets.bottom, paddingLeft: 24 + insets.left, paddingRight: 24 + insets.right }]}>
       <Pressable style={styles.backdrop} onPress={handleBackdropPress} accessibilityLabel="Dismiss" />
-      <View style={styles.card}>
+      {/* It scrolls when the window is too low for it: seven buttons on a phone held sideways ("Who resigns?" with six players). */}
+      <ScrollView style={styles.card} contentContainerStyle={styles.cardContent} keyboardShouldPersistTaps="always">
         <Text style={styles.title}>{state.title}</Text>
         {state.message ? <Text style={styles.message}>{state.message}</Text> : null}
         <View style={styles.buttonRow}>
@@ -102,7 +103,7 @@ export default function AppAlertHost() {
             </Pressable>
           ))}
         </View>
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -132,8 +133,12 @@ function createStyles(colors: AppColors) {
     card: {
       width: '100%',
       maxWidth: 340,
+      maxHeight: '100%',
+      flexGrow: 0,
       backgroundColor: colors.background,
       borderRadius: 12,
+    },
+    cardContent: {
       padding: 20,
       gap: 8,
     },

@@ -95,15 +95,47 @@ describe('sizes', () => {
     expect(sizes).toEqual([24.3, 24.9, 25.1, 25.1, 24.3, 34.1]);
   });
 
-  it('the smallest cell with 3 players, by window (the matrix wants 19.7), and with 5 and 6 (Q7 is open)', () => {
+  it('the smallest cell with 3 players, by window (the matrix wants 19.7), and with 5 and 6 (why they are played sideways and with zoom: Q7)', () => {
     expect([393, 360, 320].map((width) => Number(smallest(3, width, 800).toFixed(1)))).toEqual([24.3, 22.2, 19.7]);
     expect(Number(smallest(5, 393, 839).toFixed(1))).toBe(14.9);
     expect(Number(smallest(6, 393, 839).toFixed(1))).toBe(13.4);
   });
 });
 
-it('there are six seat colours and names, and only the light one (Yellow) takes the black pieces of a theme', () => {
+it('there are six seat colours and names, and only the light ones (Yellow, Cyan) take the black pieces of a theme', () => {
   expect(new Set(MULTI_SEAT_COLORS).size).toBe(6);
-  expect(MULTI_SEAT_NAMES).toEqual(['Red', 'Blue', 'Yellow', 'Green', 'Purple', 'Teal']);
-  expect(MULTI_SEAT_PIECE_SET).toEqual(['w', 'w', 'b', 'w', 'w', 'w']);
+  expect(MULTI_SEAT_NAMES).toEqual(['Red', 'Blue', 'Yellow', 'Green', 'Purple', 'Cyan']);
+  expect(MULTI_SEAT_PIECE_SET).toEqual(['w', 'w', 'b', 'w', 'w', 'b']);
+});
+
+describe('the six colours for a colour-blind eye (command #94)', () => {
+  /** Machado, Oliveira, Fernandes 2009, severity 1, on linear RGB. */
+  const SIGHT = {
+    normal: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    protan: [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998],
+    deutan: [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.01182, 0.04294, 0.968881],
+    tritan: [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.3039],
+  };
+  const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  /** CIE Lab of the colour as that eye sees it. */
+  function lab(hex: string, m: readonly number[]): number[] {
+    const rgb = [1, 3, 5].map((i) => linear(parseInt(hex.slice(i, i + 2), 16) / 255));
+    const [r, g, b] = [0, 3, 6].map((row) => Math.min(1, Math.max(0, m[row] * rgb[0] + m[row + 1] * rgb[1] + m[row + 2] * rgb[2])));
+    const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883].map((t) =>
+      t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116,
+    );
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  }
+  /** The smallest distance between any two of the colours, for any eye. */
+  const closest = (colours: readonly string[]): number =>
+    Math.min(
+      ...Object.values(SIGHT).flatMap((m) => colours.flatMap((one, i) => colours.slice(0, i).map((other) => Math.hypot(...lab(one, m).map((v, k) => v - lab(other, m)[k]))))),
+    );
+
+  it('no two of the six are closer than the closest two of the 4 Player palette', () => {
+    expect(closest(MULTI_SEAT_COLORS.slice(0, 4))).toBeCloseTo(16.9, 1);
+    expect(closest(MULTI_SEAT_COLORS)).toBeCloseTo(16.9, 1);
+    // what the check is for: the first purple and teal
+    expect(closest([...MULTI_SEAT_COLORS.slice(0, 4), '#7b1fa2', '#00838f'])).toBeLessThan(10);
+  });
 });

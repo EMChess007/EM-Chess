@@ -67,7 +67,7 @@ describe('the preview', () => {
   it('opens from Diagnostics', () => {
     const open = vi.fn();
     render(<DiagnosticLogsScreen onBack={() => undefined} onOpenPieceGallery={() => undefined} onOpenMultiSeatPreview={open} />);
-    fireEvent.click(screen.getByText('3-player board'));
+    fireEvent.click(screen.getByText('Multi-player boards'));
     expect(open).toHaveBeenCalledTimes(1);
   });
 

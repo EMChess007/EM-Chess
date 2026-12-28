@@ -125,19 +125,23 @@ const STUCK = '8/8/8/4,0K,3|8/8/8/4,1K,3|8/1,0Q,6/8/2K,7 1 - - - 0';
 const GREY = '#8f8f8f';
 
 describe('the Play menu', () => {
-  it('one button, on the 3 Player Variations card; none in the Online, Bots or Local card; no login', () => {
-    const onThreePlayer = vi.fn();
-    const props = { authUser: null, onAuthPress: vi.fn(), onThreePlayer } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
+  it('a button for 3, 5 and 6 players, on the Multi Player Variations card; none in the Online, Bots or Local card; no login', () => {
+    const onMultiSeat = vi.fn();
+    const props = { authUser: null, onAuthPress: vi.fn(), onMultiSeat } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
     render(<PlayModeSelectScreen {...props} />);
-    const card = screen.getByTestId('three-player-variations-card');
-    expect(within(card).getByText('3 Player Variations')).toBeTruthy();
-    expect(within(card).getAllByText('3 Player Chess')).toHaveLength(1);
-    // the only one on the whole menu, so the other cards have none (the Online card's sentence names the game: command #93)
-    expect(screen.getAllByText('3 Player Chess')).toHaveLength(1);
-    expect(screen.getAllByLabelText(/3 Player Chess/)).toHaveLength(1);
+    const card = screen.getByTestId('multi-player-variations-card');
+    expect(within(card).getByText('Multi Player Variations')).toBeTruthy();
     for (const title of ['Online', 'Bots', 'Local']) expect(card.contains(screen.getByText(title)), title).toBe(false);
-    fireEvent.click(within(card).getByLabelText('3 Player Chess'));
-    expect(onThreePlayer).toHaveBeenCalledTimes(1);
+    for (const seats of [3, 5, 6]) {
+      const game = `${seats} Player Chess`;
+      expect(within(card).getAllByText(game)).toHaveLength(1);
+      // the only one on the whole menu, so the other cards have none (the Online card's sentence names 3 Player Chess: command #93)
+      expect(screen.getAllByText(game)).toHaveLength(1);
+      expect(screen.getAllByLabelText(new RegExp(game))).toHaveLength(1);
+      fireEvent.click(within(card).getByLabelText(game));
+      expect(onMultiSeat).toHaveBeenLastCalledWith(seats);
+    }
+    expect(onMultiSeat).toHaveBeenCalledTimes(3);
   });
 });
 

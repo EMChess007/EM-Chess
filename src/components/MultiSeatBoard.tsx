@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { Image, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import {
@@ -18,10 +18,13 @@ import {
   typeOf,
   type Move,
   type MultiSeatState,
+  type Point,
 } from '../logic/multiSeat';
 import { addArrow, toggleHighlight, type SquareArrow } from '../logic/fourPlayer';
 import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, MULTI_SEAT_PIECE_SET, boardView, cellAtPoint, positionEpoch, type BoardView, type CellShape } from '../logic/multiSeatBoardView';
 import { canPremove, describePremove, isPromotionPremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
+import { gestureCamera, isZoomed, type BoardCamera } from '../logic/multiSeatZoom';
+import type { BoardZoom } from '../logic/useBoardZoom';
 import { useActiveBoardTheme, useActivePieceTheme } from '../logic/themeHooks';
 import type { PieceImageMap } from '../types/theme';
 import { ArrowShape, END_INSET_RATIO, HIGHLIGHT_COLOR } from './BoardAnnotations';
@@ -47,7 +50,13 @@ const CHECK_COLOR = '#e53935';
 /** A dragged piece is drawn larger, and above the finger that would hide it. */
 const DRAG_SCALE = 2;
 const DRAG_LIFT = 30;
+/** .. but on a zoomed board, whose pieces are large already, only a little. */
+const MIN_DRAG_SCALE = 1.2;
 const MIN_PICKER_BUTTON = 56;
+/** A board that cannot be zoomed: all of it, at its own place. */
+const NO_ZOOM: BoardCamera = { scale: 1, x: 0, y: 0 };
+/** Tells the Android device matrix that a cell outside this frame is reached by panning (scripts/browser/android-matrix-checks.mjs). */
+const matrixPannable = { dataSet: { matrixPannable: '1' } } as object;
 
 const pointsText = (shape: CellShape): string => shape.points.map((p) => `${p.x},${p.y}`).join(' ');
 /** react-native-web renders `dataSet` as data-* attributes (a phone ignores it): the tests read which piece, of which seat, a drawn piece is. */
@@ -163,8 +172,10 @@ interface MultiSeatBoardProps {
   state: MultiSeatState;
   /** The seat drawn at the bottom. */
   viewSeat: number;
-  /** The board's width in dp (`boardWidthFor`); the height follows from its shape. */
+  /** The whole board's width in dp (`boardWidthFor`, or `zoom.area.fit.width`); the height follows from its shape. */
   width: number;
+  /** The boards of 5 and 6 (command #94): seen through the frame of this zoom, which two fingers, and one on a zoomed board, move. Omitted: the whole board, as for 3 players. */
+  zoom?: BoardZoom;
   lastMove: Move | null;
   /** A legal move of the seat to move. */
   onMove: (move: Move) => void;
@@ -180,16 +191,25 @@ interface MultiSeatBoardProps {
 }
 
 /**
- * The board of 3 (later 5 / 6) players on fused half-boards (command #88, MULTISEAT_SPEC.md section 13). Drawn and hit-tested from the same polygons (logic/multiSeatBoardView.ts);
+ * The board of 3, 5 or 6 players on fused half-boards (command #88, MULTISEAT_SPEC.md section 13). Drawn and hit-tested from the same polygons (logic/multiSeatBoardView.ts);
  * turned so that `viewSeat` is at the bottom, pieces always upright. The seat to move plays by tap-select + tap-target or by dragging.
  *
  * A diagonal that branches at the centre needs no extra question: every cell is reached by ONE route (multiSeatGeometry.test.ts), so the target cell names the branch. The only moves that
  * share both ends are the four promotions, and the picker asks which.
+ *
+ * ZOOM: the board is laid out at the camera's scale and shifted behind its frame, so it stays sharp and a finger is tested against the polygons it sees. Only while fingers move the camera is the
+ * laid-out board stretched by a transform; it is laid out anew when they are lifted. Fingers, the dragged piece and the arrow's end are in the FRAME's coordinates.
  */
-export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMove, enableAnnotations = false, ownSeat, interactive = true, premove = null, onPremove }: MultiSeatBoardProps) {
+export default function MultiSeatBoard({ state, viewSeat, width, zoom, lastMove, onMove, enableAnnotations = false, ownSeat, interactive = true, premove = null, onPremove }: MultiSeatBoardProps) {
   const theme = useActiveBoardTheme();
   const { images } = useActivePieceTheme();
-  const view = useMemo(() => boardView(state.seats, viewSeat, width), [state.seats, viewSeat, width]);
+  const camera = zoom?.camera ?? NO_ZOOM;
+  const view = useMemo(() => boardView(state.seats, viewSeat, width * camera.scale), [state.seats, viewSeat, width, camera.scale]);
+  const frame = zoom?.area.frame ?? view;
+  /** Where the fingers have brought the camera since they went down. The ref is read when they are lifted, which can come before a render. */
+  const [liveCamera, setLiveCamera] = useState<BoardCamera | null>(null);
+  const liveCameraRef = useRef<BoardCamera | null>(null);
+  const onBoard = (point: Point): Point => ({ x: point.x - camera.x, y: point.y - camera.y });
   const playing = interactive && (ownSeat === undefined || state.turn === ownSeat);
   const premoving = ownSeat !== undefined && onPremove !== undefined && canPremove(state, ownSeat);
   const moves = useMemo(() => (playing ? legalMoves(state) : []), [playing, state]);
@@ -261,7 +281,8 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
   });
 
   const { surfaceRef, surfaceProps, drag, liveArrow } = useCellTouches({
-    cellAt: (point) => cellAtPoint(view, point),
+    // What lies outside the frame cannot be seen, so it cannot be touched (a drag may end there).
+    cellAt: (point) => (point.x < 0 || point.y < 0 || point.x > frame.width || point.y > frame.height ? -1 : cellAtPoint(view, onBoard(point))),
     canDrag: (cell) => (premoving ? isOwn(cell) : canMove(cell)),
     onTap: tap,
     onDragStart: select,
@@ -269,6 +290,18 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
     marks: enableAnnotations
       ? { onArrow: (from, to) => setArrows((prev) => addArrow(prev, from, to)), onHighlight: (cell) => setHighlights((prev) => toggleHighlight(prev, cell)) }
       : undefined,
+    camera: zoom && {
+      pans: isZoomed(camera),
+      onGesture: (from, to) => {
+        liveCameraRef.current = gestureCamera(zoom.area, camera, from, to);
+        setLiveCamera(liveCameraRef.current);
+      },
+      onGestureEnd: () => {
+        if (liveCameraRef.current) zoom.setCamera(liveCameraRef.current);
+        liveCameraRef.current = null;
+        setLiveCamera(null);
+      },
+    },
   });
 
   const fills = useMemo(
@@ -290,8 +323,17 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
 
   const canDropOn = (cell: number): boolean => (premoving ? cell >= 0 && !isOwn(cell) : targets.has(cell));
   const over = drag && canDropOn(drag.over) ? view.cells[drag.over] : null;
-  const held = drag ? view.cells[drag.from].radius * 2 * DRAG_SCALE : 0;
-  const pickerButton = Math.max(MIN_PICKER_BUTTON, view.width / 7);
+  const held = drag ? view.cells[drag.from].radius * 2 * Math.max(MIN_DRAG_SCALE, DRAG_SCALE / camera.scale) : 0;
+  const pickerButton = Math.max(MIN_PICKER_BUTTON, width / 7);
+  const stretch = liveCamera ? liveCamera.scale / camera.scale : 1;
+  // A transform works about the middle of the view, a camera from its corner.
+  const moving = liveCamera && {
+    transform: [
+      { translateX: liveCamera.x - camera.x + ((stretch - 1) * view.width) / 2 },
+      { translateY: liveCamera.y - camera.y + ((stretch - 1) * view.height) / 2 },
+      { scale: stretch },
+    ],
+  };
   // A phone reports a touch in the frame of the view it landed on, so there one view covers everything drawn. A browser measures the board itself, and needs no cover.
   const cover = Platform.OS !== 'web';
   const E2eProbe = getE2eStateProbe();
@@ -299,30 +341,36 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
     <>
       <View
         testID="multi-seat-board"
-        style={[styles.board, { width: view.width, height: view.height }]}
+        style={[styles.board, { width: frame.width, height: frame.height }]}
         {...(cover ? {} : { ref: surfaceRef, ...surfaceProps })}
       >
-        <CellPolygons cells={view.cells} fills={fills} line={theme.darkColor} width={view.width} height={view.height} />
-        {over && (
-          <Svg width={view.width} height={view.height} style={styles.layer} pointerEvents="none">
-            <Polygon points={pointsText(over)} fill={SELECTED_COLOR} stroke="#ffffff" strokeWidth={2} />
-          </Svg>
-        )}
-        {view.cells.map((shape, cell) => (
-          <Cell
-            key={cell}
-            cell={cell}
-            shape={shape}
-            piece={state.cells[cell]}
-            grey={greyAt(cell)}
-            target={targets.get(cell) ?? 0}
-            inCheck={checkedKings.has(cell)}
-            lifted={drag?.from === cell}
-            images={images}
-            onPress={tap}
-          />
-        ))}
-        {(liveArrow || arrows.length > 0 || highlights.length > 0) && <Annotations view={view} arrows={arrows} highlights={highlights} live={liveArrow} />}
+        <View {...(zoom && matrixPannable)} style={[StyleSheet.absoluteFill, zoom && styles.frame]} pointerEvents="box-none">
+          <View testID="multi-seat-content" style={[styles.layer, { left: camera.x, top: camera.y, width: view.width, height: view.height }, moving]}>
+            <CellPolygons cells={view.cells} fills={fills} line={theme.darkColor} width={view.width} height={view.height} />
+            {over && (
+              <Svg width={view.width} height={view.height} style={styles.layer} pointerEvents="none">
+                <Polygon points={pointsText(over)} fill={SELECTED_COLOR} stroke="#ffffff" strokeWidth={2} />
+              </Svg>
+            )}
+            {view.cells.map((shape, cell) => (
+              <Cell
+                key={cell}
+                cell={cell}
+                shape={shape}
+                piece={state.cells[cell]}
+                grey={greyAt(cell)}
+                target={targets.get(cell) ?? 0}
+                inCheck={checkedKings.has(cell)}
+                lifted={drag?.from === cell}
+                images={images}
+                onPress={tap}
+              />
+            ))}
+            {(liveArrow || arrows.length > 0 || highlights.length > 0) && (
+              <Annotations view={view} arrows={arrows} highlights={highlights} live={liveArrow && { from: liveArrow.from, at: onBoard(liveArrow.at) }} />
+            )}
+          </View>
+        </View>
         {drag && state.cells[drag.from] !== EMPTY && (
           <View testID="dragged-piece" pointerEvents="none" style={[styles.layer, { left: drag.at.x - held / 2, top: drag.at.y - held / 2 - DRAG_LIFT }]}>
             <SeatPiece piece={state.cells[drag.from]} size={held} grey={false} images={images} />
@@ -335,6 +383,9 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
             channel="board-3p"
             rectOf={surfaceRef}
             state={{
+              seats: state.seats,
+              // Where the board lies, as parts of the touch surface: left, top, width, height. [0, 0, 1, 1] is the whole board in its own frame.
+              box: [camera.x / frame.width, camera.y / frame.height, view.width / frame.width, view.height / frame.height],
               position: serializePosition(state),
               turn: state.turn,
               viewSeat,
@@ -366,6 +417,7 @@ export default function MultiSeatBoard({ state, viewSeat, width, lastMove, onMov
 const styles = StyleSheet.create({
   // The browser's own gestures (scrolling, selecting text) stay off the board; a phone ignores both.
   board: { alignSelf: 'center', touchAction: 'none', userSelect: 'none' } as ViewStyle,
+  frame: { overflow: 'hidden' },
   layer: { position: 'absolute' },
   piece: { alignItems: 'center', justifyContent: 'center' },
   grey: { opacity: 0.6 },

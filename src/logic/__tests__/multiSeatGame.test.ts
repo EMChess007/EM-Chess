@@ -3,7 +3,7 @@ import type { TimeControl } from '../../types/timeControl';
 import { activeSeats, findMove, gameFrom, moveText, parsePosition, startGame, type MultiSeatState } from '../multiSeat';
 import { clockAfterMove, hasFlagged, remainingMs, settleClock, startClock } from '../multiSeatClock';
 import { canUndo, capturedBy, flagIfDue, materialOf, newLocalGame, playLocal, resignLocal, seatStatus, undoLocal, type LocalGame } from '../multiSeatGame';
-import { gameStatusText, resultNote, resultRows, seatStatusText, threePlayerRules } from '../multiSeatUi';
+import { gameStatusText, multiSeatIntro, multiSeatRules, multiSeatTitle, resultNote, resultRows, seatStatusText } from '../multiSeatUi';
 import { positionEpoch } from '../multiSeatBoardView';
 
 /** The local 3-player game without a screen (command #89): clocks, log, Undo, the texts. Every instant is given, no test waits for a clock. */
@@ -192,7 +192,8 @@ describe('time, resigning, Undo', () => {
 
 describe('the rules sheet', () => {
   it('says what MULTISEAT_SPEC.md decides: the order, the centre, both back ranks, grey, the skip, the draws', () => {
-    const text = threePlayerRules().flatMap(({ title, lines }) => [title, ...lines]).join('\n');
+    const text = multiSeatRules(3).flatMap(({ title, lines }) => [title, ...lines]).join('\n');
+    expect(text).not.toContain('zoom');
     for (const said of [
       'Red, Blue, Yellow',
       'last player standing wins',
@@ -206,5 +207,29 @@ describe('the rules sheet', () => {
       'same position three times, 50 rounds',
     ])
       expect(text, said).toContain(said);
+  });
+
+  it.each([
+    [5, ['5 Player Chess', 'Five players, one ten-sided board', 'then Blue, Yellow, Green, Purple.'], ['Five armies', 'Red, Blue, Yellow, Green, Purple.', 'The five halves']],
+    [6, ['6 Player Chess', 'Six players, one twelve-sided board', 'then Blue, Yellow, Green, Purple, Cyan.'], ['Six armies', 'Red, Blue, Yellow, Green, Purple, Cyan.', 'The six halves']],
+  ] as const)('with %i players: the seats by name, every other half and back rank, and the zoom', (seats, intro, rules) => {
+    for (const said of intro) expect([multiSeatTitle(seats), multiSeatIntro(seats)].join('\n'), said).toContain(said);
+    const text = multiSeatRules(seats).flatMap(({ title, lines }) => [title, ...lines]).join('\n');
+    for (const said of [...rules, 'may go on into any other half', 'the back rank of any opponent', 'With three or more players left', 'Pinch with two fingers', 'Fit shows the whole board']) expect(text, said).toContain(said);
+  });
+});
+
+describe('six players: the final table', () => {
+  it('names the place and the order of every seat that went out', () => {
+    let game = newLocalGame(6, UNLIMITED, T0);
+    for (const seat of [2, 4, 0, 5, 1]) game = resignLocal(game, seat, T0);
+    expect(resultRows(game.state).map(({ seat, place, text }) => `${place} ${seat} ${text}`)).toEqual([
+      '1 3 winner',
+      '2 1 eliminated fifth: resigned',
+      '3 5 eliminated fourth: resigned',
+      '4 0 eliminated third: resigned',
+      '5 4 eliminated second: resigned',
+      '6 2 eliminated first: resigned',
+    ]);
   });
 });

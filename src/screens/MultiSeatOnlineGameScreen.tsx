@@ -22,7 +22,7 @@ import { canMove, displayLastMove, displayState, isLiveSeat } from '../logic/mul
 import { RESIGN_WAITING } from '../logic/multiSeatOnlineSession';
 import { LEAVE_TITLE, RESIGN_MESSAGE, departureText, leaveMessage, multiVariantTitle, onlineStatusText, playerNames } from '../logic/multiSeatOnlineUi';
 import { describePremove, resolvePremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
-import { THREE_PLAYER_TITLE, threePlayerRules } from '../logic/multiSeatUi';
+import { THREE_PLAYER_TITLE, multiSeatRules } from '../logic/multiSeatUi';
 import type { MultiMatchFoundPayload } from '../logic/multiSeatWire';
 import { describePremoveCancel } from '../logic/premove';
 import { useMultiSeatOnlineGame } from '../logic/useMultiSeatOnlineGame';
@@ -227,7 +227,7 @@ export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScre
         {chatOpen && <FourPlayerChatPanel messages={chat} onSend={player ? sendChat : undefined} />}
         <MultiSeatResultCard state={state} players={names} />
       </GameScreenBody>
-      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={threePlayerRules()} />
+      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={multiSeatRules(3)} />
     </View>
   );
 }
