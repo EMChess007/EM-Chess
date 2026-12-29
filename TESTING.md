@@ -2190,6 +2190,7 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 - `npx vitest run --project logic multiSeat` = the engine on 5 and 6 seats (`multiSeatFiveSix`), the camera's arithmetic (`multiSeatZoom`), the six colours for a colour-blind eye (`multiSeatBoardView`), the driver's cell centres
   (`multiSeatCells`). `npx vitest run --project dom multiSeatWide` = the setup without bots, the landscape screen, the zoom in a browser and on a phone (`Platform.OS` android: the cover over the board, `locationX`).
 - **A finger in those tests goes where the cell is DRAWN now**: the polygon's corners plus the place of `multi-seat-content` in the frame. A cell outside the frame cannot be touched, so a test that pans must keep its cells in view.
+  Since command #94b it has no label either: `cellOf` finds it again on the whole board.
 - **Device matrix**: `game-five-player`, `game-six-player`, `game-six-player-zoomed` (landscape windows; the lock does nothing in a browser), `setup-…`, `rules-six-player`, `board-…` (the preview). `multiSeatWide` allows cells of 9.6 dp: that is
   the whole board, decision Q7.
 - **Phone** (`multiPlayerLandscape` in `scripts/android/e2e.mjs`, 5 and 6 players): rotation to landscape and back, one move by touch on the whole board, "+", one move on the zoomed board. The beacon's `box` says where the board lies in its

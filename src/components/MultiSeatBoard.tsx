@@ -23,7 +23,7 @@ import {
 import { addArrow, toggleHighlight, type SquareArrow } from '../logic/fourPlayer';
 import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES, MULTI_SEAT_PIECE_SET, boardView, cellAtPoint, positionEpoch, type BoardView, type CellShape } from '../logic/multiSeatBoardView';
 import { canPremove, describePremove, isPromotionPremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
-import { gestureCamera, isZoomed, type BoardCamera } from '../logic/multiSeatZoom';
+import { gestureCamera, inFrame, isZoomed, type BoardCamera } from '../logic/multiSeatZoom';
 import type { BoardZoom } from '../logic/useBoardZoom';
 import { useActiveBoardTheme, useActivePieceTheme } from '../logic/themeHooks';
 import type { PieceImageMap } from '../types/theme';
@@ -110,21 +110,27 @@ interface CellProps {
   inCheck: boolean;
   /** The piece is in the player's hand: only its ghost stays. */
   lifted: boolean;
+  /** Its middle is in the frame of a zoomed board. If not, it is only a picture: no button, no name. */
+  reachable: boolean;
   images: PieceImageMap | undefined;
   /** Screen-reader activation only: touches are handled for the whole board by useCellTouches. */
   onPress: (cell: number) => void;
 }
 
 /** What stands on a cell, inside the cell's inscribed circle: the piece, the check ring, the legal-move dot or ring. Also what a screen reader hears. */
-const Cell = memo(function Cell({ cell, shape, piece, grey, target, inCheck, lifted, images, onPress }: CellProps) {
+const Cell = memo(function Cell({ cell, shape, piece, grey, target, inCheck, lifted, reachable, images, onPress }: CellProps) {
   const size = shape.radius * 2;
   const occupant = piece === EMPTY ? '' : `, ${grey ? 'eliminated ' : ''}${MULTI_SEAT_NAMES[seatOf(piece)]} ${TYPE_NAMES[typeOf(piece)]}`;
   return (
     <View
-      accessible
-      accessibilityRole="button"
-      onAccessibilityTap={() => onPress(cell)}
-      accessibilityLabel={`${cellName(cell)}${occupant}${inCheck ? ', in check' : ''}${target ? ', can move here' : ''}`}
+      {...(reachable
+        ? {
+            accessible: true,
+            accessibilityRole: 'button',
+            onAccessibilityTap: () => onPress(cell),
+            accessibilityLabel: `${cellName(cell)}${occupant}${inCheck ? ', in check' : ''}${target ? ', can move here' : ''}`,
+          }
+        : { importantForAccessibility: 'no-hide-descendants', accessibilityElementsHidden: true })}
       style={[styles.piece, styles.layer, { left: shape.centre.x - shape.radius, top: shape.centre.y - shape.radius, width: size, height: size }, lifted && styles.lifted]}
     >
       {piece !== EMPTY && <SeatPiece piece={piece} size={size} grey={grey} images={images} />}
@@ -362,6 +368,7 @@ export default function MultiSeatBoard({ state, viewSeat, width, zoom, lastMove,
                 target={targets.get(cell) ?? 0}
                 inCheck={checkedKings.has(cell)}
                 lifted={drag?.from === cell}
+                reachable={!zoom || inFrame(frame, camera, shape.centre)}
                 images={images}
                 onPress={tap}
               />

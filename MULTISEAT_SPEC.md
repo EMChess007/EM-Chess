@@ -339,6 +339,8 @@ seats is the length of the setup; nothing else says which game it is.
   - *Two fingers* pinch and pan. The second finger takes over from whatever the first was doing: a drag is given up, nothing is played. A finger left over does nothing until it is lifted.
   - *One finger* on a piece that can move still drags the piece; anywhere else it pans a zoomed board. Held still first it draws an arrow, as everywhere. A tap is a tap at any zoom.
   - *Buttons*: + and - by half as much again, Fit = the whole board. While the lower edge of the board is in view it stays there, so + brings the player at the bottom nearer to their own pieces. The zoom stays while the board turns to the next player; New Game shows the whole board.
+  - *Off the frame* (command #94b): a cell whose middle is not in the frame cannot be touched and is no button for a screen reader; it is only drawn. Every cell can be panned into the frame. The frame stays out of the host's gear
+    corner (CHECKLIST 21): the side panel is under it in landscape, the board begins 64 dp under the status bar in a portrait window.
 - **Cell sizes** on a 740 x 360 phone: 13.0 dp with 5 players, 11.1 with 6 on the whole board; 41.6 and 35.6 at the largest zoom.
 - **The result** lists all places, first to last (section 7, Q5).
 - **Proof**: TESTING.md section 65.

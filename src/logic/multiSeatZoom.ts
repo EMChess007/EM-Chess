@@ -74,6 +74,10 @@ const spread = ([a, b]: readonly Point[]): number => Math.max(1, Math.hypot(a.x 
 export const gestureCamera = (area: ZoomArea, camera: BoardCamera, from: readonly Point[], to: readonly Point[]): BoardCamera =>
   moveCamera(area, camera, from.length === 2 ? spread(to) / spread(from) : 1, middleOf(from), middleOf(to));
 
+/** Is this board point (at the camera's scale) in the frame? A cell whose middle is not can neither be touched nor heard: it is only drawn, for the moment it is panned in (command #94b). */
+export const inFrame = (frame: Size, camera: BoardCamera, { x, y }: Point): boolean =>
+  camera.x + x >= 0 && camera.y + y >= 0 && camera.x + x <= frame.width && camera.y + y <= frame.height;
+
 /**
  * The + and - buttons: about the middle of the frame. While the lower edge of the board is in view (as with the whole board) it stays where it is, so that + brings the player at the bottom nearer to
  * their own pieces, never past them.
@@ -97,11 +101,15 @@ const PANEL_MAX_WIDTH = 360;
 const PANEL_SHARE = 0.34;
 /** In a portrait window (the lock was refused, or it has not turned the screen yet) the board takes at most this much of the height; the panel under it scrolls. */
 const PORTRAIT_BOARD_SHARE = 0.55;
+/** In a portrait window the board is as wide as the window, so it begins below the host's gear button (components/gearReserve.ts, CHECKLIST 21): 64 dp under the status bar. In landscape the side panel is under the gear. */
+const PORTRAIT_FRAME_TOP = 64;
 
 export interface WideLayout {
   readonly landscape: boolean;
   /** The window onto the board. */
   readonly frame: Size;
+  /** The frame's top left corner in the window, dp. */
+  readonly frameAt: Point;
   /** Landscape only; in portrait the panel is as wide as the window. */
   readonly panelWidth: number;
 }
@@ -112,8 +120,18 @@ export function wideLayout(seats: SeatCount, window: Size, insets: { top: number
   const height = window.height - insets.top - insets.bottom;
   if (window.width > window.height) {
     const panelWidth = Math.round(Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, width * PANEL_SHARE)));
-    return { landscape: true, frame: { width: width - panelWidth - ZOOM_BUTTON - 4 * WIDE_MARGIN, height: height - 2 * WIDE_MARGIN }, panelWidth };
+    return {
+      landscape: true,
+      frame: { width: width - panelWidth - ZOOM_BUTTON - 4 * WIDE_MARGIN, height: height - 2 * WIDE_MARGIN },
+      frameAt: { x: insets.left + 2 * WIDE_MARGIN + ZOOM_BUTTON, y: insets.top + WIDE_MARGIN },
+      panelWidth,
+    };
   }
   const across = width - 2 * WIDE_MARGIN;
-  return { landscape: false, frame: { width: across, height: Math.floor(Math.min(across / boardRatio(seats), height * PORTRAIT_BOARD_SHARE)) }, panelWidth: across };
+  return {
+    landscape: false,
+    frame: { width: across, height: Math.floor(Math.min(across / boardRatio(seats), height * PORTRAIT_BOARD_SHARE)) },
+    frameAt: { x: insets.left + WIDE_MARGIN, y: insets.top + PORTRAIT_FRAME_TOP },
+    panelWidth: across,
+  };
 }

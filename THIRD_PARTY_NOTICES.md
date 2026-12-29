@@ -505,7 +505,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | negotiator | 0.6.3 | MIT | production | https://www.npmjs.com/package/negotiator |
 | negotiator | 1.1.0 | MIT | production | https://www.npmjs.com/package/negotiator |
 | node-fetch | 2.7.0 | MIT | production | https://www.npmjs.com/package/node-fetch |
-| node-forge | 1.4.5 | (BSD-3-Clause OR GPL-2.0) | production | https://www.npmjs.com/package/node-forge |
+| node-forge | 1.6.0 | (BSD-3-Clause OR GPL-2.0) | production | https://www.npmjs.com/package/node-forge |
 | node-int64 | 0.4.0 | MIT | production | https://www.npmjs.com/package/node-int64 |
 | node-releases | 2.0.62 | MIT | production | https://www.npmjs.com/package/node-releases |
 | noxcturnal | 0.1.11 | MIT | production | https://www.npmjs.com/package/noxcturnal |

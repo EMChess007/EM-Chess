@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseCell } from '../multiSeat';
 import { boardView, cellAtPoint } from '../multiSeatBoardView';
-import { clampCamera, fitCamera, gestureCamera, isZoomed, maxScale, stepCamera, wideLayout, zoomArea, type BoardCamera } from '../multiSeatZoom';
+import { clampCamera, fitCamera, gestureCamera, inFrame, isZoomed, maxScale, stepCamera, wideLayout, zoomArea, type BoardCamera } from '../multiSeatZoom';
 
 /** THE ZOOM of the 5 and 6 player boards (command #94): the camera's arithmetic, its bounds, and that a finger finds the cell it sees at any zoom. */
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -92,6 +92,23 @@ describe('a finger on a zoomed board', () => {
     }
   });
 
+  it.each([5, 6] as const)('%i seats, the largest zoom: every cell can be panned into the frame, so no piece is out of reach', (seats) => {
+    const zoomed = zoomArea(seats, { width: 404, height: 320 });
+    const scale = maxScale(zoomed);
+    const drawn = boardView(seats, 0, zoomed.fit.width * scale);
+    for (const { centre, radius } of drawn.cells) {
+      const camera = clampCamera(zoomed, { scale, x: 202 - centre.x, y: 160 - centre.y });
+      for (const side of [-1, 1]) expect(inFrame(zoomed.frame, camera, { x: centre.x + side * radius, y: centre.y + side * radius })).toBe(true);
+    }
+  });
+
+  it('in the frame means between its edges, on both axes', () => {
+    const camera: BoardCamera = { scale: 2, x: -100, y: -50 };
+    const seen = (x: number, y: number) => inFrame({ width: 400, height: 300 }, camera, { x, y });
+    expect([seen(100, 50), seen(500, 350), seen(300, 200)]).toEqual([true, true, true]);
+    expect([seen(99, 200), seen(501, 200), seen(300, 49), seen(300, 351)]).toEqual([false, false, false, false]);
+  });
+
   it('one press of + makes the smallest cell of a 740 x 360 phone one and a half times as large, the largest zoom gives at least 35 dp', () => {
     for (const [seats, whole] of [[5, 13], [6, 11.1]] as const) {
       const phone = zoomArea(seats, wideLayout(seats, { width: 740, height: 360 }, { ...NO_INSETS, top: 24 }).frame);
@@ -118,7 +135,22 @@ describe('the layout of the screen', () => {
 
   it('portrait (a refused lock): the board over the width, at most 55 percent of the height', () => {
     const phone = wideLayout(5, { width: 360, height: 740 }, NO_INSETS);
-    expect(phone).toEqual({ landscape: false, frame: { width: 344, height: 327 }, panelWidth: 344 });
+    expect(phone).toEqual({ landscape: false, frame: { width: 344, height: 327 }, frameAt: { x: 8, y: 64 }, panelWidth: 344 });
     expect(wideLayout(6, { width: 700, height: 800 }, NO_INSETS).frame.height).toBe(440);
+  });
+
+  it('the frame stays out of the corner of the host\'s gear button (72 dp wide, 64 dp under the status bar), in both orientations and beside a cutout', () => {
+    for (const seats of [5, 6] as const) {
+      for (const [short, long] of [[320, 640], [320, 658], [360, 740], [411, 914], [800, 1280]]) {
+        for (const [width, height] of [[long, short], [short, long]]) {
+          for (const insets of [NO_INSETS, { top: 24, bottom: 48, left: 0, right: 0 }, { top: 24, bottom: 24, left: 48, right: 48 }]) {
+            const { frame, frameAt } = wideLayout(seats, { width, height }, insets);
+            const clear = frameAt.x + frame.width <= width - insets.right - 72 || frameAt.y >= insets.top + 64;
+            expect(clear, `${seats} seats, ${width}x${height}`).toBe(true);
+            expect(frameAt.x).toBeGreaterThanOrEqual(insets.left + 8);
+          }
+        }
+      }
+    }
   });
 });

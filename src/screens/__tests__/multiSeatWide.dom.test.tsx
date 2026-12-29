@@ -228,6 +228,45 @@ describe.each(['web', 'android'])('the zoom (%s)', (os) => {
     expect(pieceOn('2e4')).toBe('2:p');
   });
 
+  it.each([[5, 800, 360], [6, 800, 360], [6, 360, 740]] as const)(
+    '%i players, %i x %i: zoomed in and panned to every corner, no cell that can be tapped is off the frame or under the gear button; the cells off it are no buttons',
+    (seats, width, height) => {
+      setWindowSize(width, height);
+      show(seats);
+      const landscape = width > height;
+      // The frame in the window: right of the column of zoom buttons (8 + 44 + 8), or below their row and the gear button.
+      const frameAt = landscape ? { x: 60, y: 8 } : { x: 8, y: 64 };
+      if (!landscape) expect(Number(screen.getByTestId('zoom-buttons').style.height.replace('px', '')) + 2 * 8).toBe(64);
+      const board = screen.getByTestId('multi-seat-board').style;
+      const frame = { width: px(board.width), height: px(board.height) };
+      const cells = () => screen.getAllByLabelText(/^\d[a-h][1-4](,|$)/);
+      expect(cells()).toHaveLength(seats * 32);
+      press('Zoom in');
+      press('Zoom in');
+      const reached = new Set<string>();
+      for (const [x, y] of [[0, 0], [1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+        // as + leaves it, then each corner: two fingers side by side pan whatever is under them
+        const from: [At, At] = [{ x: 100, y: 100 }, { x: 160, y: 100 }];
+        pinch(from, from.map((p) => ({ x: p.x + x * 2000, y: p.y + y * 2000 })) as [At, At]);
+        const { left, top } = content();
+        expect(cells().length).toBeLessThan(seats * 32);
+        for (const cell of cells()) {
+          const size = px(cell.style.width);
+          const box = { left: left + px(cell.style.left), top: top + px(cell.style.top) };
+          const middle = { x: box.left + size / 2, y: box.top + size / 2 };
+          expect(middle.x >= 0 && middle.x <= frame.width && middle.y >= 0 && middle.y <= frame.height).toBe(true);
+          // the part of it the frame shows
+          const right = frameAt.x + Math.min(frame.width, box.left + size);
+          const upper = frameAt.y + Math.max(0, box.top);
+          expect(right <= width - 72 || upper >= 64).toBe(true);
+          reached.add(cell.getAttribute('aria-label')!.slice(0, 3));
+        }
+      }
+      // the player at the bottom reaches all of their pieces
+      for (const file of 'abcdefgh') for (const rank of [1, 2]) expect(reached).toContain(`0${file}${rank}`);
+    },
+  );
+
   it('two fingers zoom about their middle, and only stretch the drawn board until they are lifted; then every cell answers where it is drawn', () => {
     show(5);
     const whole = content();
@@ -250,9 +289,10 @@ describe.each(['web', 'android'])('the zoom (%s)', (os) => {
     expect(offered()).toEqual([]);
 
     play('0e2-0e4 1d2-1d3');
-    expect([pieceOn('0e4'), pieceOn('1d3')]).toEqual(['0:p', '1:p']);
     pinch(to, from);
     expect(content().width).toBeCloseTo(whole.width, 6);
+    // (read on the whole board: at twice its size these cells have turned away with their players, off the frame)
+    expect([pieceOn('0e4'), pieceOn('1d3')]).toEqual(['0:p', '1:p']);
   });
 
   it('on a zoomed board a finger on a piece that can move still drags the piece, and a drop off the frame is no move', () => {

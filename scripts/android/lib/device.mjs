@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePng } from './png.mjs';
-import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, visibleWords } from './hierarchy.mjs';
+import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, turnedDisplay, visibleWords } from './hierarchy.mjs';
 import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
 import { ANR_CLOSE_BUTTON, IN_FRONT_PROBE, applyNoErrorDialogs, nextFocusState, waitInFront } from './foreground.mjs';
 import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
@@ -144,7 +144,7 @@ export class Device {
             attempt = -1; // read the tree again, now without the notice
             continue;
           }
-          this.noteGear(this.last.nodes);
+          this.noteGear(this.last.nodes, xml);
           return this.last.nodes;
         }
         lastError = out.slice(0, 200);
@@ -159,13 +159,15 @@ export class Device {
   /**
    * The floating gear button check (command #34; checks.mjs `gearIssues`): EVERY tree this driver reads, on every screen of every scenario and on both phone profiles, is judged for a tappable
    * node of the app inside the gear zone. The findings are collected by node and screen words and reported as ONE check at the end of the run (`gearFindings`, `gearDumps`).
+   * The corner is that of the window as it was turned when the tree was read (command #94b): PR #81 was red for cells in the MIDDLE of a 2400 px wide landscape window, judged as if it were 1080 wide,
+   * and nothing in the real corner of a landscape screen was judged at all.
    */
-  noteGear(nodes) {
+  noteGear(nodes, xml) {
     if (!this.display) return;
     this.gearDumps = (this.gearDumps ?? 0) + 1;
     // (command #71b) a tree of a screen the run has swiped: the controls inside its scroll views are judged where they stand at rest, i.e. in the trees read before the swipe (checks.mjs)
     if (this.scrolledByRun) this.gearScrolledDumps = (this.gearScrolledDumps ?? 0) + 1;
-    const found = gearIssues(nodes, this.display, { scrolledByRun: this.scrolledByRun === true });
+    const found = gearIssues(nodes, turnedDisplay(this.display, xml), { scrolledByRun: this.scrolledByRun === true });
     if (found.length === 0) return;
     this.gearFindings = this.gearFindings ?? new Map();
     const screenWords = visibleWords(nodes, 6).join(' / ');

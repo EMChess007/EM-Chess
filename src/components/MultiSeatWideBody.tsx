@@ -25,7 +25,7 @@ interface MultiSeatWideBodyProps {
  * The game screen of 5 and 6 players (command #94, decision Q7 (b)): the window is locked to LANDSCAPE while this is mounted and portrait comes back after it, as in Capablanca. The zoom buttons, the
  * board at full height, a side panel that scrolls. The three keep their order and identity in a portrait window (a refused lock, the moment before the rotation), only one under the other.
  */
-export default function MultiSeatWideBody({ layout: { landscape, frame, panelWidth }, topInset, zoom, title, subtitle, onExit, board, panel }: MultiSeatWideBodyProps) {
+export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt, panelWidth }, topInset, zoom, title, subtitle, onExit, board, panel }: MultiSeatWideBodyProps) {
   useLandscapeLock(title);
   const styles = createStyles(useAppColors());
   const button = (label: string, name: string, onPress: () => void, enabled: boolean) => (
@@ -35,7 +35,7 @@ export default function MultiSeatWideBody({ layout: { landscape, frame, panelWid
   );
   return (
     <View testID="wide-body" style={[styles.body, { paddingTop: topInset + WIDE_MARGIN, flexDirection: landscape ? 'row' : 'column' }]}>
-      <View testID="zoom-buttons" style={[styles.zoomButtons, { flexDirection: landscape ? 'column' : 'row' }]}>
+      <View testID="zoom-buttons" style={[styles.zoomButtons, landscape ? null : { flexDirection: 'row', height: frameAt.y - topInset - 2 * WIDE_MARGIN }]}>
         {button('+', 'Zoom in', zoom.zoomIn, zoom.canZoomIn)}
         {button('−', 'Zoom out', zoom.zoomOut, zoom.canZoomOut)}
         {button('Fit', 'Show the whole board', zoom.fit, zoom.canZoomOut)}

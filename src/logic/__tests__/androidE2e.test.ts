@@ -23,7 +23,7 @@ import {
   stableCells,
   textIssues,
 } from '../../../scripts/android/lib/checks.mjs';
-import { byClass, extractXml, findNodes, findOne, locateBelow, parseBounds, parseHierarchy, rowAfterScroll, scrollUntilVisible, stoodStill, tappableNow } from '../../../scripts/android/lib/hierarchy.mjs';
+import { byClass, extractXml, findNodes, findOne, locateBelow, parseBounds, parseHierarchy, rowAfterScroll, scrollUntilVisible, stoodStill, tappableNow, turnedDisplay } from '../../../scripts/android/lib/hierarchy.mjs';
 import { crop, decodePng, encodePng, solid } from '../../../scripts/android/lib/png.mjs';
 import { Device, PROFILES } from '../../../scripts/android/lib/device.mjs';
 
@@ -200,10 +200,34 @@ describe('the floating gear button (command #34)', () => {
     expect(dev.scrolledByRun).toBe(false);
   });
 
+  it('a TURNED phone is judged in its landscape window: the corner is at the right end of the long side (PR #81: cells in the middle of the board were reported)', () => {
+    const large = { w: 1080, h: 2400, scale: 2.625, density: 420, dpW: 411, dpH: 914 };
+    const tree = (rotation: number) => `<?xml version="1.0"?><hierarchy rotation="${rotation}"></hierarchy>`;
+    expect(turnedDisplay(large, tree(1))).toMatchObject({ w: 2400, h: 1080, dpW: 914, dpH: 411, scale: 2.625 });
+    expect(turnedDisplay(large, tree(3)).w).toBe(2400);
+    for (const xml of [tree(0), tree(2), undefined]) expect(turnedDisplay(large, xml)).toBe(large);
+
+    const judge = (xml: string, ...nodes: ReturnType<typeof node>[]) => {
+      const dev = new Device({ outDir: mkdtempSync(join(tmpdir(), 'gear-')), log: () => {} });
+      dev.display = large;
+      dev.noteGear(nodes, xml);
+      return [...(dev.gearFindings?.values() ?? [])];
+    };
+    // the logged boxes of that run
+    const cells = [button(1037, 149, 1093, 205, { desc: '3g2, Green pawn' }), button(895, 121, 937, 164, { desc: '2a4' })];
+    expect(judge(tree(1), ...cells)).toEqual([]);
+    expect(judge(tree(0), ...cells)).toHaveLength(2);
+    // and what does stand in the turned window's corner, 2211..2400 x 0..231 px, is reported
+    const found = judge(tree(1), button(2250, 100, 2380, 200));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('gear zone 2211..2400 x 0..231 px');
+  });
+
   it('the driver wiring: a tap that changed the screen and the verified Home end the mark, the final check prints how many trees were judged at rest', () => {
     const deviceSrc = readFileSync(join(__dirname, '../../../scripts/android/lib/device.mjs'), 'utf8');
     expect(deviceSrc).toContain('if (result.changed) this.screenChanged();');
-    expect(deviceSrc).toContain("gearIssues(nodes, this.display, { scrolledByRun: this.scrolledByRun === true })");
+    expect(deviceSrc).toContain('this.noteGear(this.last.nodes, xml);');
+    expect(deviceSrc).toContain("gearIssues(nodes, turnedDisplay(this.display, xml), { scrolledByRun: this.scrolledByRun === true })");
     const e2eSrc = readFileSync(join(__dirname, '../../../scripts/android/e2e.mjs'), 'utf8');
     expect(e2eSrc).toMatch(/dev\.screenChanged\(\); \/\/ \(command #71b\) Home, verified/);
     expect(e2eSrc).toContain("of them after the run's own swipe: their scroll views judged at rest");

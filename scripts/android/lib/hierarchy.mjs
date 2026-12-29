@@ -25,6 +25,15 @@ export function extractXml(output) {
   return start >= 0 && end > start ? output.slice(start, end + '</hierarchy>'.length) : null;
 }
 
+/**
+ * Command #94b: the display ({ w, h, dpW, dpH, .. } as `wm size` gives it, which is the UNTURNED one) as it was turned when this tree was read. uiautomator writes the rotation on the tree itself,
+ * <hierarchy rotation="1">, and the nodes' bounds are in the turned window's pixels.
+ */
+export function turnedDisplay(display, xml) {
+  const rotation = Number(/<hierarchy\b[^>]*\brotation="(\d)"/.exec(xml ?? '')?.[1] ?? 0);
+  return rotation % 2 === 0 ? display : { ...display, w: display.h, h: display.w, dpW: display.dpH, dpH: display.dpW };
+}
+
 /** Every node of the dump in document order: { index, parent, depth, text, desc, id, cls, pkg, bounds, clickable, enabled, scrollable, password }. */
 export function parseHierarchy(xml) {
   const nodes = [];
