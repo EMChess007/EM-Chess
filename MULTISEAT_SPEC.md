@@ -3,8 +3,9 @@
 Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`), command #85. T1 = the rules engine (`state.ts`, `moves.ts`, `game.ts`; section 12), command #87.
 T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89.
 T4 = bots, and premoves against them (section 15), command #90. T5 = the server: engine mirror, rooms, queue, friend rooms, wire (section 16), command #92.
-T6 = the online screens: queue, friend room, game, spectator, rejoin (section 17), command #93.**
-The choices are in section 10: Q1-Q6 and Q8 are decided (USER DECISION 2026-12-23), Q7 stays open until the 3-player game works. Written per CHECKLIST.md section 1 ("spec before code").
+T6 = the online screens: queue, friend room, game, spectator, rejoin (section 17), command #93.
+T7a = 5 and 6 Player Chess at one device, people only (section 18), command #94.**
+The choices are in section 10, all decided: Q1-Q6 and Q8 (USER DECISION 2026-12-23), Q7 (USER DECISION 2026-12-28). Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
 
@@ -16,7 +17,8 @@ eliminated player's pieces turn grey and stay as inert obstacles that can be cap
 4 Player, Chaturaji, Bughouse...), and it has no points. Until the game screens (T3) only the Diagnostics preview uses it: no `GameVariant`, no menu entry.
 
 **User decisions (2026-12-22):** fused half-boards; last player standing wins; eliminated pieces grey, inert, capturable; first 3 players, then 5 and 6.
-**User decisions (2026-12-23):** every proposal of section 10 except Q7, which stays open; each is marked "USER DECISION 2026-12-23" where its rule stands.
+**User decisions (2026-12-23):** every proposal of section 10 except Q7; each is marked "USER DECISION 2026-12-23" where its rule stands.
+**User decisions (2026-12-28):** Q7, and one Play card "Multi Player Variations" for 3, 5 and 6 Player Chess (section 18).
 
 ## 1. Sources
 
@@ -172,7 +174,7 @@ you came in"); the mobility counts of the S5 diagrams (rook always 14, knight up
 
 **A warning for 5 and 6 players: the cells are narrow.** On a board 360 dp wide a back-rank cell is about 22 x 39 dp with 3 players, but only 14 dp wide with 5 and 12 dp with 6 (a
 phone's comfortable touch target is about 48 dp; our 4 Player board of 14 columns has cells of about 26 dp). 5 and 6 players will need zoom or another drawing of the same
-cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 (open)
+cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 (landscape and zoom: section 18)
 
 ## 9. Test positions for T1 (each becomes a named test)
 
@@ -186,7 +188,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 8. A grey rook next to a king gives no check, blocks a file and can be captured, also by the king if the cell is not attacked by an active player.
 9. Seat 0 moves a piece away and opens a line from seat 1's rook to seat 2's king: legal; seat 1 cannot capture the king; seat 2 must answer the check.
 
-## 10. Decisions, and the one open question
+## 10. Decisions
 
 | # | Question | Answer | Status | Not chosen / alternatives |
 |---|---|---|---|---|
@@ -196,12 +198,12 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 | Q4 | King and queen at the start | Queen d1, king e1 for every player, each in their own half. | USER DECISION 2026-12-23 | King d1, queen e1 for everybody |
 | Q5 | Draws | Threefold repetition, 50 full rounds without a capture or a pawn move, or kings only: the players still active share first place. | USER DECISION 2026-12-23 | (a) only a move limit, as in 4 Player; (b) all three share, the eliminated too |
 | Q6 | En passant | Only the player who moves immediately after the double step, as in our 4 Player. | USER DECISION 2026-12-23 | Every opponent may do it until the pawn's owner moves again |
-| Q7 | 5 and 6 players on a phone (not needed for T1) | **Open** until the 3-player game works. Proposed then: decide on the phone, likely zoom. | QUESTION FOR THE USER | A stretched, not regular drawing; tablet / web only |
+| Q7 | 5 and 6 players on a phone (not needed for T1) | Played in LANDSCAPE with ZOOM: the board fills the height, clocks / seat cards / move list in a side panel, pinch to zoom and drag to pan, taps right at any zoom, a button for the whole board. 3 players stay in portrait. | USER DECISION 2026-12-28 | A stretched, not regular drawing; tablet / web only |
 | Q8 | A third player's move exposes a king, and the attacker moves before its owner | The king is not captured; its owner must answer the check on their turn (mate if they cannot), as in our 4 Player (`isCapturable`: "a king can never be captured"). | USER DECISION 2026-12-23 | The attacker captures the king and its owner is eliminated on the spot (Green Chess) |
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too (done, command #93: section 17). Then the same with 5 and 6 seats.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too (done, command #93: section 17). T7a 5 and 6 seats: the engine proven on them, the local game (done, command #94: section 18). Then T7b bots for 5 and 6, and 5 and 6 online.
 
 ## 12. The engine (built in T1)
 
@@ -223,23 +225,23 @@ the folder, plain-JSON immutable state, so T4 can mirror it unchanged. `startGam
 
 ## 13. The board on the screen (built in T2)
 
-More > Diagnostics > **3-player board** (`MultiSeatPreviewScreen`): one person plays all three seats on the real engine; "View as seat", the engine's move strings, Reset, and four positions
-(Start, Centre = a branching bishop, Promotion, Mate in 1 = grey pieces). Not a game: no clock, no bot, nothing is saved.
+More > Diagnostics > **Multi-player boards** (`MultiSeatPreviewScreen`): one person plays all the seats of a board of 3, 5 or 6 on the real engine; "View as seat", the engine's move strings, Reset, and positions
+(Start, Centre = a branching bishop; with 3 players also Promotion and Mate in 1 = grey pieces). Not a game: no clock, no bot, nothing is saved.
 
 - **One source of truth.** `src/logic/multiSeatBoardView.ts` (pure; outside `multiSeat/`, which goes to the backend) turns the T0 polygons for the seat at the bottom and scales them to dp. The board
   draws `cells[cell].points` and `cellAtPoint` tests the same points. A point on a shared edge belongs to exactly one of the cells that share it; outside the board there is no cell.
 - **`MultiSeatBoard`** (3, 5 and 6 seats): a piece stands on the cell's centroid, as wide as the largest circle around it inside the cell. Every piece theme and board theme; grey pieces, last move, selection,
-  legal-target dots and rings, a ring on every checked king of a seat still in the game. Seat colours: Red, Blue, Yellow, Green (as in 4 Player), Purple, Teal.
+  legal-target dots and rings, a ring on every checked king of a seat still in the game. Seat colours: Red, Blue, Yellow, Green (as in 4 Player), Purple, Cyan (section 18).
 - **Touch** (`useCellTouches`, on `logic/boardTouches.ts`): tap + tap, or drag. The start of a touch is read in the board's own frame, the rest is how far the finger moved (CHECKLIST 12). Only a touch that
   begins on a piece that can move is kept from the scroll view. In a browser the click that follows a finger's tap is suppressed: it cancelled the promotion picker that the tap had just opened.
 - **The branch at the centre is the target cell**, with no extra question: two branches never end on the same cell (`multiSeatGeometry.test.ts`, "one route only"). Only promotions share both ends: the picker.
 - **Cell sizes, 3 players, portrait** (diameter of the circle in a cell; a comfortable target is 48 dp): on a 393 dp wide phone 24 - 25 dp on the back rank, 34 at the centre; the smallest cell (a1 / h1) is 24.3 at 393,
-  22.2 at 360, 19.7 at 320. The drag, with the cell under the finger lit, is the answer to that until Q7. 5 seats: 14.9 dp, 6 seats: 13.4 dp at 393.
+  22.2 at 360, 19.7 at 320. The drag, with the cell under the finger lit, is the answer to that. 5 seats: 14.9 dp, 6 seats: 13.4 dp at 393, too small to play on: section 18.
 - **Proof**: `multiSeatBoardView.test.ts` (every cell, every rotation, 3 / 5 / 6 seats), `multiSeatPreview.dom.test.tsx` (fingers placed on the polygons as drawn), matrix screen `multi-seat-preview`.
 
 ## 14. The local game (built in T3)
 
-Play > card "3 Player Variations" > **3 Player Chess** > who plays each seat (`MultiSeatSetupScreen`) > the shared time-control picker > the game (`MultiSeatGameScreen`). One way in and one game screen for every
+Play > card "Multi Player Variations" ("3 Player Variations" until command #94) > **3 Player Chess** > who plays each seat (`MultiSeatSetupScreen`) > the shared time-control picker > the game (`MultiSeatGameScreen`). One way in and one game screen for every
 mix of humans and bots, as for 4 Player Chess (command #91). The setup is `components/SeatSetup.tsx`, shared with the 4 Player games: a card per seat, Human or a bot of the roster, any number of seats (5 and 6 later),
 at least one human. The choice is a `MultiSeatSetup`: one controller per seat (`logic/multiSeatSetup.ts`), no "mode". A mode of its own, not a `GameVariant`: it
 combines with no variant, and no Online, Challenge, Tournament or Spectate picker knows it (`multiSeatWiring.test.ts` pins each file). Not saved, not restored and not rated, like the local 4 Player game.
@@ -319,3 +321,26 @@ As section 16: the 4 Player pattern, with every difference listed. No server cha
   captured pieces are replayed from its moves. LIMIT: the moves do not say when somebody resigned out of turn, so after a rejoin that line may stand a little later in the list.
 - **Files**: `multiSeatOnline.ts` (the view, pure), `multiSeatOnlineSession.ts` (when to send what), `multiSeatOnlineUi.ts` (sentences), `useMultiSeatOnlineGame.ts` (the hook).
 - **Proof**: TESTING.md section 64.
+
+## 18. 5 and 6 players at one device (built in T7a)
+
+Play > card **"Multi Player Variations"** (USER DECISION 2026-12-28: one card, the purple of the 4 Player card) > 3 / 5 / 6 Player Chess > the shared setup > the time control > the same `MultiSeatGameScreen`. The number of
+seats is the length of the setup; nothing else says which game it is.
+
+- **The engine needed no change.** `multiSeatFiveSix.test.ts` proves sections 2, 3, 5 - 7 and every position of section 9 on 5 and 6 seats, and plays seeded random games to their end. No mirrored file changed.
+- **People only, for now.** `botsAvailable(seats)` is true for 3. With 5 and 6 the setup begins with everybody human, every Bot switch is off, and a line says "Bots for 5/6 players: coming soon" (T7b). So there are no premoves either:
+  section 15's rule gives them to a human who waits for a bot. No online play.
+- **Colours.** Purple `#6a1b9a` and Cyan `#26c6da` (a light disc, so it takes the black pieces of a theme, like Yellow). The first purple and teal were 9 apart from the others for a colour-blind eye; now no two of the six are closer than
+  the closest two of the 4 Player palette (CIE Lab, simulated for three kinds of colour blindness: `multiSeatBoardView.test.ts`).
+- **Landscape** (`MultiSeatWideBody`): the window is locked while the game is open and portrait comes back after it (`useLandscapeLock`, Capablanca's). From left to right: zoom buttons, the board at full height, a side panel that scrolls:
+  title, status, result, seat cards three to a row, move list, buttons. In a portrait window (a refused lock) the same three parts stand under one another.
+- **Zoom** (`logic/multiSeatZoom.ts`, pure; `useBoardZoom`). A camera says how large the board is and where it lies behind a frame. The board is laid out at that scale, not stretched, so it is sharp and a finger is tested against the
+  polygons it sees: touch point - camera = board point. Only while fingers move it is the drawn board stretched. From the whole board to 3.2 times as large (less on a tablet, whose cells are large already).
+  - *Two fingers* pinch and pan. The second finger takes over from whatever the first was doing: a drag is given up, nothing is played. A finger left over does nothing until it is lifted.
+  - *One finger* on a piece that can move still drags the piece; anywhere else it pans a zoomed board. Held still first it draws an arrow, as everywhere. A tap is a tap at any zoom.
+  - *Buttons*: + and - by half as much again, Fit = the whole board. While the lower edge of the board is in view it stays there, so + brings the player at the bottom nearer to their own pieces. The zoom stays while the board turns to the next player; New Game shows the whole board.
+  - *Off the frame* (command #94b): a cell whose middle is not in the frame cannot be touched and is no button for a screen reader; it is only drawn. Every cell can be panned into the frame. The frame stays out of the host's gear
+    corner (CHECKLIST 21): the side panel is under it in landscape, the board begins 64 dp under the status bar in a portrait window.
+- **Cell sizes** on a 740 x 360 phone: 13.0 dp with 5 players, 11.1 with 6 on the whole board; 41.6 and 35.6 at the largest zoom.
+- **The result** lists all places, first to last (section 7, Q5).
+- **Proof**: TESTING.md section 65.

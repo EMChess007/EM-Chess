@@ -66,7 +66,9 @@ export const CRITERIA = {
   // 32 dp (657 x 320 at display zoom, beside a 48 dp cutout); 30 leaves sub-pixel room and still fails a layout that gives the panel the board's height (24 dp squares, the portrait cap).
   // multiSeat (command #88): the width of the largest circle inside a cell of the 3-player board, whose cells are not squares. The corner cells (a1 / h1) are the smallest: 19.7 dp at 320 dp,
   // 22.2 at 360, 24.3 at 393 (multiSeatBoardView.test.ts) - under the 44 dp of a control, like every board here: sixteen cells side by side share the window's width at the middle.
-  minBoardCell: { twoPlayer: 24, fourPlayer: 20, chaturaji: 28, bughouse: 28, bughouseStandard: 20, capablancaLandscape: 30, multiSeat: 19.7 },
+  // multiSeatWide (command #94): the boards of 5 and 6 in landscape, the WHOLE board, which is what a game opens with. 9.7 dp with 6 players in the lowest window (320 dp less a 24 dp gesture strip):
+  // too small for a finger on purpose - decision Q7 - because the board zooms: at its largest a cell is over 30 dp there and over 35 on a 360 dp high phone (multiSeatZoom.test.ts).
+  minBoardCell: { twoPlayer: 24, fourPlayer: 20, chaturaji: 28, bughouse: 28, bughouseStandard: 20, capablancaLandscape: 30, multiSeat: 19.7, multiSeatWide: 9.6 },
 };
 
 /**

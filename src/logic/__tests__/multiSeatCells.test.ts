@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cellCentre } from '../../../scripts/android/lib/multiSeatCells.mjs';
+import { cellCentre, wideCellCentre } from '../../../scripts/android/lib/multiSeatCells.mjs';
 import { parseCell } from '../multiSeat';
 import { boardView, cellAtPoint } from '../multiSeatBoardView';
+import { fitCamera, stepCamera, wideLayout, zoomArea } from '../multiSeatZoom';
 
 /** Command #90: the emulator scenario `threePlayerBots` touches the cells the app draws, opens the game by testIDs the app has, and proves the WebView runner. */
 const read = (file: string) => readFileSync(join(__dirname, '../../..', file), 'utf8');
@@ -48,6 +49,46 @@ describe('the emulator driver and the 3-player board', () => {
 
   it('a cell without a centre is an error, not a touch somewhere', () => {
     expect(() => cellCentre({ x1: 0, y1: 0, w: 100, h: 100 }, '1a1')).toThrow('no centre for cell 1a1');
+    expect(() => wideCellCentre({ rect: { x: 0, y: 0, w: 100, h: 100 }, seats: 3, box: [0, 0, 1, 1] }, 'e2')).toThrow('no centre for e2 with 3 seats');
+  });
+
+  it.each([5, 6] as const)('with %i players (command #94) it finds e2 and e4 of the seat at the bottom, on the whole board and after a press of +, inside the frame', (seats) => {
+    const density = 2.625;
+    for (const window of [{ width: 640, height: 320 }, { width: 800, height: 360 }, { width: 915, height: 412 }]) {
+      const { frame } = wideLayout(seats, window, { top: 24, bottom: 0, left: 0, right: 0 });
+      const area = zoomArea(seats, frame);
+      for (const camera of [fitCamera(area), stepCamera(area, fitCamera(area), 1)]) {
+        for (const seat of [0, 1]) {
+          const view = boardView(seats, seat, area.fit.width * camera.scale);
+          const rect = { x: 150, y: 80, w: Math.round(frame.width * density), h: Math.round(frame.height * density) };
+          const box = [camera.x / frame.width, camera.y / frame.height, view.width / frame.width, view.height / frame.height];
+          for (const square of ['e2', 'e4']) {
+            const { x, y } = wideCellCentre({ rect, seats, box }, square);
+            const inFrame = { x: (x - 150) / density, y: (y - 80) / density };
+            const cell = parseCell(`${seat}${square}`, seats);
+            expect(cellAtPoint(view, { x: inFrame.x - camera.x, y: inFrame.y - camera.y })).toBe(cell);
+            // no nearer to the cell's edge than half its radius, and well inside the frame
+            expect(Math.hypot(inFrame.x - camera.x - view.cells[cell].centre.x, inFrame.y - camera.y - view.cells[cell].centre.y)).toBeLessThan(view.cells[cell].radius / 2);
+            expect(inFrame.y).toBeLessThan(frame.height - 5);
+          }
+        }
+      }
+    }
+  });
+
+  it('the scenarios of 5 and 6 players run in the touch part, never in the smoke run, by the ids and labels the app has', () => {
+    const e2e = read('scripts/android/e2e.mjs');
+    for (const [seats, id] of [[5, 'five'], [6, 'six']]) {
+      expect(e2e).toContain(`      await multiPlayerLandscape(dev, ${seats}, '${id}-player-chess-button');`);
+      expect(read('src/screens/PlayModeSelectScreen.tsx')).toContain(`testID="${id}-player-chess-button"`);
+    }
+    expect(read('scripts/android/smoke.mjs')).not.toContain('multiPlayerLandscape');
+    const scenario = e2e.slice(e2e.indexOf('async function multiPlayerLandscape('));
+    const body = scenario.slice(0, scenario.indexOf('\n}\n'));
+    expect(body).toContain("{ label: 'Zoom in' }");
+    expect(read('src/components/MultiSeatWideBody.tsx')).toContain("'Zoom in'");
+    expect(read('src/components/MultiSeatBoard.tsx')).toContain('box: [camera.x / frame.width, camera.y / frame.height, view.width / frame.width, view.height / frame.height]');
+    for (const orientation of ["'landscape', channel", "'portrait', null"]) expect(body).toContain(`waitForRotation(dev, ${orientation}`);
   });
 
   it('the scenario runs in the touch part, by the app\'s testIDs, and requires runner webview for both bot seats', () => {

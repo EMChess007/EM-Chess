@@ -14,7 +14,7 @@ interface DiagnosticLogsScreenProps {
   onBack: () => void;
   /** Opens the Piece gallery (command #27d). */
   onOpenPieceGallery: () => void;
-  /** Opens the 3-player board preview (command #88). */
+  /** Opens the preview of the 3, 5 and 6 player boards (commands #88, #94). */
   onOpenMultiSeatPreview: () => void;
 }
 
@@ -64,45 +64,48 @@ export default function DiagnosticLogsScreen({ onBack, onOpenPieceGallery, onOpe
   return (
     <View style={styles.container}>
       <ScreenHeader title="Diagnostic Log" onBack={onBack} backLabel="‹ Back" />
-      <Text style={styles.subtitle}>
-        Recent events from this device, most recent last — screenshot or copy this to share it.
-      </Text>
+      {/* The buttons scroll with the log: in a short landscape window with large text they are taller than the window (command #94b). */}
+      <ScrollView testID="diagnostics-scroll" style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <Text style={styles.subtitle}>
+          Recent events from this device, most recent last — screenshot or copy this to share it.
+        </Text>
 
-      <View style={styles.buttonRow}>
-        <Pressable style={styles.button} onPress={handleCopy}>
-          <Text style={styles.buttonText}>Copy All</Text>
-        </Pressable>
-        <Pressable style={[styles.button, styles.clearButton]} onPress={handleClear}>
-          <Text style={styles.buttonText}>Clear</Text>
-        </Pressable>
-      </View>
+        <View style={styles.buttonRow}>
+          <Pressable style={styles.button} onPress={handleCopy}>
+            <Text style={styles.buttonText}>Copy All</Text>
+          </Pressable>
+          <Pressable style={[styles.button, styles.clearButton]} onPress={handleClear}>
+            <Text style={styles.buttonText}>Clear</Text>
+          </Pressable>
+        </View>
 
-      <Text style={styles.subtitle} testID="build-id" selectable>
-        {getBuildInfo().label}
-      </Text>
-      <View style={styles.buttonRow}>
-        <Pressable style={styles.button} onPress={() => setProbing(true)} testID="run-text-fit-check">
-          <Text style={styles.buttonText}>Run text-fit check</Text>
-        </Pressable>
-        <Pressable style={styles.button} onPress={onOpenPieceGallery} testID="open-piece-gallery">
-          <Text style={styles.buttonText}>Piece gallery</Text>
-        </Pressable>
-        <Pressable style={styles.button} onPress={onOpenMultiSeatPreview} testID="open-multi-seat-preview">
-          <Text style={styles.buttonText}>3-player board</Text>
-        </Pressable>
-      </View>
-      {probing && <TextFitProbe onDone={handleProbeDone} />}
+        <Text style={styles.subtitle} testID="build-id" selectable>
+          {getBuildInfo().label}
+        </Text>
+        <View style={styles.buttonRow}>
+          <Pressable style={styles.button} onPress={() => setProbing(true)} testID="run-text-fit-check">
+            <Text style={styles.buttonText}>Run text-fit check</Text>
+          </Pressable>
+          <Pressable style={styles.button} onPress={onOpenPieceGallery} testID="open-piece-gallery">
+            <Text style={styles.buttonText}>Piece gallery</Text>
+          </Pressable>
+          <Pressable style={styles.button} onPress={onOpenMultiSeatPreview} testID="open-multi-seat-preview">
+            <Text style={styles.buttonText}>Multi-player boards</Text>
+          </Pressable>
+        </View>
+        {probing && <TextFitProbe onDone={handleProbeDone} />}
 
-      <ScrollView style={styles.logScroll} contentContainerStyle={styles.logScrollContent}>
-        {logs.length === 0 ? (
-          <Text style={styles.empty}>No diagnostic entries yet.</Text>
-        ) : (
-          logs.map((line, index) => (
-            <Text key={index} selectable style={styles.logLine}>
-              {line}
-            </Text>
-          ))
-        )}
+        <View style={styles.log}>
+          {logs.length === 0 ? (
+            <Text style={styles.empty}>No diagnostic entries yet.</Text>
+          ) : (
+            logs.map((line, index) => (
+              <Text key={index} selectable style={styles.logLine}>
+                {line}
+              </Text>
+            ))
+          )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -143,12 +146,14 @@ function createStyles(colors: AppColors) {
       fontSize: 13,
       fontWeight: '600',
     },
-    logScroll: {
+    scroll: {
       flex: 1,
     },
-    logScrollContent: {
-      paddingHorizontal: 16,
+    scrollContent: {
       paddingBottom: 32,
+    },
+    log: {
+      paddingHorizontal: 16,
       gap: 6,
     },
     empty: {

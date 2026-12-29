@@ -51,7 +51,7 @@ import { moveWords, pickBughouseMove } from './lib/bughouseMove.mjs';
 import { comparePlies, fenAtPly, gameBoardVerdict, lastPly, moveListLines } from './lib/plyCompare.mjs';
 import { capablancaBotEvidence, parseCapablancaBotLine } from './lib/capablancaBotLine.mjs';
 import { multiSeatBotEvidence, parseMultiSeatBotLine } from './lib/multiSeatBotLine.mjs';
-import { cellCentre } from './lib/multiSeatCells.mjs';
+import { cellCentre, wideCellCentre } from './lib/multiSeatCells.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -1221,7 +1221,61 @@ async function threePlayerOnline(dev) {
 }
 
 /**
- * 3 PLAYER CHESS vs TWO BOTS (commands #90, #91), in the release APK: Play -> the 3 Player Variations card's button (by testID) -> the setup: Red is the human, Maestro (ELO 2400) for Blue and
+ * 5 AND 6 PLAYER CHESS at one device (command #94), in the release APK, modelled on capablancaLandscape2p: Play -> the Multi Player Variations card's button (by testID) -> everybody is a human -> 5 min.
+ * The game turns the screen to LANDSCAPE. Red plays e2-e4 on the whole board; then "+" is pressed and Blue, who is at the bottom now, plays e2-e4 on the ZOOMED board: where the board lies in its
+ * frame comes from the app's beacon (`box`), so a hit test that forgot the zoom would select another cell. Back on Home the screen is portrait again. Every wait ends on its condition.
+ */
+async function multiPlayerLandscape(dev, seats, buttonId) {
+  const name = `${seats} Player Chess: landscape, a move on the whole board and one on the zoomed board, portrait after`;
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await openMenuRow(dev, { id: buttonId }, `${seats} Player Chess`);
+    await dev.runSteps([{ id: 'choose-time-control' }, { text: '5 min' }]);
+    const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.seats === seats && s.turn === 0, 40_000);
+    if (!start) return record(name, [`the ${seats}-player game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
+    const during = await waitForRotation(dev, 'landscape', channel, name);
+    if (!during.verdict.ok) issues.push(`with the game open the screen is not landscape: ${during.verdict.why}`);
+    const ready = await waitLandscapeBoard(dev, channel, name);
+    if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
+
+    const touch = async (square, understood) => {
+      const tap = wideCellCentre(said() ?? start, square);
+      dev.tap(tap.x, tap.y);
+      if (await understood(1800)) return 'tap';
+      const press = wideCellCentre(said() ?? start, square);
+      dev.press(press.x, press.y, 90);
+      return (await understood(2500)) ? 'press' : null;
+    };
+    const move = async (seat) => {
+      const text = `${seat}e2-${seat}e4`;
+      const first = await touch('e2', (ms) => waitSelected(dev, channel, `${seat}e2`, ms));
+      const second = first && (await touch('e4', (ms) => dev.beacon.waitFor(channel, (s) => s.lastMove === text && s.turn === seat + 1, ms)));
+      if (!second) issues.push(`${text} (first touch: ${first ?? 'not understood'}): the app says ${JSON.stringify(said())}`);
+      return Boolean(second);
+    };
+
+    if (await move(0)) {
+      const whole = said()?.box?.[2] ?? 0;
+      await dev.runSteps([{ label: 'Zoom in' }]);
+      const zoomed = await dev.beacon.waitFor(channel, (s) => s.viewSeat === 1 && Array.isArray(s.box) && s.box[2] > whole * 1.4, 10_000);
+      if (!zoomed) issues.push(`"+" did not zoom the board; the app says ${JSON.stringify(said())}`);
+      else await move(1);
+    }
+    const position = said()?.position ?? '?';
+    await dev.snapshot(`${seats}-player-zoomed`);
+    await toHome(dev);
+    const after = await waitForRotation(dev, 'portrait', null, name);
+    if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
+    record(name, issues, `position "${position}"`);
+  });
+}
+
+/**
+ * 3 PLAYER CHESS vs TWO BOTS (commands #90, #91), in the release APK: Play -> the Multi Player Variations card's button (by testID) -> the setup: Red is the human, Maestro (ELO 2400) for Blue and
  * for Yellow -> 5 min. The human plays
  * 0e2 -> 0e4 by real touches (the board's rectangle, what it selected and whose turn it is come from the app's beacon; tap, then a 90 ms press as racingKings2p). Blue's and Yellow's bots must
  * answer (the turn is back at seat 0 with another last move), each with its own logcat line saying `runner webview`; nodes and ms are printed, not judged. Waits end on conditions.
@@ -3050,6 +3104,8 @@ try {
       await capablancaLandscape2p(dev); // Capablanca C3 (command #78): landscape while the game is open, portrait after, read from Android
       await capablancaBot2p(dev); // Capablanca C4 (command #79): vs the bot in landscape, one move by touch, the bot answers
       await threePlayerBots(dev); // 3 Player Chess vs two bots (command #90): one move by touch, both bots answer from the WebView
+      await multiPlayerLandscape(dev, 5, 'five-player-chess-button'); // 5 and 6 Player Chess (command #94): landscape, a move by touch before and after the zoom
+      await multiPlayerLandscape(dev, 6, 'six-player-chess-button');
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);

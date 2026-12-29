@@ -31,7 +31,8 @@ import MultiSeatPreviewScreen from './src/screens/MultiSeatPreviewScreen';
 import MultiSeatSetupScreen from './src/screens/MultiSeatSetupScreen';
 import { MULTI_SEAT_NAMES } from './src/logic/multiSeatBoardView';
 import { defaultSetup, withSeat, type MultiSeatSetup } from './src/logic/multiSeatSetup';
-import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE } from './src/logic/multiSeatUi';
+import type { SeatCount } from './src/logic/multiSeat';
+import { MULTI_SEAT_SUBTITLE, multiSeatTitle } from './src/logic/multiSeatUi';
 import { restoreMultiSeatViewSetting } from './src/logic/multiSeatViewSettings';
 import PieceGalleryScreen from './src/screens/PieceGalleryScreen';
 import EngineSelectScreen from './src/screens/EngineSelectScreen';
@@ -215,11 +216,12 @@ type Screen =
   // Crazy Bughouse FRIEND ROOMS (W6, moved to Challenge a Friend by command #35): Create Challenge -> a room; Join by Code (or an invite link) -> the room.
   | { name: 'bughouseRoom'; token: string; mode: BughouseRoomMode }
   | { name: 'bughouseOnlineGame'; token: string; match: BugMatchFoundPayload; timeControl: TimeControl; resume: boolean }
-  // 3 Player Chess (commands #89 - #91), a mode of its own with the steps of the 4 Player games: the seats' controllers travel in the screen state, so they survive the trip to the roster and back.
-  | { name: 'threePlayerSetup'; setup: MultiSeatSetup }
-  | { name: 'threePlayerBotSelect'; setup: MultiSeatSetup; seat: number }
-  | { name: 'threePlayerTimeControl'; setup: MultiSeatSetup }
-  | { name: 'threePlayerGame'; setup: MultiSeatSetup; timeControl: TimeControl }
+  // 3, 5 and 6 Player Chess at one device (commands #89 - #91, #94), a mode of its own with the steps of the 4 Player games: the seats' controllers travel in the screen state, so they survive the trip to
+  // the roster and back; how many there are says which game it is.
+  | { name: 'multiSeatSetup'; setup: MultiSeatSetup }
+  | { name: 'multiSeatBotSelect'; setup: MultiSeatSetup; seat: number }
+  | { name: 'multiSeatTimeControl'; setup: MultiSeatSetup }
+  | { name: 'multiSeatGame'; setup: MultiSeatSetup; timeControl: TimeControl }
   // Online 3 Player Chess (command #93), as Online 4 Player: Quick Match -> queue -> the game; Challenge a Friend -> a room; spectating.
   | { name: 'threePlayerMatchmaking'; token: string; timeControl: TimeControl }
   | { name: 'threePlayerRoom'; token: string; mode: MultiSeatRoomMode }
@@ -503,7 +505,7 @@ export default function App() {
         onFourPlayerGiveaway={() => setScreen({ name: 'fourPlayerSetup', variant: 'giveaway', seats: defaultSeatConfig() })}
         onChaturaji={() => setScreen({ name: 'fourPlayerSetup', variant: 'chaturaji', seats: defaultSeatConfig() })}
         onBughouse={() => setScreen({ name: 'bughouseSetup', seats: presetSeatConfig('solo') })}
-        onThreePlayer={() => setScreen({ name: 'threePlayerSetup', setup: defaultSetup(3) })}
+        onMultiSeat={(seats) => setScreen({ name: 'multiSeatSetup', setup: defaultSetup(seats) })}
         fourPlayerResumeVariant={fourResume ? fourVariantOf(fourResume.match) : undefined}
         onFourPlayerResume={
           fourResume && authSession?.token === fourResume.token
@@ -1156,37 +1158,38 @@ export default function App() {
     );
   } else if (screen.name === 'fourPlayerGame') {
     content = <FourPlayerGameScreen variant={screen.variant} seats={screen.seats} timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
-  } else if (screen.name === 'threePlayerSetup') {
+  } else if (screen.name === 'multiSeatSetup') {
     const { setup } = screen;
     content = (
       <MultiSeatSetupScreen
         setup={setup}
-        onChange={(next) => setScreen({ name: 'threePlayerSetup', setup: next })}
-        onPickBot={(seat) => setScreen({ name: 'threePlayerBotSelect', setup, seat })}
-        onContinue={() => setScreen({ name: 'threePlayerTimeControl', setup })}
+        onChange={(next) => setScreen({ name: 'multiSeatSetup', setup: next })}
+        onPickBot={(seat) => setScreen({ name: 'multiSeatBotSelect', setup, seat })}
+        onContinue={() => setScreen({ name: 'multiSeatTimeControl', setup })}
         onBack={() => setScreen({ name: 'playModeSelect' })}
       />
     );
-  } else if (screen.name === 'threePlayerBotSelect') {
+  } else if (screen.name === 'multiSeatBotSelect') {
     const { setup, seat } = screen;
+    const title = multiSeatTitle(setup.length as SeatCount);
     content = (
       <BotSelectScreen
-        subtitle={`${THREE_PLAYER_TITLE} · ${MULTI_SEAT_NAMES[seat]}`}
-        engineLabel={`${THREE_PLAYER_TITLE} bot`}
-        onSelect={(bot) => setScreen({ name: 'threePlayerSetup', setup: withSeat(setup, seat, controllerForBot(bot)) })}
-        onBack={() => setScreen({ name: 'threePlayerSetup', setup })}
+        subtitle={`${title} · ${MULTI_SEAT_NAMES[seat]}`}
+        engineLabel={`${title} bot`}
+        onSelect={(bot) => setScreen({ name: 'multiSeatSetup', setup: withSeat(setup, seat, controllerForBot(bot)) })}
+        onBack={() => setScreen({ name: 'multiSeatSetup', setup })}
       />
     );
-  } else if (screen.name === 'threePlayerTimeControl') {
+  } else if (screen.name === 'multiSeatTimeControl') {
     const { setup } = screen;
     content = (
       <TimeControlSelectScreen
-        subtitle={`${THREE_PLAYER_TITLE} · ${THREE_PLAYER_SUBTITLE}`}
-        onSelect={(timeControl) => setScreen({ name: 'threePlayerGame', setup, timeControl })}
-        onBack={() => setScreen({ name: 'threePlayerSetup', setup })}
+        subtitle={`${multiSeatTitle(setup.length as SeatCount)} · ${MULTI_SEAT_SUBTITLE}`}
+        onSelect={(timeControl) => setScreen({ name: 'multiSeatGame', setup, timeControl })}
+        onBack={() => setScreen({ name: 'multiSeatSetup', setup })}
       />
     );
-  } else if (screen.name === 'threePlayerGame') {
+  } else if (screen.name === 'multiSeatGame') {
     content = <MultiSeatGameScreen setup={screen.setup} timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />;
   } else if (screen.name === 'bughouseSetup') {
     const { seats } = screen;

@@ -81,12 +81,13 @@ export function landscapeHolderCount(): number {
   return landscapeHolders;
 }
 
-export function useLandscapeLock(): void {
+/** `game` only names the screen in the Diagnostics lines (5 and 6 Player Chess use it too: command #94, MultiSeatWideBody). */
+export function useLandscapeLock(game = 'Capablanca'): void {
   // Command #78b: the window this screen really gets, on mount and on every change (the rotation lands AFTER lockAsync resolves): proof of what the lock did.
   const { width, height } = useWindowDimensions();
   useEffect(() => {
-    logDiagnostic(`[orientation] window ${describeWindow(width, height)} (Capablanca game open)`);
-  }, [width, height]);
+    logDiagnostic(`[orientation] window ${describeWindow(width, height)} (${game} game open)`);
+  }, [width, height, game]);
   useEffect(() => {
     landscapeHolders += 1;
     void lockLandscape();

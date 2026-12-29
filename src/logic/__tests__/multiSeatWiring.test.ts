@@ -5,7 +5,8 @@ import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
 import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES } from '../onlineGames';
 
 /**
- * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate). It is a mode of its own, like 4 Player Chess:
+ * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate); 5 and 6 Player Chess by humans at one
+ * device (command #94), on the same screens. It is a mode of its own, like 4 Player Chess:
  * not a `GameVariant`, so it can be combined with no variant, and the 2-player screens, the bot screens and the tournaments do not know it. Pinned here place by place; the step that opens a mode changes its
  * line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx, the online screens in multiSeatOnline.dom.test.tsx.
  */
@@ -38,13 +39,15 @@ describe('a mode of its own', () => {
     expect(FOUR_SEAT_GAMES.map(({ value }) => value as string)).not.toContain('threePlayerChess');
   });
 
-  it('the Play menu has ONE button for it, on the 3 Player Variations card; none in the Online, Bots or Local cards (command #91)', () => {
+  it('the Play menu has ONE button for each number of players, on the Multi Player Variations card; none in the Online, Bots or Local cards (commands #91, #94)', () => {
     const menu = read('src/screens/PlayModeSelectScreen.tsx');
-    expect(menu.match(/onPress=\{onThreePlayer\}/g)).toHaveLength(1);
-    expect(menu.match(/testID="three-player-chess-button"/g)).toHaveLength(1);
-    const start = menu.indexOf('testID="three-player-variations-card"');
+    const start = menu.indexOf('testID="multi-player-variations-card"');
     expect(start).toBeGreaterThan(menu.indexOf('>Local</Text>'));
-    expect(menu.slice(start)).toContain('testID="three-player-chess-button"');
+    for (const [seats, id] of [[3, 'three'], [5, 'five'], [6, 'six']]) {
+      expect(menu.split(`onPress={() => onMultiSeat(${seats})}`)).toHaveLength(2);
+      expect(menu.split(`testID="${id}-player-chess-button"`)).toHaveLength(2);
+      expect(menu.slice(start)).toContain(`testID="${id}-player-chess-button"`);
+    }
     const threeCards = menu.slice(menu.indexOf('>Online</Text>'), start);
     expect(threeCards).toContain('>Bots</Text>');
     // the Online card names it among the games of its two buttons, as it names the 4 Player ones
@@ -109,14 +112,14 @@ describe('App.tsx', () => {
 
   it('menu -> who plays each seat -> the shared time control step -> the game -> menu; Back goes one step back with the choices kept; the test seams are not used', () => {
     for (const line of [
-      "onThreePlayer={() => setScreen({ name: 'threePlayerSetup', setup: defaultSetup(3) })}",
-      "onPickBot={(seat) => setScreen({ name: 'threePlayerBotSelect', setup, seat })}",
-      "onSelect={(bot) => setScreen({ name: 'threePlayerSetup', setup: withSeat(setup, seat, controllerForBot(bot)) })}",
-      "onContinue={() => setScreen({ name: 'threePlayerTimeControl', setup })}",
-      "onSelect={(timeControl) => setScreen({ name: 'threePlayerGame', setup, timeControl })}",
+      "onMultiSeat={(seats) => setScreen({ name: 'multiSeatSetup', setup: defaultSetup(seats) })}",
+      "onPickBot={(seat) => setScreen({ name: 'multiSeatBotSelect', setup, seat })}",
+      "onSelect={(bot) => setScreen({ name: 'multiSeatSetup', setup: withSeat(setup, seat, controllerForBot(bot)) })}",
+      "onContinue={() => setScreen({ name: 'multiSeatTimeControl', setup })}",
+      "onSelect={(timeControl) => setScreen({ name: 'multiSeatGame', setup, timeControl })}",
     ])
       expect(app).toContain(line);
-    expect(app.match(/onBack=\{\(\) => setScreen\(\{ name: 'threePlayerSetup', setup \}\)\}/g)).toHaveLength(2);
+    expect(app.match(/onBack=\{\(\) => setScreen\(\{ name: 'multiSeatSetup', setup \}\)\}/g)).toHaveLength(2);
     expect(/<MultiSeatGameScreen[^\n]*\/>/.exec(app)![0]).toBe(
       "<MultiSeatGameScreen setup={screen.setup} timeControl={screen.timeControl} onExit={() => setScreen({ name: 'playModeSelect' })} />",
     );
@@ -127,7 +130,7 @@ describe('App.tsx', () => {
   });
 
   it('nothing saves or restores a local game of it, exactly as for a local 4 Player game', () => {
-    expect(app.match(/screen\.name === 'threePlayer\w*'\) \{\n\s*void saveActiveGame/g)).toEqual([expect.stringContaining("'threePlayerOnlineGame'")]);
+    expect(app.match(/screen\.name === '(threePlayer|multiSeat)\w*'\) \{\n\s*void saveActiveGame/g)).toEqual([expect.stringContaining("'threePlayerOnlineGame'")]);
     expect(read('src/screens/FourPlayerGameScreen.tsx')).not.toContain('saveActiveGame');
   });
 });
@@ -141,5 +144,13 @@ describe('the device matrix', () => {
     expect(entry('game-three-player-bots')).toMatchObject({ boardKind: 'multiSeat', orientation: 'portrait', webOnly: true, steps: expect.arrayContaining([...start, { text: '5 min' }]) });
     const humans = [{ label: 'Blue: human' }, { label: 'Yellow: human' }];
     expect(entry('game-three-player')).toMatchObject({ boardKind: 'multiSeat', orientation: 'portrait', webOnly: true, steps: expect.arrayContaining([...start, ...humans, { text: '5 min' }]) });
+  });
+
+  it.each([['five', 5], ['six', 6]])('and those of %s players, whose game is judged in landscape', (id, seats) => {
+    const entry = (name: string) => (SCREENS as { id: string }[]).find((screen) => screen.id === name);
+    const start = [{ label: `${seats} Player Chess` }];
+    expect(entry(`setup-${id}-player`)).toMatchObject({ webOnly: true, steps: expect.arrayContaining(start) });
+    expect(entry(`game-${id}-player`)).toMatchObject({ boardKind: 'multiSeatWide', orientation: 'landscape', webOnly: true, steps: expect.arrayContaining([...start, { text: '5 min' }]) });
+    expect(entry(`board-${id}-player`)).toMatchObject({ orientation: 'portrait', webOnly: true, steps: expect.arrayContaining([{ id: `players-${seats}` }]) });
   });
 });

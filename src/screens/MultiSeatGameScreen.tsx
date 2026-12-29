@@ -10,6 +10,7 @@ import MultiSeatBoard from '../components/MultiSeatBoard';
 import MultiSeatMoveList from '../components/MultiSeatMoveList';
 import MultiSeatResultCard from '../components/MultiSeatResultCard';
 import MultiSeatSeatStrip from '../components/MultiSeatSeatStrip';
+import MultiSeatWideBody from '../components/MultiSeatWideBody';
 import { NowProvider } from '../components/NowClock';
 import RulesSheet from '../components/RulesSheet';
 import ScreenHeader from '../components/ScreenHeader';
@@ -24,9 +25,11 @@ import { MULTI_SEAT_NAMES, boardWidthFor, positionEpoch } from '../logic/multiSe
 import { canUndo, flagIfDue, newLocalGame, playLocal, resignLocal, seatStatus, undoLocal, type LocalGame } from '../logic/multiSeatGame';
 import { describePremove, resolvePremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
 import { humanSeatsOf, humanToPlay, playersOf, statusLine, type MultiSeatSetup } from '../logic/multiSeatSetup';
-import { THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, threePlayerRules } from '../logic/multiSeatUi';
+import { MULTI_SEAT_SUBTITLE, multiSeatRules, multiSeatTitle } from '../logic/multiSeatUi';
 import { isAutoTurn, setAutoTurn } from '../logic/multiSeatViewSettings';
+import { wideLayout } from '../logic/multiSeatZoom';
 import { describePremoveCancel } from '../logic/premove';
+import { useBoardZoom } from '../logic/useBoardZoom';
 import { useMultiSeatBot } from '../logic/useMultiSeatBot';
 import { useMultiSeatClock } from '../logic/useMultiSeatClock';
 import { usePremove } from '../logic/usePremove';
@@ -44,10 +47,11 @@ interface MultiSeatGameScreenProps {
 }
 
 /**
- * Local 3 Player Chess (commands #89 - #91, MULTISEAT_SPEC.md sections 14 and 15): humans at one device and / or bots, as the setup says. The game is one immutable `LocalGame`
+ * Local 3, 5 or 6 Player Chess, as many as the setup has seats (commands #89 - #91, #94; MULTISEAT_SPEC.md sections 14, 15 and 18): humans at one device and / or bots, as the setup says. The game is one immutable `LocalGame`
  * (logic/multiSeatGame.ts), the rules are the engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, nothing online.
  *
  * THE BOARD'S BOTTOM. One human: always that seat. Several: the human to move, and while bots play the next human to come (`humanToPlay`), unless Auto-turn is off.
+ * TWO LAYOUTS of the same parts: 3 players in portrait; 5 and 6, whose cells are too small on a portrait phone, in landscape with a board that zooms (MultiSeatWideBody).
  * BOTS think in a hidden WebView (useMultiSeatBot). While they do, the human at the bottom may queue ONE premove (logic/usePremove.ts, as in 4 Player). A human who is out may watch the rest.
  */
 export default function MultiSeatGameScreen({ setup, timeControl, startFrom, seed, onExit }: MultiSeatGameScreenProps) {
@@ -135,71 +139,122 @@ export default function MultiSeatGameScreen({ setup, timeControl, startFrom, see
     void setAutoTurn(!autoTurn);
   };
 
-  const width = boardWidthFor(seats, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom);
+  const wide = seats !== 3;
+  const layout = wideLayout(seats, window, insets);
+  const zoom = useBoardZoom(seats, layout.frame);
+
+  const title = multiSeatTitle(seats);
+  const subtitle = `${withBots ? 'vs bots' : MULTI_SEAT_SUBTITLE} · ${timeControl.label}`;
+  const buttons = (
+    <>
+      <GameControlBar
+        items={[
+          ...(alone ? [] : [{ key: 'autoTurn', label: 'Auto-turn', onPress: toggleAutoTurn, active: autoTurn }]),
+          ...(alone || autoTurn ? [] : [{ key: 'rotate', label: 'Rotate', onPress: () => setFixedSeat((fixedSeat + 1) % seats) }]),
+          { key: 'resign', label: 'Resign', onPress: handleResign, disabled: !canResign },
+          { key: 'undo', label: 'Undo', onPress: () => jumpTo(undoLocal(game, Date.now(), humans)), disabled: !canUndo(game, humans) },
+          { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
+        ]}
+      />
+      <View style={styles.footer}>
+        <Pressable
+          testID="new-game"
+          style={styles.button}
+          onPress={() => {
+            zoom.fit();
+            jumpTo(newLocalGame(seats, timeControl, Date.now()));
+          }}
+        >
+          <Text style={styles.buttonText}>{state.result ? 'Rematch' : 'New Game'}</Text>
+        </Pressable>
+        {state.result && (
+          <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={onExit}>
+            <Text style={styles.buttonText}>Back to menu</Text>
+          </Pressable>
+        )}
+      </View>
+    </>
+  );
+  const seatCards = (
+    <NowProvider value={now}>
+      <MultiSeatSeatStrip game={game} players={players} grid={wide} />
+    </NowProvider>
+  );
+  const status = (
+    <Text testID="game-status" style={[styles.status, state.result && styles.statusOver]}>
+      {statusLine(state, seatStatus(game, state.turn), setup)}
+    </Text>
+  );
+  const board = (
+    <MultiSeatBoard
+      state={state}
+      viewSeat={viewSeat}
+      width={wide ? zoom.area.fit.width : boardWidthFor(seats, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom)}
+      zoom={wide ? zoom : undefined}
+      lastMove={game.lastMove}
+      onMove={play}
+      enableAnnotations
+      ownSeat={withBots ? human : undefined}
+      premove={premove}
+      onPremove={queueFor}
+    />
+  );
+  const premoveLines = (
+    <>
+      {cancelReason && (
+        <Text testID="premove-cancelled" style={styles.errorText}>
+          {describePremoveCancel(cancelReason)}
+        </Text>
+      )}
+      {premove && state.turn !== premover && (
+        <View testID="premove-queued" style={styles.premoveRow}>
+          <Text style={styles.premoveText}>Premove queued: {describePremove(premove)}</Text>
+          <Pressable accessibilityLabel="Cancel premove" style={styles.premoveCancel} onPress={cancel}>
+            <Text style={styles.premoveCancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      )}
+    </>
+  );
+  const result = <MultiSeatResultCard state={state} players={players} narrow={wide} />;
+
   return (
     <View style={styles.container} testID="multi-seat-game">
       {withBots && <MultiSeatBotBridge ref={bridgeRef} />}
-      <ScreenHeader title={THREE_PLAYER_TITLE} subtitle={`${withBots ? 'vs bots' : THREE_PLAYER_SUBTITLE} · ${timeControl.label}`} onBack={onExit} backLabel="‹ Menu" />
-      <MultiSeatMoveList log={game.log} />
-      <GameScreenBody
-        resultShown={!!state.result}
-        bottomBar={
-          <>
-            <GameControlBar
-              items={[
-                ...(alone ? [] : [{ key: 'autoTurn', label: 'Auto-turn', onPress: toggleAutoTurn, active: autoTurn }]),
-                ...(alone || autoTurn ? [] : [{ key: 'rotate', label: 'Rotate', onPress: () => setFixedSeat((fixedSeat + 1) % seats) }]),
-                { key: 'resign', label: 'Resign', onPress: handleResign, disabled: !canResign },
-                { key: 'undo', label: 'Undo', onPress: () => jumpTo(undoLocal(game, Date.now(), humans)), disabled: !canUndo(game, humans) },
-                { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
-              ]}
-            />
-            <View style={styles.footer}>
-              <Pressable testID="new-game" style={styles.button} onPress={() => jumpTo(newLocalGame(seats, timeControl, Date.now()))}>
-                <Text style={styles.buttonText}>{state.result ? 'Rematch' : 'New Game'}</Text>
-              </Pressable>
-              {state.result && (
-                <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={onExit}>
-                  <Text style={styles.buttonText}>Back to menu</Text>
-                </Pressable>
-              )}
-            </View>
-          </>
-        }
-      >
-        <NowProvider value={now}>
-          <MultiSeatSeatStrip game={game} players={players} />
-        </NowProvider>
-        <Text testID="game-status" style={[styles.status, state.result && styles.statusOver]}>
-          {statusLine(state, seatStatus(game, state.turn), setup)}
-        </Text>
-        <MultiSeatBoard
-          state={state}
-          viewSeat={viewSeat}
-          width={width}
-          lastMove={game.lastMove}
-          onMove={play}
-          enableAnnotations
-          ownSeat={withBots ? human : undefined}
-          premove={premove}
-          onPremove={queueFor}
+      {wide ? (
+        <MultiSeatWideBody
+          layout={layout}
+          topInset={insets.top}
+          zoom={zoom}
+          title={title}
+          subtitle={subtitle}
+          onExit={onExit}
+          board={board}
+          panel={
+            <>
+              {status}
+              {result}
+              {seatCards}
+              {premoveLines}
+              <MultiSeatMoveList log={game.log} block />
+              {buttons}
+            </>
+          }
         />
-        {cancelReason && (
-          <Text testID="premove-cancelled" style={styles.errorText}>
-            {describePremoveCancel(cancelReason)}
-          </Text>
-        )}
-        {premove && state.turn !== premover && (
-          <View testID="premove-queued" style={styles.premoveRow}>
-            <Text style={styles.premoveText}>Premove queued: {describePremove(premove)}</Text>
-            <Pressable accessibilityLabel="Cancel premove" style={styles.premoveCancel} onPress={cancel}>
-              <Text style={styles.premoveCancelText}>Cancel</Text>
-            </Pressable>
-          </View>
-        )}
-        <MultiSeatResultCard state={state} players={players} />
-      </GameScreenBody>
-      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={threePlayerRules()} />
+      ) : (
+        <>
+          <ScreenHeader title={title} subtitle={subtitle} onBack={onExit} backLabel="‹ Menu" />
+          <MultiSeatMoveList log={game.log} />
+          <GameScreenBody resultShown={!!state.result} bottomBar={buttons}>
+            {seatCards}
+            {status}
+            {board}
+            {premoveLines}
+            {result}
+          </GameScreenBody>
+        </>
+      )}
+      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={title} sections={multiSeatRules(seats)} />
     </View>
   );
 }

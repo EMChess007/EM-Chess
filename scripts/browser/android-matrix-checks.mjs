@@ -225,6 +225,8 @@ export function pageChecks(opts) {
     // A control that spans the window (a modal's dimming backdrop that dismisses on tap) is a layer, not a button: no target size, and it is meant to reach under the system bars.
     const exemptEl = isExempt(el) || (r.width >= vw * 0.9 && r.height >= vh * 0.9);
     if (!exemptEl && (r.width < minTarget - 0.5 || r.height < minTarget - 0.5)) add('target', el, Math.round(r.width) + 'x' + Math.round(r.height) + ' dp');
+    // A board cell behind a frame the player pans (command #94) is reached by panning: the frame answers for it (below).
+    if (squareLabel.test(el.getAttribute('aria-label') || '') && el.closest('[data-matrix-pannable]')) continue;
     const hs = hScroller(el);
     if (!hs && (r.left < -clipTolerance || r.right > vw + clipTolerance)) add('offscreen', el, 'sideways ' + Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + vw);
     if (!vScroller(el) && r.bottom > vh + clipTolerance && r.top < vh) add('offscreen', el, 'bottom ' + Math.round(r.bottom) + ' > window ' + vh + ' and nothing scrolls');
@@ -234,6 +236,12 @@ export function pageChecks(opts) {
       if (r.left < insets.left - clipTolerance && r.right > 0 && !hs) add('inset', el, 'control starts at ' + Math.round(r.left) + ', inside the left inset ' + insets.left);
       if (r.right > vw - insets.right + clipTolerance && r.left < vw && !hs) add('inset', el, 'control ends at ' + Math.round(r.right) + ', inside the right inset ' + insets.right);
     }
+  }
+  for (const frame of document.querySelectorAll('[data-matrix-pannable]')) {
+    const r = frame.getBoundingClientRect();
+    if (isHidden(frame) || r.width === 0 || vScroller(frame)) continue;
+    const inside = r.left >= insets.left - clipTolerance && r.top >= insets.top - clipTolerance && r.right <= vw - insets.right + clipTolerance && r.bottom <= vh - insets.bottom + clipTolerance;
+    if (!inside) add('offscreen', frame, 'the pannable frame ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') + ' leaves the free part of the window ' + vw + 'x' + vh);
   }
   // The floating gear button (command #34, android-matrix-def.mjs GEAR_ZONE): the host draws a round button over the top right corner; no control of ours may reach under it.
   // The same rectangle as `gearZoneRect` (this function cannot import).

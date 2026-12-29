@@ -6,8 +6,10 @@ import { DEFAULT_BOT_ELO, type SeatController } from '../logic/fourPlayer/setup'
 import { botDisplayName } from '../logic/fourPlayerBots';
 
 interface SeatSetupProps {
-  /** One controller per seat: any number of seats (4 for the 4 Player games, 3 for 3 Player Chess, later 5 and 6). */
+  /** One controller per seat: any number of seats (4 for the 4 Player games, 3, 5 or 6 on the fused half-boards). */
   seats: readonly SeatController[];
+  /** Set when no bot can play this game yet: every Bot switch is off, and this sentence says why (command #94). */
+  noBots?: string;
   /** By seat, at least as many as there are seats. */
   names: readonly string[];
   colors: readonly string[];
@@ -22,11 +24,16 @@ interface SeatSetupProps {
  * other modes use (Kiddo 400 … The Unbeatable 3000), then on to the time control. At least one seat must be a human. The screen around it (FourPlayerSetupScreen, MultiSeatSetupScreen) gives the
  * header, the words about the game and the rules sheet.
  */
-export default function SeatSetup({ seats, names, colors: seatColors, onChange, onPickBot, onContinue }: SeatSetupProps) {
+export default function SeatSetup({ seats, noBots, names, colors: seatColors, onChange, onPickBot, onContinue }: SeatSetupProps) {
   const styles = createStyles(useAppColors());
   const startable = seats.some((controller) => controller.kind === 'human');
   return (
     <>
+      {noBots !== undefined && (
+        <Text testID="no-bots" style={styles.note}>
+          {noBots}
+        </Text>
+      )}
       {seats.map((controller, seat) => {
         const name = names[seat];
         return (
@@ -45,8 +52,9 @@ export default function SeatSetup({ seats, names, colors: seatColors, onChange, 
                 </Pressable>
                 <Pressable
                   accessibilityLabel={`${name}: bot`}
-                  accessibilityState={{ selected: controller.kind === 'bot' }}
-                  style={[styles.toggleOption, controller.kind === 'bot' && styles.toggleActive]}
+                  accessibilityState={{ selected: controller.kind === 'bot', disabled: noBots !== undefined }}
+                  disabled={noBots !== undefined}
+                  style={[styles.toggleOption, controller.kind === 'bot' && styles.toggleActive, noBots !== undefined && styles.startDisabled]}
                   onPress={() => onChange(seat, controller.kind === 'bot' ? controller : { kind: 'bot', elo: DEFAULT_BOT_ELO })}
                 >
                   <Text style={[styles.toggleText, controller.kind === 'bot' && styles.toggleTextActive]}>Bot</Text>
@@ -100,6 +108,7 @@ function createStyles(colors: AppColors) {
     botName: { flexGrow: 1, flexShrink: 1, fontSize: 16, fontWeight: '700', color: colors.text },
     botElo: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     chevron: { fontSize: 22, color: colors.textSecondary, marginTop: -2 },
+    note: { color: colors.textSecondary, fontSize: 13, fontWeight: '600' },
     warning: { color: colors.danger, fontSize: 13, textAlign: 'center' },
     startButton: { paddingVertical: 15, borderRadius: 12, backgroundColor: colors.buttonBackground, alignItems: 'center', marginTop: 4 },
     startDisabled: { opacity: 0.4 },

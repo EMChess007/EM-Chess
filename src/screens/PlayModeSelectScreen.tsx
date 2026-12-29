@@ -54,8 +54,8 @@ interface PlayModeSelectScreenProps {
   onChaturaji: () => void;
   /** Crazy Bughouse (two teams of two on two boards; a captured piece goes to your partner's pocket). */
   onBughouse: () => void;
-  /** 3 Player Chess, as the 4 Player variations (command #91): its card opens the local setup (a human or a bot per seat); online play is in the Online card (command #93). */
-  onThreePlayer: () => void;
+  /** THE "MULTI PLAYER VARIATIONS" CARD (commands #91, #94), as the 4 Player one: 3, 5 or 6 Player Chess opens its LOCAL setup (a human or a bot per seat); online play is in the Online card. */
+  onMultiSeat: (seats: 3 | 5 | 6) => void;
   /** Set while the player has left an online 3 Player Chess game that is still going: offers "Return to your game". */
   onThreePlayerResume?: () => void;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
@@ -124,7 +124,7 @@ export default function PlayModeSelectScreen({
   onFourPlayerGiveaway,
   onChaturaji,
   onBughouse,
-  onThreePlayer,
+  onMultiSeat,
   onThreePlayerResume,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
@@ -276,11 +276,13 @@ export default function PlayModeSelectScreen({
           )}
         </View>
 
-        <View style={styles.categoryCard} testID="three-player-variations-card">
-          <Text style={styles.categoryTitle}>3 Player Variations</Text>
-          <Text style={styles.categorySubtitle}>Three seats - each a person or a bot - on a six-sided board. The last player standing wins. Online play (quick match, a room for friends) is in the Online card above</Text>
+        <View style={styles.categoryCard} testID="multi-player-variations-card">
+          <Text style={styles.categoryTitle}>Multi Player Variations</Text>
+          <Text style={styles.categorySubtitle}>Three, five or six armies on one many-sided board - the last player standing wins. Bots and online play (in the Online card above): 3 players for now</Text>
           <View style={styles.subButtonRow}>
-            <FitButton accessibilityLabel="3 Player Chess" testID="three-player-chess-button" label="3 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={onThreePlayer} />
+            <FitButton accessibilityLabel="3 Player Chess" testID="three-player-chess-button" label="3 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(3)} />
+            <FitButton accessibilityLabel="5 Player Chess" testID="five-player-chess-button" label="5 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(5)} />
+            <FitButton accessibilityLabel="6 Player Chess" testID="six-player-chess-button" label="6 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(6)} />
           </View>
           {onThreePlayerResume && (
             <Pressable accessibilityLabel="Return to your 3 Player Chess game" testID="three-player-resume" style={styles.spectateLink} onPress={onThreePlayerResume}>

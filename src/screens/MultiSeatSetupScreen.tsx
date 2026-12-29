@@ -7,8 +7,9 @@ import ScreenHeader from '../components/ScreenHeader';
 import SeatSetup from '../components/SeatSetup';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES } from '../logic/multiSeatBoardView';
-import { withSeat, type MultiSeatSetup } from '../logic/multiSeatSetup';
-import { THREE_PLAYER_INTRO, THREE_PLAYER_SUBTITLE, THREE_PLAYER_TITLE, threePlayerRules } from '../logic/multiSeatUi';
+import type { SeatCount } from '../logic/multiSeat';
+import { botsAvailable, withSeat, type MultiSeatSetup } from '../logic/multiSeatSetup';
+import { BOTS_COMING_SOON, MULTI_SEAT_SUBTITLE, multiSeatIntro, multiSeatRules, multiSeatTitle } from '../logic/multiSeatUi';
 
 interface MultiSeatSetupScreenProps {
   /** The choices live in App's navigation state, so they survive the trip to the bot roster and to the time control. */
@@ -20,20 +21,23 @@ interface MultiSeatSetupScreenProps {
   onBack: () => void;
 }
 
-/** 3 Player Chess: who plays each seat (command #91). The same setup as the 4 Player games (`SeatSetup`); then the time control. */
+/** 3, 5 or 6 Player Chess (as many as the setup has seats): who plays each seat (commands #91, #94). The same setup as the 4 Player games (`SeatSetup`); then the time control. */
 export default function MultiSeatSetupScreen({ setup, onChange, onPickBot, onContinue, onBack }: MultiSeatSetupScreenProps) {
   const styles = createStyles(useAppColors());
   const [rulesOpen, setRulesOpen] = useState(false);
+  const seats = setup.length as SeatCount;
+  const title = multiSeatTitle(seats);
   return (
     <View style={styles.container} testID="multi-seat-setup">
-      <ScreenHeader title={THREE_PLAYER_TITLE} subtitle={THREE_PLAYER_SUBTITLE} onBack={onBack} backLabel="‹ Back" />
+      <ScreenHeader title={title} subtitle={MULTI_SEAT_SUBTITLE} onBack={onBack} backLabel="‹ Back" />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.intro}>{THREE_PLAYER_INTRO}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={`How to play ${THREE_PLAYER_TITLE}`} testID="how-to-play" style={styles.rulesButton} onPress={() => setRulesOpen(true)}>
+        <Text style={styles.intro}>{multiSeatIntro(seats)}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`How to play ${title}`} testID="how-to-play" style={styles.rulesButton} onPress={() => setRulesOpen(true)}>
           <Text style={styles.rulesButtonText}>How to play ›</Text>
         </Pressable>
         <SeatSetup
           seats={setup}
+          noBots={botsAvailable(seats) ? undefined : BOTS_COMING_SOON}
           names={MULTI_SEAT_NAMES}
           colors={MULTI_SEAT_COLORS}
           onChange={(seat, controller) => onChange(withSeat(setup, seat, controller))}
@@ -41,7 +45,7 @@ export default function MultiSeatSetupScreen({ setup, onChange, onPickBot, onCon
           onContinue={onContinue}
         />
       </ScrollView>
-      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={threePlayerRules()} />
+      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={title} sections={multiSeatRules(seats)} />
     </View>
   );
 }

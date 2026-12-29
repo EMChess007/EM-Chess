@@ -47,6 +47,14 @@ export const SCREENS = [
   { id: 'rules-three-player', title: 'Rules sheet: 3 Player Chess', steps: [PLAY, { label: '3 Player Chess' }, { id: 'how-to-play' }], orientation: 'portrait', webOnly: true },
   { id: 'game-three-player-bots', title: 'Game: 3 Player Chess vs bots (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
   { id: 'game-three-player', title: 'Game: 3 Player Chess, three people (portrait)', steps: [PLAY, { label: '3 Player Chess' }, { label: 'Blue: human' }, { label: 'Yellow: human' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  // Command #94: 5 and 6 Player Chess, people only: the setup, and the game in landscape (the lock does nothing in a browser, so the landscape windows are judged), as it opens and zoomed in twice.
+  // Web only: the phone's scenario is `multiPlayerLandscape` (scripts/android/e2e.mjs).
+  { id: 'setup-five-player', title: 'Setup: 5 Player Chess', steps: [PLAY, { label: '5 Player Chess' }], webOnly: true },
+  { id: 'setup-six-player', title: 'Setup: 6 Player Chess', steps: [PLAY, { label: '6 Player Chess' }], webOnly: true },
+  { id: 'rules-six-player', title: 'Rules sheet: 6 Player Chess', steps: [PLAY, { label: '6 Player Chess' }, { id: 'how-to-play' }], webOnly: true },
+  { id: 'game-five-player', title: 'Game: 5 Player Chess (landscape)', steps: [PLAY, { label: '5 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeatWide', orientation: 'landscape', webOnly: true },
+  { id: 'game-six-player', title: 'Game: 6 Player Chess (landscape)', steps: [PLAY, { label: '6 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }], boardKind: 'multiSeatWide', orientation: 'landscape', webOnly: true },
+  { id: 'game-six-player-zoomed', title: 'Game: 6 Player Chess, zoomed in twice (landscape)', steps: [PLAY, { label: '6 Player Chess' }, { text: 'Choose time control' }, { text: '5 min' }, { label: 'Zoom in' }, { label: 'Zoom in' }], boardKind: 'multiSeatWide', orientation: 'landscape', webOnly: true },
   // Command #93: 3 Player Chess online. `server` names the answers the page's socket gets (android-matrix-fake-server.mjs): no backend, no account. Web only: the phone's scenario is `threePlayerOnline`.
   { id: 'online-three-player-queue', title: 'Queue: 3 Player Chess online', steps: [PLAY, { text: 'Quick Match' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeQueue', webOnly: true },
   { id: 'online-three-player-room', title: 'Friend room: 3 Player Chess (the host, one friend in)', steps: [PLAY, { text: 'Challenge Friend' }, { text: 'Create Challenge' }, { label: '3 Player Chess' }, { label: 'Blitz 5 min' }], server: 'threeRoom', webOnly: true },
@@ -69,8 +77,11 @@ export const SCREENS = [
   { id: 'more-licenses', title: 'About: Open-source licenses (command #71)', steps: [{ text: 'More' }, { text: 'Open-source licenses' }] },
   { id: 'more-diagnostics', title: 'Diagnostics', steps: [{ text: 'More' }, { text: 'Diagnostics' }] },
   { id: 'piece-gallery', title: 'Diagnostics: Piece gallery (every theme x 12 pieces x large and game size x every board theme)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-piece-gallery' }] },
-  // Command #88: the board of 3 on fused half-boards. Web only: on the phone it is a manual check (MULTISEAT_SPEC.md section 13).
-  { id: 'multi-seat-preview', title: 'Diagnostics: 3-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  // Commands #88, #94: the boards of 3, 5 and 6 on fused half-boards. Web only: on the phone it is a manual check (MULTISEAT_SPEC.md section 13). No cell size is asked of the boards of 5 and 6 in portrait:
+  // they are played in landscape, where they zoom.
+  { id: 'multi-seat-preview', title: 'Diagnostics: the 3-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }], boardKind: 'multiSeat', orientation: 'portrait', webOnly: true },
+  { id: 'board-five-player', title: 'Diagnostics: the 5-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }, { id: 'players-5' }], orientation: 'portrait', webOnly: true },
+  { id: 'board-six-player', title: 'Diagnostics: the 6-player board (portrait)', steps: [{ text: 'More' }, { text: 'Diagnostics' }, { id: 'open-multi-seat-preview' }, { id: 'players-6' }], orientation: 'portrait', webOnly: true },
 ];
 
 /**

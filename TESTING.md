@@ -2185,6 +2185,17 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
   scenario read one screenful. The chips are now in the order of the number of players (3, then 4), and the scenario finds every chip by scrolling (`scripts/android/lib/chipRow.mjs`, `androidChipRow.test.ts`) and prints each one's
   bounds. A scenario that lists what a scrolling page offers uses `readByScrolling`, never one tree. Matrix screens: `online-quick-match`, `online-create-challenge`.
 
+## 65. Command #94: 5 and 6 Player Chess at one device, landscape and zoom (branch `paired/five-six-player`, app only)
+
+- `npx vitest run --project logic multiSeat` = the engine on 5 and 6 seats (`multiSeatFiveSix`), the camera's arithmetic (`multiSeatZoom`), the six colours for a colour-blind eye (`multiSeatBoardView`), the driver's cell centres
+  (`multiSeatCells`). `npx vitest run --project dom multiSeatWide` = the setup without bots, the landscape screen, the zoom in a browser and on a phone (`Platform.OS` android: the cover over the board, `locationX`).
+- **A finger in those tests goes where the cell is DRAWN now**: the polygon's corners plus the place of `multi-seat-content` in the frame. A cell outside the frame cannot be touched, so a test that pans must keep its cells in view.
+  Since command #94b it has no label either: `cellOf` finds it again on the whole board.
+- **Device matrix**: `game-five-player`, `game-six-player`, `game-six-player-zoomed` (landscape windows; the lock does nothing in a browser), `setup-…`, `rules-six-player`, `board-…` (the preview). `multiSeatWide` allows cells of 9.6 dp: that is
+  the whole board, decision Q7.
+- **Phone** (`multiPlayerLandscape` in `scripts/android/e2e.mjs`, 5 and 6 players): rotation to landscape and back, one move by touch on the whole board, "+", one move on the zoomed board. The beacon's `box` says where the board lies in its
+  touch surface. NOT covered on the emulator: the pinch and the drag to pan (`adb input` has one finger); they are a manual check.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

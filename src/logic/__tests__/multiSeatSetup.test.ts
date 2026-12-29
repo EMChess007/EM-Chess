@@ -3,7 +3,7 @@ import type { TimeControl } from '../../types/timeControl';
 import { findMove, gameFrom, parseCell, parsePosition, startGame, type MultiSeatState } from '../multiSeat';
 import { canUndo, newLocalGame, playLocal, resignLocal, seatStatus, undoLocal, type LocalGame } from '../multiSeatGame';
 import { canPremove, describePremove, isPromotionPremove, resolvePremove } from '../multiSeatPremove';
-import { defaultSetup, humanSeatsOf, humanToPlay, playersOf, statusLine, withSeat, type MultiSeatSetup } from '../multiSeatSetup';
+import { botsAvailable, defaultSetup, humanSeatsOf, humanToPlay, playersOf, statusLine, withSeat, type MultiSeatSetup } from '../multiSeatSetup';
 
 /** The pure parts of 3 Player Chess with any mix of humans and bots (commands #90, #91): the setup, whose board it is, the status line, Undo, premoves. Rendered: multiSeatMixed.dom.test.tsx. */
 const at = (text: string): MultiSeatState => gameFrom(parsePosition(text)!).state;
@@ -16,9 +16,11 @@ const H = { kind: 'human' } as const;
 const bot = (elo: number) => ({ kind: 'bot', elo }) as const;
 
 describe('who plays what', () => {
-  it('starts like the 4 Player setup: Red is the human, a 1200 bot on every other seat; any number of seats', () => {
+  it('starts like the 4 Player setup: Red is the human, a 1200 bot on every other seat; with 5 and 6 players no bot can play yet, so everybody is a human (command #94)', () => {
     expect(defaultSetup(3)).toEqual([H, bot(1200), bot(1200)]);
-    expect(defaultSetup(6)).toHaveLength(6);
+    expect(defaultSetup(5)).toEqual([H, H, H, H, H]);
+    expect(defaultSetup(6)).toEqual([H, H, H, H, H, H]);
+    expect([3, 5, 6].map(botsAvailable)).toEqual([true, false, false]);
     expect(humanSeatsOf(defaultSetup(3))).toEqual([0]);
   });
 

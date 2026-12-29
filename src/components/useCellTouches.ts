@@ -17,6 +17,9 @@ import { EMPTY_TOUCH_BOOK, localOfTouch, stepTouches, type Point, type TouchBook
  *
  * MARKS (command #89), the app's one gesture (logic/boardArrows.ts): a finger HELD still on a cell for LONG_PRESS_MS and then dragged draws an arrow, lifted on the cell it began on it marks
  * that cell. The hold comes first, so the same finger on a piece that moves off at once still drags the piece, and a hold that never moves is still a tap.
+ *
+ * ZOOM (command #94, the boards of 5 and 6): with `camera` a second finger takes over from the first, whatever that one was doing (its drag, hold or tap is forgotten), and the two pinch. While the
+ * board `pans`, one finger that begins anywhere but on a piece that can be dragged moves the board. A finger left over from a pinch does nothing until it is lifted, or joined again.
  */
 export interface CellTouchOptions {
   /** The cell under a point of the surface's frame, -1 for none. */
@@ -29,6 +32,14 @@ export interface CellTouchOptions {
   onDrop: (from: number, to: number) => void;
   /** Marks drawn by a finger. Absent: no hold is timed, and every drag is a piece or nothing. */
   marks?: { onArrow: (from: number, to: number) => void; onHighlight: (cell: number) => void };
+  /** Absent: the board cannot be zoomed, and a second finger is ignored. */
+  camera?: {
+    /** One finger may move the board (it is larger than its frame). */
+    pans: boolean;
+    /** The fingers of the gesture (one = pan, two = pinch) where they began and where they are now, in the surface's frame. */
+    onGesture: (from: readonly Point[], to: readonly Point[]) => void;
+    onGestureEnd: () => void;
+  };
 }
 
 /** The arrow a finger is drawing right now: from a cell to the finger, in the surface's frame. */
@@ -56,6 +67,19 @@ type RawTouch = GestureResponderEvent['nativeEvent']['changedTouches'][number];
 
 /** The mouse is a finger with this identifier (a touch identifier is a number written as text). */
 const MOUSE_ID = 'mouse';
+
+/** A finger that is down, for a pinch: where it began on the page and in the surface's frame, and where it is now in that frame. */
+interface Finger {
+  readonly page: Point;
+  readonly local: Point;
+  readonly now: Point;
+}
+
+/** A gesture of the camera: its fingers, and where they were when it began. */
+interface CameraGesture {
+  readonly ids: readonly string[];
+  readonly from: readonly Point[];
+}
 
 export function useCellTouches(options: CellTouchOptions): CellTouches {
   const surfaceRef = useRef<ViewInstance>(null);
@@ -86,12 +110,46 @@ export function useCellTouches(options: CellTouchOptions): CellTouches {
     return rect && { x: page.x - rect.left - window.pageXOffset, y: page.y - rect.top - window.pageYOffset };
   };
 
+  /** Every finger that is down, and the pan or pinch they make (only with `camera`). */
+  const fingersRef = useRef<Record<string, Finger>>({});
+  const gestureRef = useRef<CameraGesture | null>(null);
+  const startGesture = (ids: readonly string[], from: readonly Point[]) => (gestureRef.current = { ids, from });
+  const endGesture = () => {
+    if (!gestureRef.current) return;
+    gestureRef.current = null;
+    options.camera?.onGestureEnd();
+  };
+
   const begin = (id: string, page: Point, touch?: RawTouch) => {
-    if (Object.keys(bookRef.current).length > 0) return;
+    const others = Object.keys(options.camera ? fingersRef.current : bookRef.current);
+    if (others.length > 0 && (!options.camera || others.length > 1)) return;
     const local = startLocalOf(page, touch);
     if (!local) return;
+    if (options.camera) fingersRef.current = { ...fingersRef.current, [id]: { page, local, now: local } };
+    if (others.length === 1) {
+      const [first] = others;
+      follow(first, 'cancel', page);
+      endGesture();
+      startGesture([first, id], [fingersRef.current[first].now, local]);
+      return;
+    }
     bookRef.current = stepTouches(bookRef.current, { kind: 'start', id, at: page, target: { kind: 'grid' }, local }).book;
     if (options.marks && options.cellAt(local) >= 0) holdRef.current = setTimeout(() => (armedRef.current = true), LONG_PRESS_MS);
+  };
+
+  /** A finger of a pan or a pinch moved or was lifted. */
+  const steer = (id: string, kind: 'move' | 'end' | 'cancel', page: Point) => {
+    const finger = fingersRef.current[id];
+    if (!finger) return;
+    if (kind !== 'move') {
+      const { [id]: _lifted, ...left } = fingersRef.current;
+      fingersRef.current = left;
+      if (gestureRef.current?.ids.includes(id)) endGesture();
+      return;
+    }
+    fingersRef.current = { ...fingersRef.current, [id]: { ...finger, now: { x: finger.local.x + page.x - finger.page.x, y: finger.local.y + page.y - finger.page.y } } };
+    const gesture = gestureRef.current;
+    if (gesture?.ids.includes(id)) options.camera?.onGesture(gesture.from, gesture.ids.map((one) => fingersRef.current[one].now));
   };
 
   const follow = (id: string, kind: 'move' | 'end' | 'cancel', page: Point) => {
@@ -104,7 +162,13 @@ export function useCellTouches(options: CellTouchOptions): CellTouches {
     const from = options.cellAt(tracked.startLocal);
 
     if (kind === 'move') {
-      if (!book[id].drifted || from < 0) return;
+      if (!book[id].drifted || gestureRef.current) return;
+      if (options.camera?.pans && !armedRef.current && draggedRef.current === null && !(from >= 0 && options.canDrag(from))) {
+        clearTimeout(holdRef.current);
+        startGesture([id], [tracked.startLocal]);
+        return;
+      }
+      if (from < 0) return;
       if (armedRef.current) {
         setLiveArrow({ from, at });
         return;
@@ -139,6 +203,12 @@ export function useCellTouches(options: CellTouchOptions): CellTouches {
     if (from >= 0 && cell >= 0) options.onTap(cell);
   };
 
+  /** Everything one finger does: what it means on the cells first (that may begin a pan), then the camera. */
+  const track = (id: string, kind: 'move' | 'end' | 'cancel', page: Point) => {
+    follow(id, kind, page);
+    steer(id, kind, page);
+  };
+
   const eachTouch = (event: GestureResponderEvent, handle: (id: string, page: Point, touch: RawTouch) => void) => {
     for (const touch of Array.from(event.nativeEvent.changedTouches ?? [])) handle(String(touch.identifier), { x: touch.pageX, y: touch.pageY }, touch);
   };
@@ -155,16 +225,16 @@ export function useCellTouches(options: CellTouchOptions): CellTouches {
       onTouchStart: (event) => {
         // A finger whose lift was never reported (the app was interrupted) must not lock the board: it is not among the fingers that are down now.
         const down = Array.from(event.nativeEvent.touches ?? [], (touch) => String(touch.identifier));
-        for (const id of Object.keys(bookRef.current)) if (!down.includes(id)) follow(id, 'cancel', { x: 0, y: 0 });
+        for (const id of Object.keys({ ...bookRef.current, ...fingersRef.current })) if (!down.includes(id)) track(id, 'cancel', { x: 0, y: 0 });
         eachTouch(event, begin);
       },
-      onTouchMove: (event) => eachTouch(event, (id, page) => follow(id, 'move', page)),
+      onTouchMove: (event) => eachTouch(event, (id, page) => track(id, 'move', page)),
       onTouchEnd: (event) => {
         // A browser follows a finger's tap with a click at the same point: it would land on whatever the tap has just opened there (the backdrop of the promotion picker, cancelling it).
         if (Platform.OS === 'web') event.preventDefault();
-        eachTouch(event, (id, page) => follow(id, 'end', page));
+        eachTouch(event, (id, page) => track(id, 'end', page));
       },
-      onTouchCancel: (event) => eachTouch(event, (id, page) => follow(id, 'cancel', page)),
+      onTouchCancel: (event) => eachTouch(event, (id, page) => track(id, 'cancel', page)),
       onPointerDown: (event) =>
         ifMouse(event, (page) => {
           if (event.nativeEvent.button !== 0) return;
@@ -172,17 +242,17 @@ export function useCellTouches(options: CellTouchOptions): CellTouches {
           (surfaceRef.current as unknown as HTMLElement | null)?.setPointerCapture?.(event.nativeEvent.pointerId);
           begin(MOUSE_ID, page);
         }),
-      onPointerMove: (event) => ifMouse(event, (page) => follow(MOUSE_ID, 'move', page)),
-      onPointerUp: (event) => ifMouse(event, (page) => follow(MOUSE_ID, 'end', page)),
-      onPointerCancel: (event) => ifMouse(event, (page) => follow(MOUSE_ID, 'cancel', page)),
+      onPointerMove: (event) => ifMouse(event, (page) => track(MOUSE_ID, 'move', page)),
+      onPointerUp: (event) => ifMouse(event, (page) => track(MOUSE_ID, 'end', page)),
+      onPointerCancel: (event) => ifMouse(event, (page) => track(MOUSE_ID, 'cancel', page)),
       // A phone only: being the responder keeps the native scroll view from taking the drag (a browser is told by `touchAction` instead).
       onStartShouldSetResponder: (event) => {
         const local = Platform.OS === 'web' ? undefined : localOfTouch(event.nativeEvent);
         const cell = local ? options.cellAt(local) : -1;
         return cell >= 0 && options.canDrag(cell);
       },
-      // A finger that has been held on any cell is drawing: the scroll view must not take it either.
-      onMoveShouldSetResponder: () => Platform.OS !== 'web' && armedRef.current,
+      // A finger that has been held on any cell is drawing, and one or two may be moving the camera: the scroll view must not take them either.
+      onMoveShouldSetResponder: () => Platform.OS !== 'web' && (armedRef.current || gestureRef.current !== null),
       onResponderTerminationRequest: () => false,
     },
   };

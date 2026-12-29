@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addCustomBoardThemeOption, removeCustomBoardThemeOption } from '../../logic/boardThemes';
 import { AVAILABLE_PIECE_THEMES, addCustomPieceThemeOption, removeCustomPieceThemeOption } from '../../logic/pieceThemes';
@@ -29,6 +29,12 @@ describe('Diagnostics', () => {
     fireEvent.click(screen.getByTestId('open-piece-gallery'));
     expect(open).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Run text-fit check')).toBeTruthy();
+  });
+
+  it('every button under the header scrolls with the log, so none is out of reach in a short landscape window (command #94b)', () => {
+    render(<DiagnosticLogsScreen onBack={() => undefined} onOpenPieceGallery={() => undefined} onOpenMultiSeatPreview={() => undefined} />);
+    const scroll = within(screen.getByTestId('diagnostics-scroll'));
+    for (const label of ['Copy All', 'Clear', 'Run text-fit check', 'Piece gallery', 'Multi-player boards', 'No diagnostic entries yet.']) expect(scroll.getByText(label)).toBeTruthy();
   });
 });
 

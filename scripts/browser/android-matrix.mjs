@@ -520,6 +520,11 @@ async function selfTest() {
     expect('a number 12 dp below its move (the phone of command #32) is reported', kinds(await run(listItem('line-height:18px;position:relative;top:12px', 'line-height:18px'), { moveList: true })).has('movelist'));
     expect('a move at the top of a tall button while the number is centred is reported', kinds(await run(listItem('line-height:18px', 'min-height:44px;line-height:18px'), { moveList: true })).has('movelist'));
     expect('a screen that declares a move list and shows none is reported', kinds(await run('<div>no list</div>', { moveList: true })).has('movelist'));
+    // a zoomed board behind a frame the player pans (command #94): its cells may leave the window, the frame and every other control may not
+    const panned = (left, label) => `<div data-matrix-pannable="1" style="position:absolute;left:${left}px;top:100px;width:300px;height:300px;overflow:hidden"><div role="button" tabindex="0" aria-label="${label}" style="position:absolute;left:-80px;top:20px;width:50px;height:50px"></div></div>`;
+    expect('a board cell panned out of its frame is not offscreen', !kinds(await run(panned(20, '0a1, Red rook'))).has('offscreen'));
+    expect('another control behind the frame is', kinds(await run(panned(20, 'Resign'))).has('offscreen'));
+    expect('a pannable frame that leaves the window is', kinds(await run(panned(100, '0a1, Red rook'))).has('offscreen'));
     // the gear check (command #34): a 360 x 640 window, no insets -> the zone is x 288..360, y 0..64
     const chipAt = (left, top) => `<div role="button" tabindex="0" style="position:absolute;left:${left}px;top:${top}px;width:60px;height:48px">Resign</div>`;
     expect('a control under the top right gear zone is reported', kinds(await run(chipAt(296, 8))).has('gear'));
