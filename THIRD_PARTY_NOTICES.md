@@ -161,7 +161,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | @expo/sudo-prompt | 9.3.2 | MIT | production | https://www.npmjs.com/package/@expo/sudo-prompt |
 | @expo/ws-tunnel | 2.0.1 | MIT | production | https://www.npmjs.com/package/@expo/ws-tunnel |
 | @expo/xcpretty | 4.4.7 | MIT | production | https://www.npmjs.com/package/@expo/xcpretty |
-| @isaacs/nonrecursive-glob-match | 1.1.9 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match |
+| @isaacs/nonrecursive-glob-match | 1.1.14 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match |
 | @isaacs/ttlcache | 1.4.1 | ISC | production | https://www.npmjs.com/package/@isaacs/ttlcache |
 | @jest/schemas | 29.6.3 | MIT | production | https://www.npmjs.com/package/@jest/schemas |
 | @jest/types | 29.6.3 | MIT | production | https://www.npmjs.com/package/@jest/types |
@@ -284,7 +284,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | boolbase | 2.0.0 | ISC | production | https://www.npmjs.com/package/boolbase |
 | bplist-creator | 0.1.0 | MIT | production | https://www.npmjs.com/package/bplist-creator |
 | bplist-parser | 0.3.1 | MIT | production | https://www.npmjs.com/package/bplist-parser |
-| brace-expansion | 5.0.12 | MIT | production | https://www.npmjs.com/package/brace-expansion |
+| brace-expansion | 5.1.6 | MIT | production | https://www.npmjs.com/package/brace-expansion |
 | braces | 3.0.3 | MIT | production | https://www.npmjs.com/package/braces |
 | browserslist | 4.29.5 | MIT | production | https://www.npmjs.com/package/browserslist |
 | bser | 2.1.2 | MIT | production | https://www.npmjs.com/package/bser |
@@ -494,7 +494,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | mime-types | 2.1.35 | MIT | production | https://www.npmjs.com/package/mime-types |
 | mime-types | 3.0.2 | MIT | production | https://www.npmjs.com/package/mime-types |
 | mimic-fn | 1.2.0 | MIT | production | https://www.npmjs.com/package/mimic-fn |
-| minimatch | 11.0.18 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/minimatch |
+| minimatch | 11.0.31 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/minimatch |
 | minipass | 7.1.3 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/minipass |
 | ms | 2.0.0 | MIT | production | https://www.npmjs.com/package/ms |
 | ms | 2.1.3 | MIT | production | https://www.npmjs.com/package/ms |
@@ -633,7 +633,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | type-fest | 0.21.3 | (MIT OR CC0-1.0) | production | https://www.npmjs.com/package/type-fest |
 | type-fest | 0.7.1 | (MIT OR CC0-1.0) | production | https://www.npmjs.com/package/type-fest |
 | typescript | 6.0.3 | Apache-2.0 | production | https://www.npmjs.com/package/typescript |
-| ua-parser-js | 1.0.41 | MIT | production | https://www.npmjs.com/package/ua-parser-js |
+| ua-parser-js | 1.0.42 | MIT | production | https://www.npmjs.com/package/ua-parser-js |
 | undici | 6.29.1 | MIT | production | https://www.npmjs.com/package/undici |
 | undici-types | 6.21.0 | MIT | production | https://www.npmjs.com/package/undici-types |
 | unicode-canonical-property-names-ecmascript | 2.0.1 | MIT | production | https://www.npmjs.com/package/unicode-canonical-property-names-ecmascript |
