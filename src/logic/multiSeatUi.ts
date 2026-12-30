@@ -24,9 +24,6 @@ export function multiSeatIntro(seats: SeatCount): string {
   return `${NUMBER_WORDS[seats]} players, one ${SIDES[seats]} board. Checkmate a player to put them out — the last one standing wins. ${order}`;
 }
 
-/** Under the seats of the setup when no bot can take one (`botsAvailable`). */
-export const BOTS_COMING_SOON = 'Bots for 5/6 players: coming soon';
-
 const ELIMINATION_TEXT: Readonly<Record<EliminationReason, string>> = { checkmate: 'checkmated', resignation: 'resigned', timeout: 'out of time' };
 
 /** The word on a seat's card. */

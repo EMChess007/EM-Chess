@@ -8,8 +8,8 @@ import SeatSetup from '../components/SeatSetup';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES } from '../logic/multiSeatBoardView';
 import type { SeatCount } from '../logic/multiSeat';
-import { botsAvailable, withSeat, type MultiSeatSetup } from '../logic/multiSeatSetup';
-import { BOTS_COMING_SOON, MULTI_SEAT_SUBTITLE, multiSeatIntro, multiSeatRules, multiSeatTitle } from '../logic/multiSeatUi';
+import { withSeat, type MultiSeatSetup } from '../logic/multiSeatSetup';
+import { MULTI_SEAT_SUBTITLE, multiSeatIntro, multiSeatRules, multiSeatTitle } from '../logic/multiSeatUi';
 
 interface MultiSeatSetupScreenProps {
   /** The choices live in App's navigation state, so they survive the trip to the bot roster and to the time control. */
@@ -37,7 +37,6 @@ export default function MultiSeatSetupScreen({ setup, onChange, onPickBot, onCon
         </Pressable>
         <SeatSetup
           seats={setup}
-          noBots={botsAvailable(seats) ? undefined : BOTS_COMING_SOON}
           names={MULTI_SEAT_NAMES}
           colors={MULTI_SEAT_COLORS}
           onChange={(seat, controller) => onChange(withSeat(setup, seat, controller))}

@@ -47,7 +47,7 @@ interface MultiSeatGameScreenProps {
 }
 
 /**
- * Local 3, 5 or 6 Player Chess, as many as the setup has seats (commands #89 - #91, #94; MULTISEAT_SPEC.md sections 14, 15 and 18): humans at one device and / or bots, as the setup says. The game is one immutable `LocalGame`
+ * Local 3, 5 or 6 Player Chess, as many as the setup has seats (commands #89 - #91, #94, #96; MULTISEAT_SPEC.md sections 14, 15, 18 and 19): humans at one device and / or bots, as the setup says. The game is one immutable `LocalGame`
  * (logic/multiSeatGame.ts), the rules are the engine's, the clocks are drawn outside this screen's state (useMultiSeatClock). Not saved, not rated, nothing online.
  *
  * THE BOARD'S BOTTOM. One human: always that seat. Several: the human to move, and while bots play the next human to come (`humanToPlay`), unless Auto-turn is off.

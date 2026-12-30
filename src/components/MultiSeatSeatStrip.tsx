@@ -100,7 +100,7 @@ function MultiSeatSeatStrip({
               {!grid && materialText}
             </View>
             {players && (
-              <Text testID={`seat-player-${seat}`} style={styles.player}>
+              <Text testID={`seat-player-${seat}`} style={[styles.player, grid && styles.gridPlayer]}>
                 {online ? shortenWords(players[seat], cardWordLimit(window.width, state.seats)) : players[seat]}
               </Text>
             )}
@@ -140,6 +140,8 @@ function createStyles(colors: AppColors) {
     card: { flex: 1, gap: 1, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
     grid: { flexWrap: 'wrap', paddingHorizontal: 0 },
     gridCard: { flexGrow: 1, flexShrink: 1, flexBasis: '30%', gap: 0, paddingVertical: 2, paddingHorizontal: 4 },
+    // The longest word of a bot's name ("Unbeatable") must fit on one line of the narrowest card (matrix screen game-six-player-names).
+    gridPlayer: { fontSize: 10, marginHorizontal: -2 },
     gridTime: { fontSize: 15 },
     gridStatus: { fontSize: 10 },
     timeRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 4 },

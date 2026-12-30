@@ -2188,13 +2188,25 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 ## 65. Command #94: 5 and 6 Player Chess at one device, landscape and zoom (branch `paired/five-six-player`, app only)
 
 - `npx vitest run --project logic multiSeat` = the engine on 5 and 6 seats (`multiSeatFiveSix`), the camera's arithmetic (`multiSeatZoom`), the six colours for a colour-blind eye (`multiSeatBoardView`), the driver's cell centres
-  (`multiSeatCells`). `npx vitest run --project dom multiSeatWide` = the setup without bots, the landscape screen, the zoom in a browser and on a phone (`Platform.OS` android: the cover over the board, `locationX`).
+  (`multiSeatCells`). `npx vitest run --project dom multiSeatWide` = the setup, the landscape screen with people only (bots: section 66), the zoom in a browser and on a phone (`Platform.OS` android: the cover over the board, `locationX`).
 - **A finger in those tests goes where the cell is DRAWN now**: the polygon's corners plus the place of `multi-seat-content` in the frame. A cell outside the frame cannot be touched, so a test that pans must keep its cells in view.
   Since command #94b it has no label either: `cellOf` finds it again on the whole board.
 - **Device matrix**: `game-five-player`, `game-six-player`, `game-six-player-zoomed` (landscape windows; the lock does nothing in a browser), `setup-…`, `rules-six-player`, `board-…` (the preview). `multiSeatWide` allows cells of 9.6 dp: that is
   the whole board, decision Q7.
 - **Phone** (`multiPlayerLandscape` in `scripts/android/e2e.mjs`, 5 and 6 players): rotation to landscape and back, one move by touch on the whole board, "+", one move on the zoomed board. The beacon's `box` says where the board lies in its
   touch surface. NOT covered on the emulator: the pinch and the drag to pan (`adb input` has one finger); they are a manual check.
+
+## 66. Command #96: bots and premoves for 5 and 6 Player Chess (branch `paired/five-six-bots`, both repos: `multiSeat/bot.ts` is mirrored)
+
+- `npx vitest run --project logic multiSeatBotFiveSix` (about 50 s) = games of bots only to a result, bishops through the centre, a stalemate skipped, a mated seat, the levels' order on fixed positions, the same search continued from
+  2000 up (depths and nodes as literals), the time cap with a fake clock, `moveKey` unique on 192 cells. `multiSeatBotBundle` = bundle, module and sliced JS answer alike with 3, 5 and 6 seats.
+- **The levels test runs the generated BUNDLE in a `vm` context**, not the module: vitest wraps every call between modules and the search is then about ten times slower. Its sample is small, so it compares 400, 800 and 1400 only;
+  neighbours can come out the other way round (MULTISEAT_SPEC.md section 19).
+- `npx vitest run --project dom multiSeatWide` = the setup with bots; `multiSeatWideBots`: every bot answers with one Diagnostics line, Undo, New Game, resigning, several humans, the zoom kept while bots move (also during a pinch), a
+  premove on the zoomed board.
+- **Device matrix**: `game-five-player`, `game-six-player`, `game-six-player-zoomed` are against bots now; new `game-five-player-people` and `game-six-player-names` (the longest bot names on the narrow seat cards).
+- **Phone** (`multiPlayerBots` in `scripts/android/e2e.mjs`, 5 and 6 players, large-touch): "+", one move on the zoomed board, every bot answers from the WebView (`EVIDENCE multi-seat-bot (N seats)` prints depth, nodes and nodes/s),
+  `box` unchanged. Only logcat rows newer than the last one before the move count. `multiPlayerLandscape` sets the other seats to Human first. A premove and a pinch while bots think are a manual check.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
