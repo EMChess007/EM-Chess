@@ -35,6 +35,7 @@ Spell, Horde, Crazyhouse; 4-seat: 4 Player, 4P Giveaway, Chaturaji; Crazy Bughou
   hand (nightly matrix / fuzz) unless the user asks; no schedules except the weekly security-audit.
 - LICENCES (K13): the app is GPL-3.0-or-later (it bundles Stockfish). A new dependency, asset, font, sound or data file needs a licence on the allow-list
   (`npm run check:licenses`, CI `test`) and an entry in THIRD_PARTY_NOTICES.md (`npm run notices`; art/data: `src/data/thirdPartyAssets.ts`).
+- ZERO VULNERABILITIES (K15): `npm audit` must report 0 at ANY severity (low included) on every PR and on master/main; a new advisory is fixed first, before other work, with the smallest change (npm audit fix / an override to a patched version, never --force), plus check:licenses + notices.
 - One branch per task, PR to `master` (backend: `main`). Never merge. Never force-push. Never `SKIP_PREPUSH` on a final commit.
 - The user merges only when `test`, `device-matrix`, `android-e2e` and `security-audit` are all green.
 - android-e2e required = smoke + full e2e (release-mode APK) for every slice EXCEPT large-perf, whose full e2e is informational (command #52; TODO.md) while its smoke stays required. `ANDROID_E2E_STRICT=1` is set in `android-e2e.yml` (command #49, after 3 consecutive all-green 8/8 release runs: PR #36 attempt 2, PR #36, PR #38); the RUNNER/APP retry and the "Full e2e results" summary section stay (TESTING.md 45, 53).

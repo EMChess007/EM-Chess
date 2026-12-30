@@ -83,19 +83,26 @@ describe('what the zero depends on', () => {
   it('pins the transitive packages whose fixed versions the parents do not ask for yet (glob, minimatch, css-what), at a fixed major', () => {
     // command #71b: the floors are the first versions the advisories published during the suspension call fixed (glob <= 14.0.5, minimatch 7.4.0 - 11.0.7, css-what 2.0.0 - 8.0.0)
     expect(pkg.overrides?.glob).toBe('^14.0.6');
-    expect(pkg.overrides?.minimatch).toBe('^11.0.8');
+    // command #95: GHSA-p9q2-3w37-w9wr (minimatch 11.0.0 - 11.0.24) raised the floor again
+    expect(pkg.overrides?.minimatch).toBe('^11.0.25');
     expect(pkg.overrides?.['css-what']).toBe('^8.1.0');
     // the lock really holds them, and no vulnerable copy of any of them remains next to them
     let cssWhat = 0;
     for (const [path, entry] of Object.entries(lock.packages)) {
       if (/(^|\/)node_modules\/glob$/.test(path)) expect(entry.version, path).toMatch(/^14\.(0\.[6-9]|0\.\d\d+|[1-9]\d*\.\d+)/);
-      if (/(^|\/)node_modules\/minimatch$/.test(path)) expect(entry.version, path).toMatch(/^11\.(0\.[89]|0\.\d\d+|[1-9]\d*\.\d+)/);
+      if (/(^|\/)node_modules\/minimatch$/.test(path)) expect(entry.version, path).toMatch(/^11\.(0\.(2[5-9]|[3-9]\d|\d{3,})|[1-9]\d*\.\d+)$/);
       if (/(^|\/)node_modules\/css-what$/.test(path)) {
         cssWhat += 1;
         expect(entry.version, path).toMatch(/^8\.([1-9]\d*)\.\d+/);
       }
     }
     expect(cssWhat).toBe(1);
+  });
+
+  it('command #95: the lock holds no ua-parser-js with the GHSA-xmcr-vgrj-vxj8 ReDoS (1.0.1 - 1.0.41; fbjs, under react-native-web, asks for ^1.0.35, so no override is needed)', () => {
+    const copies = Object.entries(lock.packages).filter(([path]) => /(^|\/)node_modules\/ua-parser-js$/.test(path));
+    expect(copies).toHaveLength(1);
+    expect(copies[0][1].version).toMatch(/^1\.(0\.(4[2-9]|[5-9]\d|\d{3,})|[1-9]\d*\.\d+)$/);
   });
 
   it('command #86: css-select (for domutils) and plist are pinned at a fixed major, jsdom is one that asks for the fixed parse5, and the lock holds no vulnerable copy', () => {
