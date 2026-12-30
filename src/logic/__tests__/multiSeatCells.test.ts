@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cellCentre, wideCellCentre } from '../../../scripts/android/lib/multiSeatCells.mjs';
 import { parseCell } from '../multiSeat';
-import { boardView, cellAtPoint } from '../multiSeatBoardView';
+import { MULTI_SEAT_NAMES, boardView, cellAtPoint } from '../multiSeatBoardView';
 import { fitCamera, stepCamera, wideLayout, zoomArea } from '../multiSeatZoom';
 
 /** Command #90: the emulator scenario `threePlayerBots` touches the cells the app draws, opens the game by testIDs the app has, and proves the WebView runner. */
@@ -88,6 +88,25 @@ describe('the emulator driver and the 3-player board', () => {
     expect(body).toContain("{ label: 'Zoom in' }");
     expect(read('src/components/MultiSeatWideBody.tsx')).toContain("'Zoom in'");
     expect(read('src/components/MultiSeatBoard.tsx')).toContain('box: [camera.x / frame.width, camera.y / frame.height, view.width / frame.width, view.height / frame.height]');
+    for (const orientation of ["'landscape', channel", "'portrait', null"]) expect(body).toContain(`waitForRotation(dev, ${orientation}`);
+    // the other seats open as bots (command #96): the scenario of people sets each one to Human by the label the setup has
+    expect(body).toContain("['Blue', 'Yellow', 'Green', 'Purple', 'Cyan'].slice(0, seats - 1).map((color) => ({ label: `${color}: human` }))");
+    expect(read('src/components/SeatSetup.tsx')).toContain('accessibilityLabel={`${name}: human`}');
+    expect(MULTI_SEAT_NAMES).toEqual(['Red', 'Blue', 'Yellow', 'Green', 'Purple', 'Cyan']);
+  });
+
+  it('the scenarios of 5 and 6 players vs bots (command #96): in the touch part only; every bot seat must answer from the WebView with a row of its own game, and the zoom must stay', () => {
+    const e2e = read('scripts/android/e2e.mjs');
+    for (const [seats, id] of [[5, 'five'], [6, 'six']]) expect(e2e).toContain(`      await multiPlayerBots(dev, ${seats}, '${id}-player-chess-button');`);
+    expect(read('scripts/android/smoke.mjs')).not.toContain('multiPlayerBots');
+    const scenario = e2e.slice(e2e.indexOf('async function multiPlayerBots('));
+    const body = scenario.slice(0, scenario.indexOf('\n}\n'));
+    expect(body).toContain("{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }");
+    expect(body).toContain('for (let seat = 1; seat < seats; seat++)');
+    expect(body).toContain("line.runner !== 'webview'");
+    expect(body).toContain('rows.slice(rows.lastIndexOf(lastOldRow) + 1)');
+    expect(body.indexOf('const lastOldRow')).toBeLessThan(body.indexOf("await touch('e2'"));
+    expect(body).toContain('JSON.stringify(back.box) !== box');
     for (const orientation of ["'landscape', channel", "'portrait', null"]) expect(body).toContain(`waitForRotation(dev, ${orientation}`);
   });
 

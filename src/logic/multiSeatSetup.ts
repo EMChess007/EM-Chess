@@ -12,12 +12,8 @@ import { gameStatusText } from './multiSeatUi';
 /** By seat; its length is the number of seats. */
 export type MultiSeatSetup = readonly SeatController[];
 
-/** The bots play 3 Player Chess only: on 5 and 6 seats their search is neither tuned nor measured yet (T7b). */
-export const botsAvailable = (seats: number): boolean => seats === 3;
-
-/** Red is the human, every other seat a bot, as the 4 Player setup begins too; where no bot can play, everybody is a human. */
-export const defaultSetup = (seats: SeatCount): MultiSeatSetup =>
-  Array.from({ length: seats }, (_, seat): SeatController => (seat === 0 || !botsAvailable(seats) ? { kind: 'human' } : { kind: 'bot', elo: DEFAULT_BOT_ELO }));
+/** Red is the human, every other seat a bot, as the 4 Player setup begins too. */
+export const defaultSetup = (seats: SeatCount): MultiSeatSetup => Array.from({ length: seats }, (_, seat): SeatController => (seat === 0 ? { kind: 'human' } : { kind: 'bot', elo: DEFAULT_BOT_ELO }));
 
 export const withSeat = (setup: MultiSeatSetup, seat: number, controller: SeatController): MultiSeatSetup => setup.map((old, other) => (other === seat ? controller : old));
 

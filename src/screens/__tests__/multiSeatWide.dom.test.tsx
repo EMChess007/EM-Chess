@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AppAlertHost from '../../components/AppAlert';
 import { gameFrom, parsePosition, type MultiSeatState } from '../../logic/multiSeat';
-import { defaultSetup } from '../../logic/multiSeatSetup';
+import { defaultSetup, type MultiSeatSetup } from '../../logic/multiSeatSetup';
 import { setAutoTurn } from '../../logic/multiSeatViewSettings';
 import { cellOf, fireTouch, setWindowSize, type FakeTouch } from '../../test/domKit';
 import type { TimeControl } from '../../types/timeControl';
@@ -16,12 +16,12 @@ import MultiSeatSetupScreen from '../MultiSeatSetupScreen';
 vi.mock('@sentry/react-native', () => ({ addBreadcrumb: () => undefined })); // reached through diagnosticLog
 vi.mock('../../engine/MultiSeatBotBridge', () => ({
   default: () => {
-    throw new Error('a game of 5 or 6 has no bots yet');
+    throw new Error('a game of people only mounts no WebView');
   },
 }));
 
 /**
- * 5 AND 6 PLAYER CHESS, RENDERED (command #94): the setup without bots, the landscape game screen and its zoom, on the real engine and touch layer. A finger goes where the board DRAWS a cell now - the
+ * 5 AND 6 PLAYER CHESS, RENDERED (command #94): the setup, and with people only the landscape game screen and its zoom, on the real engine and touch layer (with bots: multiSeatWideBots.dom.test.tsx). A finger goes where the board DRAWS a cell now - the
  * corners of the rendered polygon, moved by the content's place in the frame -, so a tap on a zoomed and panned board that reached another cell would fail here.
  */
 const NO_CLOCK: TimeControl = { id: 'unlimited', label: 'No time limit', initialSeconds: 0, incrementSeconds: 0, category: 'unlimited' };
@@ -51,7 +51,7 @@ const locks = () => vi.mocked(ScreenOrientation.lockAsync).mock.calls.map(([lock
 const show = (seats: 5 | 6, props: Partial<ComponentProps<typeof MultiSeatGameScreen>> = {}) =>
   render(
     <>
-      <MultiSeatGameScreen setup={defaultSetup(seats)} timeControl={NO_CLOCK} onExit={() => undefined} {...props} />
+      <MultiSeatGameScreen setup={Array.from({ length: seats }, () => ({ kind: 'human' }) as const)} timeControl={NO_CLOCK} onExit={() => undefined} {...props} />
       <AppAlertHost />
     </>,
   );
@@ -106,24 +106,35 @@ const offered = () => screen.queryAllByLabelText(/can move here/).map((el) => el
 const bottomSeat = (seats: number) => Array.from({ length: seats }, (_, seat) => seat).reduce((low, seat) => (inFrame(`${seat}e1`).y > inFrame(`${low}e1`).y ? seat : low));
 
 describe('the setup of 5 and 6 players', () => {
-  function Setup({ seats, onPickBot }: { seats: 5 | 6; onPickBot: () => void }) {
+  let chosen: MultiSeatSetup = [];
+  function Setup({ seats, onPickBot }: { seats: 5 | 6; onPickBot: (seat: number) => void }) {
     const [setup, setSetup] = useState(defaultSetup(seats));
+    chosen = setup;
     return <MultiSeatSetupScreen setup={setup} onChange={setSetup} onPickBot={onPickBot} onContinue={() => undefined} onBack={() => undefined} />;
   }
 
-  it.each([[5, 'Purple'], [6, 'Cyan']] as const)('%i seats, all human; the Bot switches are off and a note says why', (seats, last) => {
+  it.each([[5, 'Purple'], [6, 'Cyan']] as const)('%i seats: you and a 1200 bot in every other seat, each with a level of its own to pick; any seat may be a human, not every seat a bot', (seats, last) => {
     const onPickBot = vi.fn();
     render(<Setup seats={seats} onPickBot={onPickBot} />);
     expect(screen.getByText(`${seats} Player Chess`)).toBeTruthy();
-    expect(text('no-bots')).toBe('Bots for 5/6 players: coming soon');
+    expect(screen.queryByText(/coming soon/i)).toBeNull();
     expect(screen.getAllByTestId(/^seat-card-/)).toHaveLength(seats);
     expect(within(screen.getByTestId(`seat-card-${seats - 1}`)).getByText(last)).toBeTruthy();
+    expect(chosen.map((controller) => (controller.kind === 'bot' ? controller.elo : 'human'))).toEqual(['human', ...Array(seats - 1).fill(1200)]);
+    const picks = screen.getAllByTestId(/^pick-bot-/);
+    expect(picks.map((row) => row.textContent)).toEqual(Array(seats - 1).fill('AmateurELO 1200›'));
+    picks.forEach((row) => fireEvent.click(row));
+    expect(onPickBot.mock.calls).toEqual(Array.from({ length: seats - 1 }, (_, i) => [i + 1]));
+
+    press(`${last}: human`);
+    expect(chosen[seats - 1]).toEqual({ kind: 'human' });
     for (const bot of screen.getAllByLabelText(/: bot$/)) {
-      expect(bot.getAttribute('aria-disabled')).toBe('true');
+      expect(bot.getAttribute('aria-disabled')).not.toBe('true');
       fireEvent.click(bot);
     }
-    expect(screen.queryByTestId(/^pick-bot-/)).toBeNull();
-    expect(screen.getByTestId('choose-time-control').getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getAllByTestId(/^pick-bot-/)).toHaveLength(seats);
+    expect(screen.getByText('At least one seat must be a human.')).toBeTruthy();
+    expect(screen.getByTestId('choose-time-control').getAttribute('aria-disabled')).toBe('true');
   });
 });
 

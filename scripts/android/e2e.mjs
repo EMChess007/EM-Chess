@@ -1221,7 +1221,8 @@ async function threePlayerOnline(dev) {
 }
 
 /**
- * 5 AND 6 PLAYER CHESS at one device (command #94), in the release APK, modelled on capablancaLandscape2p: Play -> the Multi Player Variations card's button (by testID) -> everybody is a human -> 5 min.
+ * 5 AND 6 PLAYER CHESS at one device (command #94), in the release APK, modelled on capablancaLandscape2p: Play -> the Multi Player Variations card's button (by testID) -> every seat but Red's is set
+ * to Human (they are bots until then, command #96) -> 5 min.
  * The game turns the screen to LANDSCAPE. Red plays e2-e4 on the whole board; then "+" is pressed and Blue, who is at the bottom now, plays e2-e4 on the ZOOMED board: where the board lies in its
  * frame comes from the app's beacon (`box`), so a hit test that forgot the zoom would select another cell. Back on Home the screen is portrait again. Every wait ends on its condition.
  */
@@ -1234,7 +1235,8 @@ async function multiPlayerLandscape(dev, seats, buttonId) {
     const said = () => dev.beacon.get(channel) ?? null;
     dev.beacon.forget(channel);
     await openMenuRow(dev, { id: buttonId }, `${seats} Player Chess`);
-    await dev.runSteps([{ id: 'choose-time-control' }, { text: '5 min' }]);
+    const people = ['Blue', 'Yellow', 'Green', 'Purple', 'Cyan'].slice(0, seats - 1).map((color) => ({ label: `${color}: human` }));
+    await dev.runSteps([...people, { id: 'choose-time-control' }, { text: '5 min' }]);
     const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.seats === seats && s.turn === 0, 40_000);
     if (!start) return record(name, [`the ${seats}-player game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
     const during = await waitForRotation(dev, 'landscape', channel, name);
@@ -1271,6 +1273,75 @@ async function multiPlayerLandscape(dev, seats, buttonId) {
     const after = await waitForRotation(dev, 'portrait', null, name);
     if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
     record(name, issues, `position "${position}"`);
+  });
+}
+
+/**
+ * 5 PLAYER CHESS vs 4 BOTS and 6 PLAYER CHESS vs 5 BOTS (command #96), in the release APK, the landscape twin of threePlayerBots: the setup as it opens (Red is the human, every other seat a bot of
+ * ELO 1200) with Maestro (ELO 2400) for Blue -> 5 min. The human zooms in once and plays 0e2 -> 0e4 by real touches on the zoomed board; EVERY bot must answer from the WebView (the turn is back at
+ * seat 0 with another last move, and each bot seat has its own logcat line; nodes and ms are printed, not judged), and the part of the board on the screen (`box`) must be the one the human left.
+ */
+async function multiPlayerBots(dev, seats, buttonId) {
+  const name = `${seats} Player Chess vs ${seats - 1} bots: one move on the zoomed board, every bot answers from the WebView`;
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await openMenuRow(dev, { id: buttonId }, `${seats} Player Chess`);
+    await dev.runSteps([{ id: 'pick-bot-1' }, { text: 'Maestro' }, { id: 'choose-time-control' }, { text: '5 min' }]);
+    const start = await dev.beacon.waitFor(channel, (s) => s.rect && s.rect.w > 50 && s.seats === seats && s.turn === 0, 40_000);
+    if (!start) return record(name, [`the ${seats}-player bot game reported no board state; on screen: ${visibleWords(await dev.look().then((l) => l.nodes).catch(() => []), 30).join(' | ')}`]);
+    const during = await waitForRotation(dev, 'landscape', channel, name);
+    if (!during.verdict.ok) issues.push(`with the game open the screen is not landscape: ${during.verdict.why}`);
+    const ready = await waitLandscapeBoard(dev, channel, name);
+    if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
+    const whole = said()?.box?.[2] ?? 0;
+    await dev.runSteps([{ label: 'Zoom in' }]);
+    const zoomed = await dev.beacon.waitFor(channel, (s) => Array.isArray(s.box) && s.box[2] > whole * 1.4, 10_000);
+    if (!zoomed) issues.push(`"+" did not zoom the board; the app says ${JSON.stringify(said())}`);
+    // only the rows written after this one are this game's (an earlier game against bots left rows for the same seats)
+    const botRows = () => String(dev.sh('logcat -d -t 6000 | grep -F "[multi-seat-bot]" | tail -40 || true', { timeout: 30_000 }) ?? '').split('\n').filter((row) => row.trim() !== '');
+    const lastOldRow = botRows().at(-1);
+
+    const touch = async (square, understood) => {
+      const tap = wideCellCentre(said() ?? start, square);
+      dev.tap(tap.x, tap.y);
+      if (await understood(1800)) return 'tap';
+      const press = wideCellCentre(said() ?? start, square);
+      dev.press(press.x, press.y, 90);
+      return (await understood(2500)) ? 'press' : null;
+    };
+    const first = await touch('e2', (ms) => waitSelected(dev, channel, '0e2', ms));
+    const box = JSON.stringify(said()?.box ?? null);
+    // the first bots may have answered already: any last move counts
+    const second = first && (await touch('e4', (ms) => dev.beacon.waitFor(channel, (s) => s.lastMove !== null, ms)));
+    let position = '?';
+    if (!second) issues.push(`touched e2 (${first ?? 'not understood'}) then e4: the app says ${JSON.stringify(said())}`);
+    else {
+      const back = await dev.beacon.waitFor(channel, (s) => s.turn === 0 && s.lastMove !== null && s.lastMove !== '0e2-0e4', 120_000);
+      if (!back) issues.push(`the turn did not come back after the ${seats - 1} bots within the bound; the app says ${JSON.stringify(said())}`);
+      else {
+        position = back.position;
+        if (JSON.stringify(back.box) !== box) issues.push(`the bots' moves changed the zoom: the board lay at ${box}, now at ${JSON.stringify(back.box)}`);
+      }
+      const rows = botRows();
+      const text = rows.slice(rows.lastIndexOf(lastOldRow) + 1).join('\n');
+      for (let seat = 1; seat < seats; seat++) {
+        const line = text.split('\n').map((one) => parseMultiSeatBotLine(one, seat)).filter((one) => one !== null).at(-1);
+        if (!line) issues.push(`no "[multi-seat-bot] runner .. seat ${seat}" line in logcat: ${rawLines(text) || '(none)'}`);
+        else {
+          if (line.runner !== 'webview') issues.push(`seat ${seat}'s search ran in runner ${line.runner}, not webview: ${rawLines(text)}`);
+          log(`  EVIDENCE multi-seat-bot (${seats} seats): ${multiSeatBotEvidence(line)}`);
+        }
+      }
+    }
+    await dev.snapshot(`${seats}-player-bots-after-answers`);
+    await toHome(dev);
+    const after = await waitForRotation(dev, 'portrait', null, name);
+    if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
+    record(name, issues, `0e2-0e4 by ${first}/${second}; position after the bots "${position}"`);
   });
 }
 
@@ -3106,6 +3177,8 @@ try {
       await threePlayerBots(dev); // 3 Player Chess vs two bots (command #90): one move by touch, both bots answer from the WebView
       await multiPlayerLandscape(dev, 5, 'five-player-chess-button'); // 5 and 6 Player Chess (command #94): landscape, a move by touch before and after the zoom
       await multiPlayerLandscape(dev, 6, 'six-player-chess-button');
+      await multiPlayerBots(dev, 5, 'five-player-chess-button'); // 5 and 6 Player Chess vs bots (command #96): one move on the zoomed board, every bot answers from the WebView
+      await multiPlayerBots(dev, 6, 'six-player-chess-button');
     }
     // the Board Editor's 64 squares are 8 columns x 8 rows (command #55b): its own part, run on the 360 dp phone (where the bug showed) and the large one
     if (PARTS.has('boardeditor')) await boardEditorGrid(dev);

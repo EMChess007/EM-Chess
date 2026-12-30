@@ -5,8 +5,8 @@ import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
 import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES } from '../onlineGames';
 
 /**
- * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate); 5 and 6 Player Chess by humans at one
- * device (command #94), on the same screens. It is a mode of its own, like 4 Player Chess:
+ * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate); 5 and 6 Player Chess by humans and
+ * bots at one device (commands #94, #96), on the same screens. It is a mode of its own, like 4 Player Chess:
  * not a `GameVariant`, so it can be combined with no variant, and the 2-player screens, the bot screens and the tournaments do not know it. Pinned here place by place; the step that opens a mode changes its
  * line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx, the online screens in multiSeatOnline.dom.test.tsx.
  */

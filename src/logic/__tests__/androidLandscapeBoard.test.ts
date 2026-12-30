@@ -71,8 +71,8 @@ describe('the scenarios use it (source scan)', () => {
     expect(e2e).not.toContain('s.rect && s.rect.w > s.rect.h');
   });
   it('capablancaBot2p and the online Capablanca scenario wait for the landscape board and touch through the shared helper', () => {
-    // (the third is multiPlayerLandscape, 5 and 6 Player Chess: command #94)
-    expect(e2e.match(/await waitLandscapeBoard\(dev, /g)?.length).toBe(3);
+    // (the third and the fourth are multiPlayerLandscape and multiPlayerBots, 5 and 6 Player Chess: commands #94, #96)
+    expect(e2e.match(/await waitLandscapeBoard\(dev, /g)?.length).toBe(4);
     expect(e2e).toContain("touchCapablancaSquare(dev, 'state-board-2p', square, 'w', state, until)");
     expect(e2e).toContain('touchCapablancaSquare(dev, CH, square, me, landscape, until)');
   });

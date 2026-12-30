@@ -4,7 +4,7 @@ Status: **T0 = this text + the board geometry (`src/logic/multiSeat/geometry.ts`
 T2 = the drawn board and its touches, in a Diagnostics preview (section 13), command #88. T3 = the local 3-player game (section 14), command #89.
 T4 = bots, and premoves against them (section 15), command #90. T5 = the server: engine mirror, rooms, queue, friend rooms, wire (section 16), command #92.
 T6 = the online screens: queue, friend room, game, spectator, rejoin (section 17), command #93.
-T7a = 5 and 6 Player Chess at one device, people only (section 18), command #94.**
+T7a = 5 and 6 Player Chess at one device (section 18), command #94. T7b = bots and premoves for 5 and 6 (section 19), command #96.**
 The choices are in section 10, all decided: Q1-Q6 and Q8 (USER DECISION 2026-12-23), Q7 (USER DECISION 2026-12-28). Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
@@ -203,7 +203,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
-T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too (done, command #93: section 17). T7a 5 and 6 seats: the engine proven on them, the local game (done, command #94: section 18). Then T7b bots for 5 and 6, and 5 and 6 online.
+T1 rules engine (done, command #87: generic in the number of seats, proven on 3). T2 the board and its touches (done, command #88: section 13). T3 the local game with arrows (done, command #89: section 14). T4 bots, with premoves against them (done, command #90: section 15). T5 the server (done, command #92: section 16). T6 the online screens, premoves there too (done, command #93: section 17). T7a 5 and 6 seats: the engine proven on them, the local game (done, command #94: section 18). T7b bots and premoves for 5 and 6 (done, command #96: section 19). Then 5 and 6 online.
 
 ## 12. The engine (built in T1)
 
@@ -270,7 +270,7 @@ Any seat of section 14's setup may be a bot (default: you are Red, two 1200 bots
 - **What it values**: material and small terms for the centre, advanced pawns and a king that stays home until few pieces are left; opponents' material counts 0.7 while there are several, and an elimination is
   worth 2000. Grey pieces count nothing. The end of the game (last standing, stalemate Q2, threefold, 50 rounds Q5) is the engine's answer, not a second rule. Of what a root move gains at once, 1/50 is
   added, so a queen or a mate that "will still be there" is taken now.
-- **Levels** are the app's bots by ELO, each with a depth and a NODE budget (1,500 at 400 to 80,000 from 2800), never a clock; weak ones add seeded noise and now and then a random move. `MULTI_SEAT_BOT_LEVELS`.
+- **Levels** are the app's bots by ELO, each with a depth and a NODE budget (1,500 at 400 to 80,000 from 2800), never a clock; weak ones add seeded noise and now and then a random move. `MULTI_SEAT_BOT_LEVELS`. The same table serves 3, 5 and 6 seats (measured: section 19).
 - **Where it runs**: a hidden WebView with the generated bundle (`multiSeatBotProtocol.ts`, generator `scripts/generate-multi-seat-bot-bundle.mjs`, `--check` in the tests), one for all bots of the
   game; the in-app JS runner when it cannot answer. The Capablanca bot and this one share the page, the client, the bridge and the sliced runner (`engine/botWebView*.ts`, `createBotBridge.tsx`). After any change
   in `src/logic/multiSeat/` run the generator.
@@ -328,8 +328,7 @@ Play > card **"Multi Player Variations"** (USER DECISION 2026-12-28: one card, t
 seats is the length of the setup; nothing else says which game it is.
 
 - **The engine needed no change.** `multiSeatFiveSix.test.ts` proves sections 2, 3, 5 - 7 and every position of section 9 on 5 and 6 seats, and plays seeded random games to their end. No mirrored file changed.
-- **People only, for now.** `botsAvailable(seats)` is true for 3. With 5 and 6 the setup begins with everybody human, every Bot switch is off, and a line says "Bots for 5/6 players: coming soon" (T7b). So there are no premoves either:
-  section 15's rule gives them to a human who waits for a bot. No online play.
+- **People only until T7b**, which added the bots and the premoves against them (section 19). No online play.
 - **Colours.** Purple `#6a1b9a` and Cyan `#26c6da` (a light disc, so it takes the black pieces of a theme, like Yellow). The first purple and teal were 9 apart from the others for a colour-blind eye; now no two of the six are closer than
   the closest two of the 4 Player palette (CIE Lab, simulated for three kinds of colour blindness: `multiSeatBoardView.test.ts`).
 - **Landscape** (`MultiSeatWideBody`): the window is locked while the game is open and portrait comes back after it (`useLandscapeLock`, Capablanca's). From left to right: zoom buttons, the board at full height, a side panel that scrolls:
@@ -344,3 +343,41 @@ seats is the length of the setup; nothing else says which game it is.
 - **Cell sizes** on a 740 x 360 phone: 13.0 dp with 5 players, 11.1 with 6 on the whole board; 41.6 and 35.6 at the largest zoom.
 - **The result** lists all places, first to last (section 7, Q5).
 - **Proof**: TESTING.md section 65.
+
+## 19. Bots and premoves for 5 and 6 players (built in T7b)
+
+The bot of section 15 plays them: same search, same levels, same WebView, same Diagnostics line. Any seat may be a bot, each with its own level; the setup opens as with 3 players (you are Red, everybody else a 1200 bot) and needs
+one human. Nothing in the game screen had to change.
+
+**Measured** (command #96, node on the cloud VM with three measuring processes at once; "depth in ms", one seeded game: the start / after 6 rounds / after 14 rounds; no clock cap). Node is a proxy: its times are not a phone's.
+
+| Level | 3 seats | 5 seats | 6 seats |
+|---|---|---|---|
+| nodes per second | 230k - 260k | 160k - 190k | 130k - 165k |
+| 400 | 1 / 1 / 0 (15 ms) | 1 / 1 / 0 in 1 / 3 / 18 | 1 / 1 / 1 in 1 / 2 / 14 |
+| 600 | - | 1 / 1 / 1 in 1 / 1 / 13 | 1 / 1 / 1 in 1 / 2 / 9 |
+| 800 | - | 1 / 1 / 1 in 1 / 2 / 3 | 1 / 1 / 1 in 1 / 2 / 9 |
+| 1000 | 2 / 2 / 2 in 4 / 13 / 16 | 2 / 2 / 2 in 8 / 4 / 23 | 2 / 2 / 2 in 10 / 21 / 38 |
+| 1200 | - | 2 / 2 / 2 in 8 / 4 / 18 | 2 / 2 / 2 in 9 / 19 / 34 |
+| 1400 | - | 2 / 2 / 2 in 7 / 3 / 18 | 2 / 2 / 2 in 10 / 19 / 33 |
+| 1600 | 3 / 2 / 3 in 17 / 64 / 46 | 3 / 3 / 2 in 44 / 41 / 94 | 3 / 3 / 2 in 57 / 106 / 116 |
+| 1800 | - | 3 / 3 / 2 in 26 / 41 / 121 | 3 / 3 / 3 in 35 / 54 / 112 |
+| 2000 | 4 / 3 / 4 in 20 / 125 / 92 | 4 / 4 / 3 in 50 / 160 / 177 | 4 / 3 / 3 in 80 / 178 / 184 |
+| 2400 | 4 / 4 / 4 in 17 / 174 / 92 | 4 / 4 / 3 in 50 / 160 / 256 | 4 / 3 / 3 in 81 / 308 / 285 |
+| 2600 | 5 / 4 / 4 in 85 / 247 / 234 | 5 / 4 / 3 in 259 / 372 / 338 | 4 / 4 / 3 in 430 / 425 / 368 |
+| 2800 | 5 / 4 / 4 in 280 / 337 / 324 | 5 / 4 / 3 in 404 / 511 / 448 | 5 / 4 / 3 in 521 / 624 / 512 |
+
+Depth 0 = the budget ended inside the first ply: the bot plays the best of the moves it had looked at (400 only: 8 % of the positions with 3 seats, 6 % with 5, 14 - 18 % with 6).
+
+- **Decision: the node budgets and the 2.5 s cap of 3 players, for every level.** A node costs about 1.4 (5 seats) to 1.7 times (6) as much, but a bot's move is shown at the end of its think time anyway, so a smaller budget would
+  make nobody wait less, only play worse. The cap, never more than the level's think time, ends every search: the longest stretch between two looks at the clock was 7 ms.
+- **On a slow phone** (an ESTIMATE from the emulator's 25k - 49k nodes/s with 3 players, not a measurement): 17k - 34k with 5, 15k - 29k with 6. Then 30,000 nodes (up to 2000) take 2 s or less; from 2400 up the cap may end the
+  search early, after about 37,000 nodes or more. `multiPlayerBots` prints the real numbers of the emulator.
+- **Strength.** A higher level is never the weaker player by construction from 2000 up: it is the same search, continued (the tests pin it). Below, the material a bot loses in the round after its move falls from level to level in large
+  samples, but neighbours differ less than a sample can show (5 seats, 160 moves each: 400 +0.11, 600 -0.08, 800 -0.16, 1000 -0.25, 1200 and 1400 -0.21, 1600 and 1800 -0.28 pawns a move; 6 seats: 0.46, 0.23, 0.14, 0.09, 0.06, 0.06,
+  -0.03, -0.04). So the test compares 400, 800 and 1400 on fixed positions, not every pair. Not measured this way: 2600 and up.
+- **One defect found and mended**: the search's number for a move, by which it remembers good quiet moves ("killers"), was the same for some pairs of moves on more than 128 cells, so on 160 and 192. It only ordered moves wrongly now and then; no illegal move
+  and, in 30 measured positions, no other move played. `moveKey` is now unique up to 256 cells.
+- **On the screen**: the zoom and the pan stay while bots move, also in the middle of a pinch; a bot's move is shown by the last-move colours. With one human the board never turns; with several it turns to the next human to move. Premoves,
+  Undo, resigning and the end are section 15's.
+- **Proof**: TESTING.md section 66.

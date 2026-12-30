@@ -34,9 +34,9 @@ function loadBundle(): { handleMultiSeatBotMessage: typeof handleMultiSeatBotMes
 }
 
 /** The position after so many seeded random moves. */
-function after(plies: number, seed: number): MultiSeatState {
+function after(plies: number, seed: number, seats: 3 | 5 | 6 = 3): MultiSeatState {
   const rng = multiSeatBotRng(seed);
-  let state = startGame(3);
+  let state = startGame(seats);
   for (let i = 0; i < plies && !state.result; i++) {
     const moves = legalMoves(state);
     state = playMove(state, moves[Math.floor(rng() * moves.length)]).state;
@@ -102,9 +102,29 @@ describe('the bundle', () => {
   });
 });
 
+/** 5 and 6 players (command #96) speak the same protocol: the start and a middlegame of each. */
+const WIDE = ([5, 6] as const).flatMap((seats) => [startGame(seats), after(40, 3, seats)]);
+
+describe('5 and 6 players', () => {
+  it('same request, same seed -> the same reply from the bundle, the module and the sliced JS fallback; a legal move within the budget', () => {
+    const bundle = loadBundle();
+    WIDE.forEach((state, i) => {
+      for (const elo of [400, 1200, 1800]) {
+        const request: MultiSeatBotRequest = { v: 1, id: i, ...multiSeatBotJob(state, elo, 31 + i, 2500) };
+        const label = `${state.seats} seats, elo ${elo}, ${request.position}`;
+        const fromModule = runMultiSeatBotRequest(request, () => 0);
+        expect(JSON.parse(bundle.handleMultiSeatBotMessage(JSON.stringify(request), () => 0)!), label).toEqual(fromModule);
+        expect(runSliced(request), label).toEqual(fromModule);
+        expect(findMove(state, fromModule.move!), label).not.toBeNull();
+        expect(fromModule.nodes, label).toBeLessThanOrEqual(request.nodeBudget);
+      }
+    });
+  });
+});
+
 describe('the protocol', () => {
   it('a position survives the wire', () => {
-    for (const state of STATES) expect({ ...parsePosition(multiSeatBotJob(state, 1200, 1, 500).position)!, seen: state.seen }).toEqual(state);
+    for (const state of [...STATES, ...WIDE]) expect({ ...parsePosition(multiSeatBotJob(state, 1200, 1, 500).position)!, seen: state.seen }).toEqual(state);
   });
 
   it('the time cap cuts a search short: not reached, still a legal move', () => {
