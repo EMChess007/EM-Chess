@@ -198,6 +198,15 @@ describe('the driver keeps the rectangle of a mounted board', () => {
     expect(beacon.withKnownRect('state-board-other', { mount: 3, fen: 'b' })).toEqual({ mount: 3, fen: 'b' });
   });
 
+  it('keeps the last 21 performance reports, oldest first (command #97b: about 10 s, the time a dump tries), and no late one', async () => {
+    const { Beacon } = await import('../../../scripts/android/lib/beacon.mjs');
+    const beacon = new Beacon();
+    for (let n = 1; n <= 30; n++) beacon.receive({ channel: 'perf', run: 'a', n, state: { now: n } });
+    beacon.receive({ channel: 'perf', run: 'a', n: 5, state: { now: 5 } });
+    beacon.receive({ channel: 'state-board-3p', run: 'a', n: 31, state: { now: 31 } });
+    expect(beacon.perfHistory.map((report: { now: number }) => report.now)).toEqual(Array.from({ length: 21 }, (_, i) => i + 10));
+  });
+
   it('settled() is true only for channels that have all reported and been quiet for the given time', async () => {
     const { Beacon } = await import('../../../scripts/android/lib/beacon.mjs');
     const beacon = new Beacon();

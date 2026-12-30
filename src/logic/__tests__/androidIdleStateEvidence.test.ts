@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUGHOUSE_CLOCKS_CHANNEL, bughouseClockLine, idleStateEvidence, isIdleStateFailure } from '../../../scripts/android/lib/idleStateEvidence.mjs';
+import { BUGHOUSE_CLOCKS_CHANNEL, bughouseClockLine, idleStateEvidence, isIdleStateFailure, renderRateLine } from '../../../scripts/android/lib/idleStateEvidence.mjs';
 
 /**
  * Command #69 (TODO.md "Flake close-out (command #66)", item 1): on "could not get idle state" the Android harness prints the Bughouse clocks the e2e build last reported
@@ -38,6 +38,30 @@ describe('the evidence line next to "could not get idle state"', () => {
     expect(idleStateEvidence(IDLE, beaconWith([['bughouse-clocks', entry]]), 10_400)).toBe(bughouseClockLine(entry, 10_400));
     expect(idleStateEvidence(IDLE, beaconWith([['state-board-A', entry]]), 10_400)).toBe('bughouse clocks: no Bughouse clock report');
     expect(idleStateEvidence(IDLE, undefined, 0)).toBe('bughouse clocks: no Bughouse clock report');
+  });
+
+  describe('how busy the boards were (command #97b)', () => {
+    const perf = (now: number, boards: Record<string, { renders: number; changes: number }>, lateMs = 0, startedAt = 1) => ({ startedAt, now, lateMs, boards });
+    const HISTORY = [perf(10_000, { 'board-3p': { renders: 5, changes: 5 }, 'board-2p': { renders: 9, changes: 9 } }, 100), perf(20_000, { 'board-3p': { renders: 26, changes: 26 }, 'board-2p': { renders: 9, changes: 9 } }, 1300)];
+    const LINE = "boards in the app's last 10.0 s: board-3p 2.1 renders/s, 2.1 changes/s; JavaScript thread busy 12%, last report 0.4 s old";
+
+    it('names the renders and the changes per second of every board that rendered', () => {
+      expect(renderRateLine(HISTORY, 20_400)).toBe(LINE);
+    });
+
+    it('renders without a change (a render loop) and a still board read differently', () => {
+      expect(renderRateLine([perf(0, { b: { renders: 0, changes: 0 } }), perf(10_000, { b: { renders: 600, changes: 0 } })], 10_000)).toContain('b 60.0 renders/s, 0.0 changes/s');
+      expect(renderRateLine([perf(0, { b: { renders: 4, changes: 4 } }), perf(10_000, { b: { renders: 4, changes: 4 } })], 10_000)).toContain('s: none rendered; ');
+    });
+
+    it('never across two processes of the app, and nothing without two reports', () => {
+      expect(renderRateLine([HISTORY[0], perf(25_000, {}, 0, 2)], 25_000)).toBe('');
+      expect([renderRateLine([], 0), renderRateLine(undefined, 0), renderRateLine([HISTORY[0]], 10_000)]).toEqual(['', '', '']);
+    });
+
+    it('stands before the clocks next to a failed dump; the beacon keeps the reports it needs', () => {
+      expect(idleStateEvidence(IDLE, { channels: new Map(), perfHistory: HISTORY }, 20_400)).toBe(`${LINE} | bughouse clocks: no Bughouse clock report`);
+    });
   });
 
   it('device.mjs prints it next to the dump error, counted apart from the first 6 failure lines', () => {

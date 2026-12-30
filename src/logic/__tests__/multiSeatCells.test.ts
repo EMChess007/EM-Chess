@@ -57,14 +57,26 @@ describe('the emulator driver and the 3-player board', () => {
     expect(body).toContain("{ label: '6 Player Chess' }, { label: 'Rapid 10 min' }");
     expect(body).toContain("slot(created, 6) !== 'Bot fills this seat' || slot(created, 7) !== null");
     expect(body).toContain("'three-friend'");
-    for (const [words, file] of [["{ label: 'Zoom in' }", "'Zoom in'"], ["n.id === 'side-panel'", 'testID="side-panel"']]) {
-      expect(body).toContain(words);
-      expect(read('src/components/MultiSeatWideBody.tsx')).toContain(file);
-    }
+    expect(body).toContain("{ label: 'Zoom in' }");
+    expect(read('src/components/MultiSeatWideBody.tsx')).toContain("'Zoom in'");
     expect(body).not.toContain('cellCentre(rectOfState'); // (that one is the board of three)
     expect(body.indexOf('dev.stop();')).toBeGreaterThan(body.indexOf('const back ='));
     expect(body.lastIndexOf("'landscape'")).toBeGreaterThan(body.indexOf('dev.stop();'));
-    expect(body.indexOf("'portrait'")).toBeGreaterThan(body.search(/endOnlineGame\(dev, \{ text: 'Resign' \}\)/));
+    // Command #97b: Resign is in view without a scroll, the APP says that the seat is given up, and a failure names how busy the board was
+    const end = body.indexOf("endOnlineGame(dev, { text: 'Resign' }, { gaveUp })");
+    expect(end).toBeGreaterThan(body.indexOf('multiSeatOut(s, turn.viewSeat)'));
+    expect(body.indexOf('multiSeatOut(s, turn.viewSeat)')).toBeGreaterThan(-1);
+    expect(body).not.toContain('dev.swipe(');
+    expect(body).toContain('if (notEnded) issues.push(`${notEnded}; ${renderRateLine(dev.beacon.perfHistory, Date.now())');
+    expect(body.indexOf("'portrait'")).toBeGreaterThan(end);
+  });
+
+  it('the friend lets the game stand still once the phone is out (command #97b): bots alone would play on, and no accessibility dump works while the board moves', () => {
+    const friend = read('scripts/android/three-player-friend.mjs');
+    expect(friend).toContain("if (game.seats === 3) await ask('multi_resign', { roomId: game.roomId });");
+    expect(friend.match(/'multi_resign'/g)).toHaveLength(1);
+    expect(friend).toContain('if (busy || !game || phoneSeat !== null || turnOf(game.position) !== game.seat) return;');
+    expect(friend).toContain("phoneSeat !== null && !seats[phoneSeat].connected) stop(0, 'the phone has left');");
   });
 
   it('a cell without a centre is an error, not a touch somewhere', () => {

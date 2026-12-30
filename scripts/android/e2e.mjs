@@ -41,7 +41,8 @@ import { INPUT_LINES_PATTERN, WINDOW_LINES_PATTERN, judgeRotation, parseInputRot
 import { landscapeBoardVerdict, touchEvidence } from './lib/landscapeBoard.mjs';
 import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
-import { endOnlineGame } from './lib/endGame.mjs';
+import { endOnlineGame, multiSeatOut } from './lib/endGame.mjs';
+import { renderRateLine } from './lib/idleStateEvidence.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
@@ -1290,18 +1291,11 @@ async function sixPlayerOnline(dev) {
         }
       }
     }
-    // Resign stands under the move list of the side panel. `Device.find` swipes the middle of an UPRIGHT screen, which is the board here, so the panel is scrolled by its own bounds; bounded by its length.
-    for (let i = 0; i < 6; i++) {
-      const tree = await dev.dump();
-      const panel = tree.find((n) => n.id === 'side-panel' && n.bounds)?.bounds;
-      if (!panel || tree.some((n) => (n.text === 'Resign' || n.desc === 'Resign') && n.bounds && n.bounds.y2 <= panel.y2)) break;
-      const height = panel.y2 - panel.y1;
-      dev.swipe(panel.cx, panel.y1 + height * 0.8, panel.cx, panel.y1 + height * 0.3, 700);
-      await sleep(450);
-    }
-    // (one account, one seat: lib/endGame.mjs)
-    const notEnded = await endOnlineGame(dev, { text: 'Resign' });
-    if (notEnded) issues.push(notEnded);
+    // (one account, one seat: lib/endGame.mjs) Resign stands under the side panel, always in view. The others play on, so the APP says that the seat is given up, not a dump (command #97b); the friend
+    // stays and moves no more, so the game stops at its turn and the way Home is read from trees as usual.
+    const gaveUp = turn ? async (ms) => (await dev.beacon.waitFor(channel, (s) => multiSeatOut(s, turn.viewSeat), ms)) !== null : null;
+    const notEnded = await endOnlineGame(dev, { text: 'Resign' }, { gaveUp });
+    if (notEnded) issues.push(`${notEnded}; ${renderRateLine(dev.beacon.perfHistory, Date.now()) || 'no render report'}`);
     await toHome(dev);
     const after = await waitForRotation(dev, 'portrait', null, name);
     if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);

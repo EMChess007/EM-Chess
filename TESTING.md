@@ -2216,7 +2216,22 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
   the rejoin, the resign, chat from every seat, the spectator. `src/test/fakeMultiRoom.ts` is a room of any size: the number of seats gives the variant.
 - **Device matrix**: `online-six-player-queue`, `-room`, `-game`, `-chat`, `-list`, `-watch` and `online-five-player-game`. The positions in `android-matrix-fake-server.mjs` come from the engine; a logic test replays them.
 - **Phone** (`sixPlayerOnline` in `scripts/android/e2e.mjs`, slice `online`): a friend room with one friend and four server bots, "+", e2-e4 by touch on the zoomed board, `box` unchanged when the turn comes back, a kill and a relaunch into
-  landscape, Resign. It scrolls the side panel by its own bounds: `Device.find` swipes the middle of an upright screen, which is the board here. 5 Player Chess online has no phone scenario of its own.
+  landscape, Resign (always in view under the side panel, no scroll). 5 Player Chess online has no phone scenario of its own.
+- **The red run of PR 84 (command #97b): "could not get idle state" on every dump after Resign.** Not a render loop. The scenario's friend resigned right after the phone, which left four BOTS playing on: 291 positions in 140 s on a real
+  local backend (2.08 per second, one every 478 ms), and `uiautomator dump` needs a second without a change. With 3 seats the same two resignations end the game, so that scenario passed. The "eliminated" seat 4 is that friend, not a
+  server error. React commits per second, web build in Chromium at 640x360 (360x640 for three), against the same backend:
+
+| | 6 online | 3 online | 6 local |
+|---|---|---|---|
+| at rest on the own turn; zoomed in | 1.00; 1.00 | 1.00; - | 1.13; 1.00 |
+| after a reload (the rejoin) | 1.13 | 1.13 | - |
+| the "Resign?" dialog open | 1.00 | 1.00 | - |
+| after the resignation, friend resigns too | 2.42 (board 2.08) | 0.00 (game over) | - |
+| after the resignation, friend stays | 1.00 (board 0.00) | - | - |
+
+  The one per second is the clock. What changed: the friend stays and moves no more with 5 / 6 seats; the scenario asks the app's beacon, not a dump, whether the seat is given up (`multiSeatOut`, `gaveUp` in `lib/endGame.mjs`); a dump that
+  fails this way prints the boards' renders and changes per second (`renderRateLine` in `lib/idleStateEvidence.mjs`): many renders with few changes = a render loop, as many changes = the game goes on. In the app: Resign, Chat and Rules
+  never scroll away in landscape, and a move costs one commit of the board, not two. `multiSeatRenderRate.dom` holds both, and one commit per second at rest. Matrix screen: `online-six-player-resign`.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 

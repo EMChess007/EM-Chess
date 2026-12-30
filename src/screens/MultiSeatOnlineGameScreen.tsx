@@ -151,28 +151,26 @@ export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScre
   // The side panel is narrow: a word too long for its lines (an account's name) ends with "…"; the accessibility label has it whole.
   const inPanel = (text: string) => (wide ? shortenWords(text, panelWordLimit(layout.panelWidth), 2) : text);
   const subtitle = `${player ? 'Online' : multiVariantTitle(view.variant)} · ${view.timeControlLabel}`;
-  const buttons = (
-    <>
-      <GameControlBar
-        items={[
-          player
-            ? { key: 'resign', label: 'Resign', onPress: askResign, disabled: !isLiveSeat(view) || connection === 'unavailable' }
-            : { key: 'rotate', label: 'Rotate', onPress: () => setRotation((rotation + 1) % seats) },
-          { key: 'chat', label: chatUnread > 0 ? `Chat (${chatUnread})` : 'Chat', onPress: () => setChatOpen(!chatOpen), active: chatOpen },
-          { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
-        ]}
-      />
-      {player && over && (
-        <View style={styles.footer}>
-          <Pressable testID="play-again" style={styles.button} onPress={player.onPlayAgain}>
-            <Text style={styles.buttonText}>Play again</Text>
-          </Pressable>
-          <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={() => exit(false)}>
-            <Text style={styles.buttonText}>Back to menu</Text>
-          </Pressable>
-        </View>
-      )}
-    </>
+  const controls = (
+    <GameControlBar
+      items={[
+        player
+          ? { key: 'resign', label: 'Resign', onPress: askResign, disabled: !isLiveSeat(view) || connection === 'unavailable' }
+          : { key: 'rotate', label: 'Rotate', onPress: () => setRotation((rotation + 1) % seats) },
+        { key: 'chat', label: chatUnread > 0 ? `Chat (${chatUnread})` : 'Chat', onPress: () => setChatOpen(!chatOpen), active: chatOpen },
+        { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
+      ]}
+    />
+  );
+  const afterGame = player && over && (
+    <View style={styles.footer}>
+      <Pressable testID="play-again" style={styles.button} onPress={player.onPlayAgain}>
+        <Text style={styles.buttonText}>Play again</Text>
+      </Pressable>
+      <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={() => exit(false)}>
+        <Text style={styles.buttonText}>Back to menu</Text>
+      </Pressable>
+    </View>
   );
   const seatCards = (
     <NowProvider value={now}>
@@ -270,15 +268,24 @@ export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScre
               {notes}
               {chatPanel}
               <MultiSeatMoveList log={view.log} block />
-              {buttons}
+              {afterGame}
             </>
           }
+          bar={controls}
         />
       ) : (
         <>
           <ScreenHeader title={title} subtitle={subtitle} onBack={back} backLabel={backLabel} />
           <MultiSeatMoveList log={view.log} />
-          <GameScreenBody resultShown={over} bottomBar={buttons}>
+          <GameScreenBody
+            resultShown={over}
+            bottomBar={
+              <>
+                {controls}
+                {afterGame}
+              </>
+            }
+          >
             {seatCards}
             {status}
             {connectionLines}

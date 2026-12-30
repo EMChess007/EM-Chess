@@ -401,7 +401,7 @@ Sections 16 and 17 hold for five and six seats; this section lists only what a n
   Single readings of 102 and 103 ms were noise: each position decided three times costs at most 83 ms by its own best time, up to 1500. Decision: the ceiling of 1500 stays and rooms use 1200. With 6 seats that is close to the limit of
   100 ms per decision. The production server's processor was NOT measured.
 - **The game in landscape.** Three players stay upright; five and six get section 18's screen (`MultiSeatWideBody`): the window is locked in landscape, also after a rejoin and for a spectator, and portrait comes back after it. The side
-  panel holds the status, the connection, the result, the seat cards, the notes, the chat, the move list and the buttons.
+  panel holds the status, the connection, the result, the seat cards, the notes, the chat and the move list. Resign (a spectator: Rotate), Chat and Rules stand under it and never scroll away (command #97b).
 - **Zoom.** The camera belongs to the screen, not to the board, so a move of another player, a premove, a refused move or a whole new snapshot leaves the zoom and the place alone.
 - **One defect found and mended**: the app threw away a chat line from any seat after the third.
 - **Proof**: TESTING.md section 67.

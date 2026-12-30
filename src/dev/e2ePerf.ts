@@ -10,6 +10,8 @@ import { e2eReport } from './e2eBeacon';
  *     frames after it, which is when the new picture has been drawn. Both are reported to the driver (beacon channel `perf`), with the kind.
  *  2. IS THE JAVASCRIPT THREAD BUSY? A 20 ms interval measures how late it fires. The sum of the lateness (`lateMs`) over a window is the thread's busy time in it, and any single gap of 50 ms
  *     or more is listed with the wall-clock time it happened: "no frame longer than 250 ms during a Bughouse game with both clocks running" is read from this list.
+ *  3. HOW OFTEN DOES A BOARD RENDER (command #97b)? `boards` counts, per channel since the app started, the board's commits and how many of them brought another state. When a dump fails with
+ *     "could not get idle state" the driver prints the rates (scripts/android/lib/idleStateEvidence.mjs): many renders with few changes = a render loop, as many changes = the game goes on.
  * Nothing here is read by the app itself, nothing is kept beyond a few hundred small numbers, and the report is the beacon's (a plain POST to the driver, development build only).
  */
 const INTERVAL_MS = 20;
@@ -21,6 +23,7 @@ const REPORT_EVERY_MS = 500;
 export interface E2ePerf {
   start: (kind: string, channel: string) => void;
   end: (channel: string) => void;
+  rendered: (channel: string, changed: boolean) => void;
 }
 
 interface Latency {
@@ -45,6 +48,7 @@ export function createE2ePerf(): E2ePerf {
   let ticks = 0;
   let lateMs = 0;
   let maxGapMs = 0;
+  const boards: Record<string, { renders: number; changes: number }> = {};
   const startedAt = Date.now();
 
   let last = clock();
@@ -62,7 +66,7 @@ export function createE2ePerf(): E2ePerf {
   }, INTERVAL_MS);
 
   setInterval(() => {
-    e2eReport('perf', { now: Date.now(), startedAt, ticks, lateMs: Math.round(lateMs), maxGapMs: Math.round(maxGapMs), stalls, latencies });
+    e2eReport('perf', { now: Date.now(), startedAt, ticks, lateMs: Math.round(lateMs), maxGapMs: Math.round(maxGapMs), boards, stalls, latencies });
   }, REPORT_EVERY_MS);
 
   return {
@@ -82,6 +86,11 @@ export function createE2ePerf(): E2ePerf {
           if (latencies.length > MAX_LATENCIES) latencies.shift();
         })
       );
+    },
+    rendered(channel, changed) {
+      const board = (boards[channel] ??= { renders: 0, changes: 0 });
+      board.renders++;
+      if (changed) board.changes++;
     },
   };
 }

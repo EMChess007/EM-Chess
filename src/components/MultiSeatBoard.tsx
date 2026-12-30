@@ -281,9 +281,10 @@ export default function MultiSeatBoard({ state, viewSeat, width, zoom, lastMove,
   const [arrows, setArrows] = useState<readonly SquareArrow[]>([]);
   const [highlights, setHighlights] = useState<readonly number[]>([]);
   // The app-wide rule (logic/annotationLifecycle.ts): cleared when the position changes, never by a turn, a skip, an elimination or a turned board.
+  // Nothing to clear is no new state: a fresh [] rendered the whole board a second time after every move (command #97b).
   useClearAnnotationsOnMove(positionEpoch(state), () => {
-    setArrows([]);
-    setHighlights([]);
+    setArrows((prev) => (prev.length > 0 ? [] : prev));
+    setHighlights((prev) => (prev.length > 0 ? [] : prev));
   });
 
   const { surfaceRef, surfaceProps, drag, liveArrow } = useCellTouches({

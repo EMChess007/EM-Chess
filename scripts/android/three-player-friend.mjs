@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 /**
  * A FRIEND for the phone's 3 or 6 Player Chess room (commands #93, #97: it plays whatever seat it gets). The twin of backend/scripts/four-friend-buddy.mjs, for the `multi_*` events: it registers a throw-away account on the LOCAL backend, joins
- * the room whose code is the argument, and PLAYS: on its turn it pushes the first pawn it can by one square (the server judges the move; a refused one is followed by the next). When the phone's player
- * resigns it resigns too, so the room ends, and it leaves.
+ * the room whose code is the argument, and PLAYS: on its turn it pushes the first pawn it can by one square (the server judges the move; a refused one is followed by the next).
+ *
+ * When the phone's player resigns:
+ *   - 3 seats: it resigns too. One bot is left, so the game is over.
+ *   - 5 or 6 seats: it stays and moves no more (command #97b). If it resigned, three or four BOTS would play on, a move every ~480 ms for minutes, and the phone's screen would never stand still for the
+ *     second `uiautomator dump` needs (PR 84: every dump failed after Resign). So the game stops at its turn. It leaves when the phone has left; with nobody connected the server ends the game.
  *
  *   node scripts/android/three-player-friend.mjs K7M2PQ        (BACKEND_URL=http://localhost:3000 by default; scripts/android/backend.sh three-friend K7M2PQ)
  */
@@ -35,11 +39,13 @@ await new Promise((resolve) => {
 
 let game = null;
 let busy = false;
+/** 5 or 6 seats: the phone's seat, once it has resigned. From then on no move is made. */
+let phoneSeat = null;
 /** The seat to move is the second field of a position (src/logic/multiSeat/state.ts `serializePosition`). */
 const turnOf = (position) => Number(position.split(' ')[1]);
 
 async function playIfMyTurn() {
-  if (busy || !game || turnOf(game.position) !== game.seat) return;
+  if (busy || !game || phoneSeat !== null || turnOf(game.position) !== game.seat) return;
   busy = true;
   const { seat, roomId } = game;
   for (const file of 'abcdefgh') {
@@ -56,19 +62,27 @@ async function playIfMyTurn() {
 socket.on('multi_room_closed', () => stop(0, 'the room closed'));
 socket.on('multi_game_over', ({ reason, winners }) => stop(0, `the game is over (${reason}, winners ${JSON.stringify(winners)})`));
 socket.on('multi_match_found', (match) => {
-  game = { roomId: match.roomId, seat: match.seat, position: match.position };
+  game = { roomId: match.roomId, seat: match.seat, position: match.position, seats: match.seats.length };
   say(`the game began (seat ${match.seat})`);
   void playIfMyTurn();
 });
 socket.on('multi_state', async (state) => {
   if (!game || state.roomId !== game.roomId) return;
   game.position = state.position;
-  if (state.actor === 'resign') {
-    say('the phone resigned');
-    await ask('multi_resign', { roomId: game.roomId });
+  const resigned = state.actor === 'resign' ? state.events.find((event) => event.kind === 'eliminated')?.seat : undefined;
+  if (resigned !== undefined && resigned !== game.seat) {
+    say(`the phone resigned (seat ${resigned})`);
+    if (game.seats === 3) await ask('multi_resign', { roomId: game.roomId });
+    else {
+      phoneSeat = resigned;
+      say('stays and moves no more, so the game stops at its turn');
+    }
     return;
   }
   void playIfMyTurn();
+});
+socket.on('multi_seat_update', ({ roomId, seats }) => {
+  if (game && roomId === game.roomId && phoneSeat !== null && !seats[phoneSeat].connected) stop(0, 'the phone has left');
 });
 
 const joined = await ask('multi_room_join', { code: CODE });

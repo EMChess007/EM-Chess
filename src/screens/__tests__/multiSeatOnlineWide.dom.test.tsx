@@ -315,7 +315,7 @@ describe('a spectator of six', () => {
     expect(locks()).toEqual([LANDSCAPE]);
     const panel = within(screen.getByTestId('side-panel'));
     expect([panel.getByText('Spectating'), panel.getByText('6 Player Chess · 5 min')]).toHaveLength(2);
-    expect(panel.queryByText('Resign')).toBeNull();
+    expect(screen.queryByText('Resign')).toBeNull();
     for (let seat = 0; seat < 6; seat++) {
       expect(lowest(6)).toBe(seat);
       press('Rotate');

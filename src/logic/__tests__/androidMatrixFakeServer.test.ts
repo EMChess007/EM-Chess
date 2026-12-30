@@ -68,6 +68,7 @@ describe('the device matrix\'s server for the online screens', () => {
       ['online-five-player-game', 'fiveGame'],
       ['online-six-player-game', 'sixGame'],
       ['online-six-player-chat', 'sixGame'],
+      ['online-six-player-resign', 'sixGame'],
       ['online-six-player-list', 'sixWatch'],
       ['online-six-player-watch', 'sixWatch'],
       ['online-quick-match', 'threeQueue'],
@@ -75,7 +76,7 @@ describe('the device matrix\'s server for the online screens', () => {
     ]);
     for (const { server, webOnly } of online) expect([server! in servers, webOnly]).toEqual([true, true]);
     expect(online.filter(({ boardKind }) => boardKind === 'multiSeat')).toHaveLength(2);
-    expect(online.filter(({ boardKind }) => boardKind === 'multiSeatWide')).toHaveLength(4);
+    expect(online.filter(({ boardKind }) => boardKind === 'multiSeatWide')).toHaveLength(5);
   });
 
   it('the runner gives every screen its server, or none', () => {

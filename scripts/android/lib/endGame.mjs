@@ -37,13 +37,24 @@ export function seatGivenUp(list) {
 }
 
 /**
+ * The same said by the app itself (command #97b): `state` is the beacon's report of a multi-seat board (src/components/MultiSeatBoard.tsx), whose position names who is out, how, in its fifth field
+ * ("0r4m", "-" for nobody: src/logic/multiSeat/state.ts). It needs no accessibility dump, so it also works while the others play on and the screen never stands still.
+ */
+export function multiSeatOut(state, seat) {
+  if (typeof state?.position !== 'string') return false;
+  return Boolean(state.result) || new RegExp(`^(\\d[mrt])*${seat}[mrt]`).test(state.position.split(' ')[4] ?? '');
+}
+
+/**
  * Resigns the game on screen through the app's real control and waits until the seat is given up. `control` is the step that opens the dialog
  * (e.g. `{ id: 'bughouse-resign' }`, `{ text: 'Resign' }`). Bounded: 4 taps of the control, 15 s for the dialog each, 40 s for the result.
+ * `gaveUp(ms)`: waits at most so long for the app to SAY that the seat is given up (the beacon); then no dump judges the result. Omitted: the tree does.
  * Returns '' when the game was ended (or already over), else the problem (the caller records it: the next scenario would find the account seated).
  */
-export async function endOnlineGame(dev, control, { dialogMs = 15_000, resultMs = 40_000, attempts = 4 } = {}) {
+export async function endOnlineGame(dev, control, { dialogMs = 15_000, resultMs = 40_000, attempts = 4, gaveUp = /** @type {null | ((ms: number) => Promise<boolean>)} */ (null) } = {}) {
   const read = async () => (await dev.dump().catch(() => null)) ?? [];
-  if (seatGivenUp(await read())) return '';
+  const isGivenUp = async () => (gaveUp ? gaveUp(0) : seatGivenUp(await read()));
+  if (await isGivenUp()) return '';
   let lastError = '';
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
@@ -52,11 +63,12 @@ export async function endOnlineGame(dev, control, { dialogMs = 15_000, resultMs 
       const confirm = resignDialogButton(dialog, 'Resign');
       if (!confirm) throw new Error('the Resign dialog has no Resign button below its title');
       dev.tap(confirm.bounds.cx, confirm.bounds.cy);
-      await dev.waitFor('the seat given up', seatGivenUp, resultMs);
+      if (!gaveUp) await dev.waitFor('the seat given up', seatGivenUp, resultMs);
+      else if (!(await gaveUp(resultMs))) throw new Error(`the app did not say within ${resultMs} ms that the seat is given up`);
       return '';
     } catch (e) {
       lastError = String(e?.message ?? e).slice(0, 200);
-      if (seatGivenUp(await read())) return '';
+      if (await isGivenUp()) return '';
     }
   }
   return `the game this scenario started could not be ended through Resign (${lastError}): the next scenario would find this account seated`;
