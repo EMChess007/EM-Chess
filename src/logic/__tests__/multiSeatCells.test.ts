@@ -47,6 +47,26 @@ describe('the emulator driver and the 3-player board', () => {
     expect(read('scripts/android/backend.sh')).toContain('node ../scripts/android/three-player-friend.mjs "$code"');
   });
 
+  it('the online scenario of six (command #97): after the one of three, the same friend, six seats, landscape, the zoomed board, a rejoin; its game is ended', () => {
+    const e2e = read('scripts/android/e2e.mjs');
+    expect(e2e).toContain("  await freshSignedIn(dev, account, 'after the 3 Player Chess room');\n  await sixPlayerOnline(dev);\n  await freshSignedIn(dev, account, 'after the 6 Player Chess room');");
+    expect(read('scripts/android/smoke.mjs')).not.toContain('sixPlayerOnline');
+    const scenario = e2e.slice(e2e.indexOf('async function sixPlayerOnline(dev)'));
+    const body = scenario.slice(0, scenario.indexOf('\n}\n'));
+    expect(body).toContain("const name = 'online: 6 Player Chess, friend room, a move and a rejoin';");
+    expect(body).toContain("{ label: '6 Player Chess' }, { label: 'Rapid 10 min' }");
+    expect(body).toContain("slot(created, 6) !== 'Bot fills this seat' || slot(created, 7) !== null");
+    expect(body).toContain("'three-friend'");
+    for (const [words, file] of [["{ label: 'Zoom in' }", "'Zoom in'"], ["n.id === 'side-panel'", 'testID="side-panel"']]) {
+      expect(body).toContain(words);
+      expect(read('src/components/MultiSeatWideBody.tsx')).toContain(file);
+    }
+    expect(body).not.toContain('cellCentre(rectOfState'); // (that one is the board of three)
+    expect(body.indexOf('dev.stop();')).toBeGreaterThan(body.indexOf('const back ='));
+    expect(body.lastIndexOf("'landscape'")).toBeGreaterThan(body.indexOf('dev.stop();'));
+    expect(body.indexOf("'portrait'")).toBeGreaterThan(body.search(/endOnlineGame\(dev, \{ text: 'Resign' \}\)/));
+  });
+
   it('a cell without a centre is an error, not a touch somewhere', () => {
     expect(() => cellCentre({ x1: 0, y1: 0, w: 100, h: 100 }, '1a1')).toThrow('no centre for cell 1a1');
     expect(() => wideCellCentre({ rect: { x: 0, y: 0, w: 100, h: 100 }, seats: 3, box: [0, 0, 1, 1] }, 'e2')).toThrow('no centre for e2 with 3 seats');

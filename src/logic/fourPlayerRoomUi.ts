@@ -7,17 +7,20 @@ import { FOUR_ROOM_MAX_MEMBERS } from './fourPlayerRoomWire';
 import { variantTitle } from './fourPlayerVariant';
 import type { FourVariant } from './fourPlayerWire';
 import { multiVariantTitle } from './multiSeatOnlineUi';
-import type { MultiFriendRoomView, MultiVariant } from './multiSeatWire';
+import { isMultiVariant, type MultiFriendRoomView, type MultiVariant } from './multiSeatWire';
 import { shortenWords } from './wordFit';
 
 /** The longest word of a name a seat's line shows whole on a 320 dp window with the largest text Android offers. */
 const ROW_WORD = 16;
 
-/** A friend room of the 4-seat games or of 3 Player Chess (command #93): the same view, the same room screen, another number of seats and other event names. */
+/** A friend room of the 4-seat games or of 3, 5 and 6 Player Chess (commands #93, #97): the same view, the same room screen, another number of seats and other event names. */
 export type SeatRoomVariant = FourVariant | MultiVariant;
 export type SeatRoomView = FourFriendRoomView | MultiFriendRoomView;
 
-export const roomTitle = (variant: SeatRoomVariant): string => (variant === 'threePlayer' ? multiVariantTitle(variant) : variantTitle(variant));
+export const roomTitle = (variant: SeatRoomVariant): string => (isMultiVariant(variant) ? multiVariantTitle(variant) : variantTitle(variant));
+
+/** How many friends the code is for, by the number of seats. */
+const FRIENDS_WORD: Readonly<Record<number, string>> = { 3: 'two', 4: 'three', 5: 'four', 6: 'five' };
 
 /** The seats of the room's game. (A view without the number is a 4-seat one.) */
 const seatsOf = ({ maxMembers }: { maxMembers?: number }): number => maxMembers ?? FOUR_ROOM_MAX_MEMBERS;
@@ -32,7 +35,7 @@ export const botSeatsOf = (room: Seats): number => Math.max(0, seatsOf(room) - r
 /** "You are the host" / "You joined Ana's room". */
 export function roomHeadline(room: Pick<SeatRoomView, 'youAre' | 'hostName' | 'variant' | 'timeControlLabel'> & { maxMembers?: number }): string {
   const game = `${roomTitle(room.variant)} · ${room.timeControlLabel}`;
-  return room.youAre === 'host' ? `${game} - send your code to up to ${seatsOf(room) === 3 ? 'two' : 'three'} friends.` : `${game} - you joined ${room.hostName}'s room.`;
+  return room.youAre === 'host' ? `${game} - send your code to up to ${FRIENDS_WORD[seatsOf(room)] ?? seatsOf(room) - 1} friends.` : `${game} - you joined ${room.hostName}'s room.`;
 }
 
 /** The seats of the room as lines: the members first ("You (host)", "Ben"), then "Bot" for every empty seat the bots would take. */

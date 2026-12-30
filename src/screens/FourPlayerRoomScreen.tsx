@@ -15,13 +15,13 @@ import { canStartRoom, closedText, inviteText, roomHeadline, roomLines, roomTitl
 import { checkMatchVariant, type FourMatchCheck } from '../logic/fourPlayerOnlineUi';
 import type { FourAck, FourMatchFoundPayload, FourTimeControl, FourVariant } from '../logic/fourPlayerWire';
 import { WRONG_MATCH, isMatchOf } from '../logic/multiSeatOnlineUi';
-import type { MultiFriendRoomView, MultiMatchFoundPayload, MultiTimeControl, MultiVariant } from '../logic/multiSeatWire';
+import { isMultiVariant, type MultiFriendRoomView, type MultiMatchFoundPayload, type MultiTimeControl, type MultiVariant } from '../logic/multiSeatWire';
 import AccountBusyError from '../components/AccountBusyError';
 import type { FindSavedGame } from '../logic/accountBusy';
 
 /** `joined`: the player is ALREADY in the room (Challenge a Friend's "Join by Code" found it); the screen starts from the view the join answered with. */
 export type FourPlayerRoomMode = { kind: 'create'; variant: FourVariant; timeControl: FourTimeControl } | { kind: 'joined'; room: FourFriendRoomView };
-/** The same for 3 Player Chess (command #93). */
+/** The same for 3, 5 and 6 Player Chess (commands #93, #97). */
 export type MultiSeatRoomMode = { kind: 'create'; variant: MultiVariant; timeControl: MultiTimeControl } | { kind: 'joined'; room: MultiFriendRoomView };
 
 /** `onMatchFound`: the game began (the host started it): the same hand-off as the queue's. */
@@ -59,14 +59,14 @@ const MULTI_EVENTS = {
 } as const;
 
 const checkMatch = (variant: SeatRoomVariant, match: SeatMatch): FourMatchCheck => {
-  if (variant !== 'threePlayer') return checkMatchVariant(variant, match as FourMatchFoundPayload);
+  if (!isMultiVariant(variant)) return checkMatchVariant(variant, match as FourMatchFoundPayload);
   return isMatchOf(variant, match as MultiMatchFoundPayload) ? { ok: true } : { ok: false, error: WRONG_MATCH };
 };
 
 type Failure = { kind: 'unreachable'; retry: () => void } | { kind: 'refused'; text: string };
 
 /**
- * FRIEND ROOMS of the 4-seat games (command #35) and of 3 Player Chess (command #93): one screen for the room of 4 Player Chess, 4 Player Giveaway, Chaturaji and 3 Player Chess, seen by the host
+ * FRIEND ROOMS of the 4-seat games (command #35) and of 3, 5 and 6 Player Chess (commands #93, #97): one screen, with one line per seat, for the rooms of all these games, seen by the host
  * ("Challenge a Friend" > Create Challenge) and by a friend (who entered the
  * code in "Join by Code" - that screen joined already and hands the room over). The host sees the 6-character code with Copy and Share, the seats (the friends, then "Bot fills this seat" for
  * every empty one), the countdown of the code's life, Start (needs one friend; the bots take the empty seats and the game begins at once) and Close room. A friend sees the same seats, the
@@ -88,7 +88,7 @@ export default function FourPlayerRoomScreen({ authToken, mode, onMatchFound, on
   const inRoomRef = useRef(mode.kind === 'joined');
   // The game is fixed for the screen's lifetime.
   const variant: SeatRoomVariant = mode.kind === 'joined' ? mode.room.variant : mode.variant;
-  const events = variant === 'threePlayer' ? MULTI_EVENTS : FOUR_EVENTS;
+  const events = isMultiVariant(variant) ? MULTI_EVENTS : FOUR_EVENTS;
   // `checkMatch` has proved whose match it is before this is called
   const matchRef = useRef(onMatchFound as (match: SeatMatch) => void);
   matchRef.current = onMatchFound as (match: SeatMatch) => void;

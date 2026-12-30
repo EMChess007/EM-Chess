@@ -23,7 +23,7 @@ export function classifyRejoinAck(ack: RejoinAck): RejoinOutcome {
   return { kind: 'unavailable', error: 'Unexpected reply from the server.' };
 }
 
-/** The same three cases for a 3 Player Chess room (`multi_rejoin`). `ack` is `undefined` when the answer was not an object at all. */
+/** The same three cases for a room of 3, 5 or 6 Player Chess (`multi_rejoin`). `ack` is `undefined` when the answer was not an object at all. */
 export type MultiRejoinOutcome =
   | { kind: 'state'; state: MultiRejoinState }
   | { kind: 'finished'; gameOver: MultiGameOverPayload }

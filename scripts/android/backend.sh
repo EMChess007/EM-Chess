@@ -96,12 +96,12 @@ case "${1:-}" in
     head -n 3 "$state/four-friend.log" || true
     ;;
   three-friend)
-    # command #93: a logged-in FRIEND for the phone's 3 Player Chess room, who plays (scripts/android/three-player-friend.mjs, in THIS repo) and resigns after the phone does.
+    # commands #93, #97: a logged-in FRIEND for the phone's 3 or 6 Player Chess room, who plays (scripts/android/three-player-friend.mjs, in THIS repo) and resigns after the phone does.
     code="${2:?usage: backend.sh three-friend <room code>}"
     stop_one "$state/three-friend.pid"
     BACKEND_URL=http://localhost:3000 nohup node ../scripts/android/three-player-friend.mjs "$code" > "$state/three-friend.log" 2>&1 &
     echo $! > "$state/three-friend.pid"
-    echo "[backend] a 3 Player Chess friend started for the room (pid $(cat "$state/three-friend.pid"))"
+    echo "[backend] a multi-seat friend started for the room (pid $(cat "$state/three-friend.pid"))"
     sleep 4
     echo "[backend] its first lines:"
     head -n 3 "$state/three-friend.log" || true

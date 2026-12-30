@@ -23,7 +23,7 @@ const REAL_EFFECTS: MultiSessionEffects = {
 };
 
 /**
- * The React side of an online 3 Player Chess game, for a player or a spectator (MULTISEAT_SPEC.md section 17), as useFourPlayerOnlineGame: it owns a `MultiSeatOnlineSession` for the lifetime of the
+ * The React side of an online 3, 5 or 6 Player Chess game, for a player or a spectator (MULTISEAT_SPEC.md sections 17, 20), as useFourPlayerOnlineGame: it owns a `MultiSeatOnlineSession` for the lifetime of the
  * screen, mirrors its state, and publishes the instant the clocks are drawn at OUTSIDE React state (`now`, components/NowClock.tsx), so a tick re-renders the clock texts and nothing else.
  *
  * The socket is the app's singleton: the server finds a seat by the socket that holds it. `leave()` drops it (the server starts the grace of the seat); a spectator's is dropped on unmount.

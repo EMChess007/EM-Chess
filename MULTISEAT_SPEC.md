@@ -328,7 +328,7 @@ Play > card **"Multi Player Variations"** (USER DECISION 2026-12-28: one card, t
 seats is the length of the setup; nothing else says which game it is.
 
 - **The engine needed no change.** `multiSeatFiveSix.test.ts` proves sections 2, 3, 5 - 7 and every position of section 9 on 5 and 6 seats, and plays seeded random games to their end. No mirrored file changed.
-- **People only until T7b**, which added the bots and the premoves against them (section 19). No online play.
+- **People only until T7b**, which added the bots and the premoves against them (section 19). Online play came with T7c (section 20).
 - **Colours.** Purple `#6a1b9a` and Cyan `#26c6da` (a light disc, so it takes the black pieces of a theme, like Yellow). The first purple and teal were 9 apart from the others for a colour-blind eye; now no two of the six are closer than
   the closest two of the 4 Player palette (CIE Lab, simulated for three kinds of colour blindness: `multiSeatBoardView.test.ts`).
 - **Landscape** (`MultiSeatWideBody`): the window is locked while the game is open and portrait comes back after it (`useLandscapeLock`, Capablanca's). From left to right: zoom buttons, the board at full height, a side panel that scrolls:
@@ -381,3 +381,27 @@ Depth 0 = the budget ended inside the first ply: the bot plays the best of the m
 - **On the screen**: the zoom and the pan stay while bots move, also in the middle of a pinch; a bot's move is shown by the last-move colours. With one human the board never turns; with several it turns to the next human to move. Premoves,
   Undo, resigning and the end are section 15's.
 - **Proof**: TESTING.md section 66.
+
+## 20. 5 and 6 players online (built in T7c)
+
+Sections 16 and 17 hold for five and six seats; this section lists only what a number of seats changes. The variant ids are `threePlayer`, `fivePlayer`, `sixPlayer`, and `MULTI_SEATS` (`multiSeatWire.ts`) says how many seats each has.
+
+- **One server, not three.** One room class, one lobby and one friend-room manager serve the three games. A lobby is a time control AND a variant, so people who wait for different games never meet. A code opens the game it was made
+  for. One account still has one seat, one queue or one room at a time across every mode of the app.
+- **Queue.** Five or six humans with the same time control ("4 of 6 players"); bots never fill it. That many people may take long to come together: a friend room starts with two.
+- **Friend room.** The same screen with five or six numbered seats, portrait; the page scrolls. The host needs one friend, bots of 1200 take the rest.
+- **What a server bot costs** (compiled code, seeded games, three processes at once on a 4-core cloud VM; mean / p99 / longest decision in ms):
+
+| Level | 3 seats | 5 seats | 6 seats |
+|---|---|---|---|
+| 1200 | 10 / 31 / 59 | 17 / 51 / 69 | 23 / 72 / 103 |
+| 1500 | 11 / 36 / 55 | 18 / 61 / 71 | 23 / 71 / 76 |
+| 1700 | 47 / 90 / 92 | 78 / 130 / 158 | 89 / 149 / 197 |
+
+  Single readings of 102 and 103 ms were noise: each position decided three times costs at most 83 ms by its own best time, up to 1500. Decision: the ceiling of 1500 stays and rooms use 1200. With 6 seats that is close to the limit of
+  100 ms per decision. The production server's processor was NOT measured.
+- **The game in landscape.** Three players stay upright; five and six get section 18's screen (`MultiSeatWideBody`): the window is locked in landscape, also after a rejoin and for a spectator, and portrait comes back after it. The side
+  panel holds the status, the connection, the result, the seat cards, the notes, the chat, the move list and the buttons.
+- **Zoom.** The camera belongs to the screen, not to the board, so a move of another player, a premove, a refused move or a whole new snapshot leaves the zoom and the place alone.
+- **One defect found and mended**: the app threw away a chat line from any seat after the third.
+- **Proof**: TESTING.md section 67.

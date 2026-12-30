@@ -26,7 +26,7 @@ import DiagnosticLogsScreen from './src/screens/DiagnosticLogsScreen';
 import MultiSeatGameScreen from './src/screens/MultiSeatGameScreen';
 import MultiSeatMatchmakingScreen from './src/screens/MultiSeatMatchmakingScreen';
 import MultiSeatOnlineGameScreen from './src/screens/MultiSeatOnlineGameScreen';
-import type { MultiMatchFoundPayload } from './src/logic/multiSeatWire';
+import type { MultiMatchFoundPayload, MultiVariant } from './src/logic/multiSeatWire';
 import MultiSeatPreviewScreen from './src/screens/MultiSeatPreviewScreen';
 import MultiSeatSetupScreen from './src/screens/MultiSeatSetupScreen';
 import { MULTI_SEAT_NAMES } from './src/logic/multiSeatBoardView';
@@ -71,7 +71,7 @@ import BughouseSetupScreen from './src/screens/BughouseSetupScreen';
 import FourPlayerGameScreen from './src/screens/FourPlayerGameScreen';
 import FourPlayerMatchmakingScreen from './src/screens/FourPlayerMatchmakingScreen';
 import FourPlayerRoomScreen, { type FourPlayerRoomMode, type MultiSeatRoomMode } from './src/screens/FourPlayerRoomScreen';
-import { fourVariantOfGame, isFourSeatGame } from './src/logic/onlineGames';
+import { fourVariantOfGame, isFourSeatGame, isMultiSeatGame, multiVariantOfGame } from './src/logic/onlineGames';
 import { presetOrCustom } from './src/logic/timeControls';
 import FourPlayerOnlineGameScreen from './src/screens/FourPlayerOnlineGameScreen';
 import FourPlayerSpectatorScreen from './src/screens/FourPlayerSpectatorScreen';
@@ -223,7 +223,8 @@ type Screen =
   | { name: 'multiSeatTimeControl'; setup: MultiSeatSetup }
   | { name: 'multiSeatGame'; setup: MultiSeatSetup; timeControl: TimeControl }
   // Online 3 Player Chess (command #93), as Online 4 Player: Quick Match -> queue -> the game; Challenge a Friend -> a room; spectating.
-  | { name: 'threePlayerMatchmaking'; token: string; timeControl: TimeControl }
+  // The four `threePlayer*` screens are those of 3, 5 AND 6 Player Chess online (command #97): the variant is in the screen's own data, or in the room it watches
+  | { name: 'threePlayerMatchmaking'; variant: MultiVariant; token: string; timeControl: TimeControl }
   | { name: 'threePlayerRoom'; token: string; mode: MultiSeatRoomMode }
   | { name: 'threePlayerOnlineGame'; token: string; match: MultiMatchFoundPayload; timeControl: TimeControl; resume: boolean }
   | { name: 'threePlayerSpectate'; token: string | null; roomId: string }
@@ -303,7 +304,7 @@ export default function App() {
   const [fourResume, setFourResume] = useState<{ token: string; match: FourMatchFoundPayload; timeControl: TimeControl } | null>(null);
   // The same for an online Bughouse game (W4b): left while the seat was live -> "Return to your game" on the Bughouse card; also persisted for a restart.
   const [bughouseResume, setBughouseResume] = useState<{ token: string; match: BugMatchFoundPayload; timeControl: TimeControl } | null>(null);
-  // The same for online 3 Player Chess (command #93); there an empty seat is OUT after 45 s, no bot takes it.
+  // The same for online 3, 5 and 6 Player Chess (commands #93, #97; `match.variant` says which); there an empty seat is OUT after 45 s, no bot takes it.
   const [threeResume, setThreeResume] = useState<{ token: string; match: MultiMatchFoundPayload; timeControl: TimeControl } | null>(null);
   // Gates the very first render on the persisted Dark/Light preference having actually loaded —
   // without this, every screen mounts once with useAppColors()'s synchronous default ('light',
@@ -512,7 +513,8 @@ export default function App() {
             ? () => setScreen({ name: 'fourPlayerOnlineGame', token: fourResume.token, match: fourResume.match, timeControl: fourResume.timeControl, resume: true })
             : undefined
         }
-        onThreePlayerResume={
+        multiSeatResumeVariant={threeResume?.match.variant}
+        onMultiSeatResume={
           threeResume && authSession?.token === threeResume.token
             ? () => setScreen({ name: 'threePlayerOnlineGame', token: threeResume.token, match: threeResume.match, timeControl: threeResume.timeControl, resume: true })
             : undefined
@@ -718,8 +720,8 @@ export default function App() {
             setScreen(fourVariant === null ? { name: 'bughouseMatchmaking', token, timeControl } : { name: 'fourPlayerMatchmaking', variant: fourVariant, token, timeControl });
             return;
           }
-          if (game === 'threePlayerChess') {
-            setScreen({ name: 'threePlayerMatchmaking', token, timeControl });
+          if (isMultiSeatGame(game)) {
+            setScreen({ name: 'threePlayerMatchmaking', variant: multiVariantOfGame(game), token, timeControl });
             return;
           }
           setScreen({ name: 'matchmaking', token, timeControl, variant: game });
@@ -825,7 +827,7 @@ export default function App() {
         }
         onWatchFour={(game) => setScreen({ name: 'fourPlayerSpectate', token, roomId: game.roomId })}
         onWatchBughouse={(game) => setScreen({ name: 'bughouseSpectate', token, roomId: game.roomId })}
-        onWatchThreePlayer={(game) => setScreen({ name: 'threePlayerSpectate', token, roomId: game.roomId })}
+        onWatchMultiSeat={(game) => setScreen({ name: 'threePlayerSpectate', token, roomId: game.roomId })}
         onBack={() => setScreen({ name: 'playModeSelect' })}
       />
     );
@@ -1289,10 +1291,10 @@ export default function App() {
       />
     );
   } else if (screen.name === 'threePlayerMatchmaking') {
-    const { token, timeControl } = screen;
+    const { token, timeControl, variant } = screen;
     content = (
       <MultiSeatMatchmakingScreen
-        variant="threePlayer"
+        variant={variant}
         authToken={token}
         findSavedGame={findSavedGame}
         timeControl={timeControl}
@@ -1320,7 +1322,7 @@ export default function App() {
         onPlayAgain={() => {
           void clearActiveGame();
           setThreeResume(null);
-          setScreen({ name: 'threePlayerMatchmaking', token, timeControl }); // the same game again
+          setScreen({ name: 'threePlayerMatchmaking', variant: match.variant, token, timeControl }); // the same game again
         }}
       />
     );

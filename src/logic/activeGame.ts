@@ -2,7 +2,7 @@ import type { MatchFoundPayload } from '../types/multiplayer';
 import type { TimeControl } from '../types/timeControl';
 import type { FourMatchFoundPayload } from './fourPlayerWire';
 import type { BugMatchFoundPayload } from './bughouse/wire';
-import type { MultiMatchFoundPayload } from './multiSeatWire';
+import { MULTI_SEATS, isMultiVariant, type MultiMatchFoundPayload } from './multiSeatWire';
 
 // The online game the player is in right now, remembered across a page reload / app kill so they can walk straight back into their seat.
 //
@@ -27,7 +27,7 @@ export type ActiveOnlineGame =
   | { kind: 'fourPlayer'; userId: string; match: FourMatchFoundPayload; timeControl: TimeControl }
   // Bughouse (W4b): the same record with its own payload; `timeControl` is the app's, to queue the same one again after the game.
   | { kind: 'bughouse'; userId: string; match: BugMatchFoundPayload; timeControl: TimeControl }
-  // 3 Player Chess (command #93): the same, with the `multi_match_found` payload.
+  // 3, 5 and 6 Player Chess (commands #93, #97): the same, with the `multi_match_found` payload, whose variant says which. The kind keeps the name that phones have stored.
   | { kind: 'threePlayer'; userId: string; match: MultiMatchFoundPayload; timeControl: TimeControl };
 
 export function serializeActiveGame(game: ActiveOnlineGame): string {
@@ -68,8 +68,9 @@ export function parseActiveGame(raw: string | null | undefined): ActiveOnlineGam
     return { kind: 'bughouse', userId: value.userId, match: match as unknown as BugMatchFoundPayload, timeControl: value.timeControl as unknown as TimeControl };
   }
   if (value.kind === 'threePlayer') {
-    const seat = match.seat;
-    if (match.variant !== 'threePlayer' || !isString(match.position) || !Array.isArray(match.seats) || match.seats.length !== 3 || typeof seat !== 'number' || ![0, 1, 2].includes(seat) || !isObject(value.timeControl)) return null;
+    const { seat, variant } = match;
+    if (!isMultiVariant(variant) || !isString(match.position) || !Array.isArray(match.seats) || match.seats.length !== MULTI_SEATS[variant] || !isObject(value.timeControl)) return null;
+    if (typeof seat !== 'number' || !Number.isInteger(seat) || seat < 0 || seat >= MULTI_SEATS[variant]) return null;
     return { kind: 'threePlayer', userId: value.userId, match: match as unknown as MultiMatchFoundPayload, timeControl: value.timeControl as unknown as TimeControl };
   }
   return null;

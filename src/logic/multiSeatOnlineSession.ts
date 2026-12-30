@@ -1,5 +1,5 @@
 /**
- * 3 Player Chess ONLINE - one client session with one room, as a plain class around a socket (command #93, MULTISEAT_SPEC.md section 17): the twin of fourPlayerOnlineSession.ts. The rules are in
+ * 3, 5 and 6 Player Chess ONLINE - one client session with one room, as a plain class around a socket (commands #93, #97; MULTISEAT_SPEC.md sections 17, 20): the twin of fourPlayerOnlineSession.ts. The rules are in
  * the pure view (multiSeatOnline.ts); this decides WHEN to send what. Free of React, of the real socket (a `MultiSocket` is what Socket.IO's client satisfies) and of the sounds (`effects`).
  *
  * EVERY WAIT HAS A LIMIT (`emitWithin`, 6 s): a move that is not answered is taken back and the room is read again; a resignation is kept until the server has it, as in Bughouse (command #90b):
@@ -238,7 +238,8 @@ export class MultiSeatOnlineSession {
 
   private onChat(payload: MultiChatMessagePayload): void {
     if (!payload || typeof payload !== 'object' || typeof payload.text !== 'string' || typeof payload.name !== 'string') return;
-    const fromSeat = payload.fromSeat === 0 || payload.fromSeat === 1 || payload.fromSeat === 2 ? payload.fromSeat : null;
+    const seats = this.current.view?.state.seats ?? 0;
+    const fromSeat = Number.isInteger(payload.fromSeat) && payload.fromSeat >= 0 && payload.fromSeat < seats ? payload.fromSeat : null;
     this.patch({ chat: appendChat(this.current.chat, { fromSeat, name: payload.name, text: payload.text, mine: false }), chatUnread: this.current.chatUnread + 1 });
   }
 

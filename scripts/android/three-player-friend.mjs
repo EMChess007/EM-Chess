@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * A FRIEND for the phone's 3 Player Chess room (command #93). The twin of backend/scripts/four-friend-buddy.mjs, for the `multi_*` events: it registers a throw-away account on the LOCAL backend, joins
+ * A FRIEND for the phone's 3 or 6 Player Chess room (commands #93, #97: it plays whatever seat it gets). The twin of backend/scripts/four-friend-buddy.mjs, for the `multi_*` events: it registers a throw-away account on the LOCAL backend, joins
  * the room whose code is the argument, and PLAYS: on its turn it pushes the first pawn it can by one square (the server judges the move; a refused one is followed by the next). When the phone's player
  * resigns it resigns too, so the room ends, and it leaves.
  *

@@ -16,6 +16,8 @@ interface MultiSeatWideBodyProps {
   title: string;
   subtitle: string;
   onExit: () => void;
+  /** What the button above the panel says: a spectator goes back to the list, not to the menu. */
+  backLabel?: string;
   board: ReactNode;
   /** The side panel under its title; the move list in it takes the room that is left. */
   panel: ReactNode;
@@ -25,7 +27,7 @@ interface MultiSeatWideBodyProps {
  * The game screen of 5 and 6 players (command #94, decision Q7 (b)): the window is locked to LANDSCAPE while this is mounted and portrait comes back after it, as in Capablanca. The zoom buttons, the
  * board at full height, a side panel that scrolls. The three keep their order and identity in a portrait window (a refused lock, the moment before the rotation), only one under the other.
  */
-export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt, panelWidth }, topInset, zoom, title, subtitle, onExit, board, panel }: MultiSeatWideBodyProps) {
+export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt, panelWidth }, topInset, zoom, title, subtitle, onExit, backLabel = '‹ Menu', board, panel }: MultiSeatWideBodyProps) {
   useLandscapeLock(title);
   const styles = createStyles(useAppColors());
   const button = (label: string, name: string, onPress: () => void, enabled: boolean) => (
@@ -44,7 +46,7 @@ export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt,
       <ScrollView testID="side-panel" style={landscape ? { width: panelWidth, flexGrow: 0 } : styles.panelBelow} contentContainerStyle={styles.panel}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" style={styles.menuButton} onPress={onExit}>
-            <Text style={styles.menuText}>‹ Menu</Text>
+            <Text style={styles.menuText}>{backLabel}</Text>
           </Pressable>
           <View style={styles.titleBlock}>
             <FitText style={styles.title} floor={0.6}>

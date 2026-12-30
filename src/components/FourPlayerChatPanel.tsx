@@ -10,6 +10,8 @@ interface FourPlayerChatPanelProps {
   messages: readonly FourChatEntry[];
   /** Omit for a read-only panel (a spectator sees the table's chat but cannot write in it). */
   onSend?: (text: string) => void;
+  /** The colour of each seat's names: the four of the 4-seat games, unless the game (3, 5 or 6 Player Chess) has its own. */
+  seatColors?: readonly string[];
 }
 
 /**
@@ -17,7 +19,7 @@ interface FourPlayerChatPanelProps {
  * player — a box to write in. One line per message, the sender's name in their seat colour. The server relays a message to every other
  * seat and spectator and drops over-long or too-fast ones (it cuts at 500 characters; the box stops you well before that).
  */
-export default function FourPlayerChatPanel({ messages, onSend }: FourPlayerChatPanelProps) {
+export default function FourPlayerChatPanel({ messages, onSend, seatColors = SEAT_COLORS }: FourPlayerChatPanelProps) {
   const colors = useAppColors();
   const styles = createStyles(colors);
   const [draft, setDraft] = useState('');
@@ -36,11 +38,11 @@ export default function FourPlayerChatPanel({ messages, onSend }: FourPlayerChat
 
   return (
     <View style={styles.panel}>
-      <ScrollView ref={scroller} style={styles.messages} contentContainerStyle={styles.messagesContent}>
+      <ScrollView ref={scroller} nestedScrollEnabled style={styles.messages} contentContainerStyle={styles.messagesContent}>
         {messages.length === 0 && <Text style={styles.empty}>{onSend ? 'No messages yet.' : 'No messages yet. Spectators can read the chat but not write in it.'}</Text>}
         {messages.map((message) => (
           <Text key={message.id} style={[styles.message, message.mine && styles.mine]}>
-            <Text style={{ color: message.fromSeat === null ? colors.text : SEAT_COLORS[message.fromSeat], fontWeight: '700' }}>{message.name}</Text>: {message.text}
+            <Text style={{ color: message.fromSeat === null ? colors.text : seatColors[message.fromSeat], fontWeight: '700' }}>{message.name}</Text>: {message.text}
           </Text>
         ))}
       </ScrollView>
@@ -74,7 +76,8 @@ function createStyles(colors: AppColors) {
     message: { fontSize: 13, color: colors.text },
     mine: { fontWeight: '600' },
     inputRow: { flexDirection: 'row', gap: 8 },
-    input: { flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10, fontSize: 13, color: colors.text },
+    // (minWidth 0: in a browser a text field is never narrower than its own 20 characters otherwise, and pushed Send out of the side panel of 5 and 6 Player Chess)
+    input: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 6, paddingVertical: 6, paddingHorizontal: 10, fontSize: 13, color: colors.text },
     sendButton: { paddingVertical: 6, paddingHorizontal: 14, backgroundColor: colors.buttonBackground, borderRadius: 6, justifyContent: 'center' },
     sendText: { color: '#fff', fontSize: 13, fontWeight: '600' },
   });

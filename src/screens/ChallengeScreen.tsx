@@ -14,7 +14,7 @@ import type { FourFriendRoomView } from '../logic/fourPlayerRoomWire';
 import type { FourVariant } from '../logic/fourPlayerWire';
 import { joinFriendCode, type FriendCodeAsk } from '../logic/friendCodeJoin';
 import type { MultiFriendRoomView, MultiVariant } from '../logic/multiSeatWire';
-import { fourVariantOfGame, isFourSeatGame, type SeatGame } from '../logic/onlineGames';
+import { fourVariantOfGame, isFourSeatGame, isMultiSeatGame, multiVariantOfGame, type SeatGame } from '../logic/onlineGames';
 import { variantWireFlags } from '../logic/onlineVariants';
 import { ONLINE_DAILY_NOTE } from '../logic/timeControls';
 import type { Ack, MatchFoundPayload, SetupChessPairedPayload } from '../types/multiplayer';
@@ -22,7 +22,7 @@ import type { TimeControl } from '../types/timeControl';
 import AccountBusyError from '../components/AccountBusyError';
 import type { FindSavedGame } from '../logic/accountBusy';
 
-/** Where Challenge a Friend sends the player for the 4 Player Variations (command #35) and 3 Player Chess (command #93): a room to OPEN for a game, or one the code just put them in. */
+/** Where Challenge a Friend sends the player for the 4 Player Variations (command #35) and 3, 5 and 6 Player Chess (commands #93, #97): a room to OPEN for a game, or one the code just put them in. */
 export type FriendRoomTarget =
   | { kind: 'createFour'; variant: FourVariant; timeControl: TimeControl }
   | { kind: 'createBughouse'; timeControl: TimeControl }
@@ -34,7 +34,7 @@ export type FriendRoomTarget =
 interface ChallengeScreenProps {
   authToken: string;
   onMatchFound: (match: MatchFoundPayload) => void;
-  /** Crazy Bughouse, the 4-seat games and 3 Player Chess play in friend rooms (their own screens); the 2-player variants keep the challenge code below. */
+  /** Crazy Bughouse, the 4-seat games and 3, 5 and 6 Player Chess play in friend rooms (their own screens); the 2-player variants keep the challenge code below. */
   onFriendRoom: (target: FriendRoomTarget) => void;
   /** Fires instead of onMatchFound for a Setup Chess challenge — see MatchmakingScreen's
    * identical prop for why. */
@@ -90,8 +90,8 @@ export default function ChallengeScreen({ authToken, onMatchFound, onFriendRoom,
       onFriendRoom(fourVariant === null ? { kind: 'createBughouse', timeControl } : { kind: 'createFour', variant: fourVariant, timeControl });
       return;
     }
-    if (variant === 'threePlayerChess') {
-      onFriendRoom({ kind: 'createMulti', variant: 'threePlayer', timeControl });
+    if (isMultiSeatGame(variant)) {
+      onFriendRoom({ kind: 'createMulti', variant: multiVariantOfGame(variant), timeControl });
       return;
     }
     const socket = connectSocket(authToken);

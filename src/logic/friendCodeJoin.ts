@@ -5,7 +5,7 @@ import type { MultiFriendRoomView } from './multiSeatWire';
 
 /**
  * "JOIN BY CODE" FOR EVERY GAME (command #35). A friend types ONE code; which game it belongs to is not asked. The code is tried, in this order, as a 2-player challenge (`join_challenge`), a
- * Crazy Bughouse room (`bug_room_join`), a 4-seat room (`four_room_join`: 4 Player Chess, 4 Player Giveaway, Chaturaji) and a 3 Player Chess room (`multi_room_join`, command #93); the first that
+ * Crazy Bughouse room (`bug_room_join`), a 4-seat room (`four_room_join`: 4 Player Chess, 4 Player Giveaway, Chaturaji) and a room of 3, 5 or 6 Player Chess (`multi_room_join`, commands #93, #97); the first that
  * accepts it wins. The four services share one alphabet and length, so every well-formed code is tried against each, and each answers a wrong code with its own ONE sentence - the screen shows the
  * shared sentence below, never which service refused.
  *

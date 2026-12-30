@@ -2,17 +2,17 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
-import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES } from '../onlineGames';
+import { FOUR_SEAT_GAMES, MULTI_SEAT_GAMES, isFourSeatGame, isMultiSeatGame, multiVariantOfGame } from '../onlineGames';
 
 /**
- * 3 Player Chess is played at one device, by humans and bots in any mix (commands #89 - #91), and online (command #93: Quick Match, Challenge a Friend, Spectate); 5 and 6 Player Chess by humans and
- * bots at one device (commands #94, #96), on the same screens. It is a mode of its own, like 4 Player Chess:
+ * 3, 5 and 6 Player Chess are played at one device, by humans and bots in any mix (commands #89 - #91, #94, #96), and online (commands #93, #97: Quick Match, Challenge a Friend, Spectate), on the
+ * same screens. It is a mode of its own, like 4 Player Chess:
  * not a `GameVariant`, so it can be combined with no variant, and the 2-player screens, the bot screens and the tournaments do not know it. Pinned here place by place; the step that opens a mode changes its
  * line on purpose. The menu itself is rendered in screens/__tests__/multiSeatLocal.dom.test.tsx, the online screens in multiSeatOnline.dom.test.tsx.
  */
 const root = path.join(__dirname, '..', '..', '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
-const MULTI_SEAT = /multi-?seat|threePlayer|three-player|3 Player Chess/i;
+const MULTI_SEAT = /multi-?seat|(three|five|six)-?Player|[356] Player Chess/i;
 
 describe('a mode of its own', () => {
   it.each([
@@ -35,8 +35,18 @@ describe('a mode of its own', () => {
   it('no 2-player variant is called so: the chip of the online pickers is a seat game beside the 4 Player ones, not a GameVariant', () => {
     const selector = read('src/components/VariantSelector.tsx');
     expect(/export type GameVariant =[\s\S]*?;/.exec(selector)![0]).not.toMatch(MULTI_SEAT);
-    expect(MULTI_SEAT_GAMES).toEqual([{ value: 'threePlayerChess', label: '3 Player\nChess' }]);
-    expect(FOUR_SEAT_GAMES.map(({ value }) => value as string)).not.toContain('threePlayerChess');
+    expect(MULTI_SEAT_GAMES).toEqual([
+      { value: 'threePlayerChess', label: '3 Player\nChess' },
+      { value: 'fivePlayerChess', label: '5 Player\nChess' },
+      { value: 'sixPlayerChess', label: '6 Player\nChess' },
+    ]);
+    expect(MULTI_SEAT_GAMES.map(({ value }) => multiVariantOfGame(value))).toEqual(['threePlayer', 'fivePlayer', 'sixPlayer']);
+    const four = FOUR_SEAT_GAMES.map(({ value }) => value as string);
+    for (const { value } of MULTI_SEAT_GAMES) {
+      expect(four).not.toContain(value);
+      expect([isMultiSeatGame(value), isFourSeatGame(value)]).toEqual([true, false]);
+    }
+    for (const other of [...FOUR_SEAT_GAMES.map(({ value }) => value), 'classic', 'horde'] as const) expect(isMultiSeatGame(other), other).toBe(false);
   });
 
   it('the Play menu has ONE button for each number of players, on the Multi Player Variations card; none in the Online, Bots or Local cards (commands #91, #94)', () => {
@@ -51,7 +61,7 @@ describe('a mode of its own', () => {
     const threeCards = menu.slice(menu.indexOf('>Online</Text>'), start);
     expect(threeCards).toContain('>Bots</Text>');
     // the Online card names it among the games of its two buttons, as it names the 4 Player ones
-    expect(threeCards.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace('Crazy Bughouse, 3 Player Chess)', '')).not.toMatch(MULTI_SEAT);
+    expect(threeCards.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace('in a room (3, 5 or 6 Player Chess, 4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse)', '')).not.toMatch(MULTI_SEAT);
     expect(menu).not.toMatch(/onBotThreePlayer|three-player-bots/);
     expect(menu).not.toMatch(/variant="(multiSeat|threePlayer)/);
   });

@@ -25,6 +25,8 @@ describe('no word breaks inside itself', () => {
     expect(shortenWords('Bot (Amateur)', 11)).toBe('Bot (Amateur)');
     expect(shortenWords('exactly_11c', 11)).toBe('exactly_11c');
     expect(shortenWords('🦊🦊🦊🦊', 3)).toBe('🦊🦊…');
+    // where the limit is tight the "…" takes the room of two letters; a word that fits is not touched
+    expect([shortenWords('grandmaster_wannabe', 10, 2), shortenWords('(Amateur)', 9, 2)]).toEqual(['grandmas…', '(Amateur)']);
   });
 
   it('changes nothing before both widths are measured', () => {

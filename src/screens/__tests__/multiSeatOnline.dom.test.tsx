@@ -96,36 +96,40 @@ function watch() {
 }
 
 describe('the way in', () => {
-  it('both pickers list the games by number of players: 3 Player Chess right after the 2-player variants, then the 4 Player ones (command #93b)', () => {
-    const lastSix = () => {
+  it('both pickers list 3, 5 and 6 Player Chess right after the 2-player variants, then the 4 Player ones (commands #93b, #97)', () => {
+    const lastEight = () => {
       const chips = [...document.querySelectorAll('[aria-selected]')].map((chip) => chip.getAttribute('aria-label'));
-      return chips.slice(chips.indexOf('Classic')).slice(-6);
+      return chips.slice(chips.indexOf('Classic')).slice(-8);
     };
-    const wanted = ['Capablanca Random', '3 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse'];
+    const wanted = ['Capablanca Random', '3 Player Chess', '5 Player Chess', '6 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse'];
     const first = render(<OnlineTimeControlSelectScreen onSelect={vi.fn()} onBack={() => undefined} />);
-    expect(lastSix()).toEqual(wanted);
+    expect(lastEight()).toEqual(wanted);
     expect(SEAT_GAME_CHIPS).toEqual(wanted.slice(1)); // what the phone's scenario looks for
     first.unmount();
 
     render(<ChallengeScreen authToken="t" onMatchFound={vi.fn()} onFriendRoom={vi.fn()} onSetupChessPaired={vi.fn()} onBack={vi.fn()} />);
     press('Create Challenge');
-    expect(lastSix()).toEqual(wanted);
+    expect(lastEight()).toEqual(wanted);
   });
 
-  it('Quick Match and Challenge a Friend offer the chip beside the 4 Player games; the game and its time control go on', () => {
+  it.each([
+    ['3 Player Chess', 'threePlayerChess', 'threePlayer'],
+    ['5 Player Chess', 'fivePlayerChess', 'fivePlayer'],
+    ['6 Player Chess', 'sixPlayerChess', 'sixPlayer'],
+  ])('Quick Match and Challenge a Friend offer the chip %s beside the 4 Player games; the game and its time control go on', (label, game, variant) => {
     const onSelect = vi.fn();
     const first = render(<OnlineTimeControlSelectScreen onSelect={onSelect} onBack={() => undefined} />);
-    fireEvent.click(screen.getByLabelText('3 Player Chess'));
+    fireEvent.click(screen.getByLabelText(label));
     press('5 min');
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ initialSeconds: 300, incrementSeconds: 0 }), 'threePlayerChess');
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ initialSeconds: 300, incrementSeconds: 0 }), game);
     first.unmount();
 
     const onFriendRoom = vi.fn();
     render(<ChallengeScreen authToken="t" onMatchFound={vi.fn()} onFriendRoom={onFriendRoom} onSetupChessPaired={vi.fn()} onBack={vi.fn()} />);
     press('Create Challenge');
-    fireEvent.click(screen.getByLabelText('3 Player Chess'));
+    fireEvent.click(screen.getByLabelText(label));
     press('5 min');
-    expect(onFriendRoom).toHaveBeenCalledWith({ kind: 'createMulti', variant: 'threePlayer', timeControl: expect.objectContaining({ initialSeconds: 300 }) });
+    expect(onFriendRoom).toHaveBeenCalledWith({ kind: 'createMulti', variant, timeControl: expect.objectContaining({ initialSeconds: 300 }) });
     expect(socket.asked).toEqual([]); // no 2-player challenge is made
   });
 
@@ -143,7 +147,7 @@ describe('the way in', () => {
 
   it('Spectate lists the games of three under their own name', () => {
     const onWatch = vi.fn();
-    render(<SpectateListScreen authToken={null} onWatch={vi.fn()} onWatchFour={vi.fn()} onWatchThreePlayer={onWatch} onBack={vi.fn()} />);
+    render(<SpectateListScreen authToken={null} onWatch={vi.fn()} onWatchFour={vi.fn()} onWatchMultiSeat={onWatch} onBack={vi.fn()} />);
     const game = { roomId: ROOM_ID, variant: 'threePlayer', timeControlLabel: '5 min', seats: room.seats.map(({ name, kind }) => ({ name, kind })) };
     answer('list_active_games', { ok: true, games: [] });
     for (const event of ['four_list_active_games', 'bug_list_active_games']) silence(event);
@@ -155,10 +159,14 @@ describe('the way in', () => {
 
   it('the Play menu offers the way back to a game that was left', () => {
     const onResume = vi.fn();
-    const props = { onThreePlayerResume: onResume, authUser: null } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
-    render(<PlayModeSelectScreen {...props} />);
-    click('three-player-resume');
-    expect(onResume).toHaveBeenCalledTimes(1);
+    for (const [multiSeatResumeVariant, title] of [['threePlayer', '3 Player Chess'], ['fivePlayer', '5 Player Chess'], ['sixPlayer', '6 Player Chess']]) {
+      const props = { onMultiSeatResume: onResume, multiSeatResumeVariant, authUser: null } as unknown as ComponentProps<typeof PlayModeSelectScreen>;
+      const { unmount } = render(<PlayModeSelectScreen {...props} />);
+      expect(text('multi-seat-resume')).toContain(title);
+      click('multi-seat-resume');
+      unmount();
+    }
+    expect(onResume).toHaveBeenCalledTimes(3);
   });
 });
 

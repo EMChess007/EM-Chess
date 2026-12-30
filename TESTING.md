@@ -2208,6 +2208,16 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 - **Phone** (`multiPlayerBots` in `scripts/android/e2e.mjs`, 5 and 6 players, large-touch): "+", one move on the zoomed board, every bot answers from the WebView (`EVIDENCE multi-seat-bot (N seats)` prints depth, nodes and nodes/s),
   `box` unchanged. Only logcat rows newer than the last one before the move count. `multiPlayerLandscape` sets the other seats to Human first. A premove and a pinch while bots think are a manual check.
 
+## 67. Command #97: 5 and 6 Player Chess online (branch `paired/five-six-online`, both repos)
+
+- **Backend**: `npm run test:multiseatFiveSix` (every scenario once with 5 and once with 6 seats, on fake timers: turns and a skipped seat, mate, resigning twice, flags, grace, draws, rejoin, spectator, bots, one lobby for the three
+  games) and `npm run test:multiseatFiveSixHandlers` (real sockets on a free port: queues of 5 and 6, friend rooms full and with bots, the games never mix). The scripts of 3 Player Chess are unchanged.
+- **App**: `npx vitest run --project logic multiSeat` and `npx vitest run --project dom multiSeatOnline`. `multiSeatOnlineWide.dom` = the queue, the room of six, landscape, the zoom kept on a remote move, a premove, a seat that goes out,
+  the rejoin, the resign, chat from every seat, the spectator. `src/test/fakeMultiRoom.ts` is a room of any size: the number of seats gives the variant.
+- **Device matrix**: `online-six-player-queue`, `-room`, `-game`, `-chat`, `-list`, `-watch` and `online-five-player-game`. The positions in `android-matrix-fake-server.mjs` come from the engine; a logic test replays them.
+- **Phone** (`sixPlayerOnline` in `scripts/android/e2e.mjs`, slice `online`): a friend room with one friend and four server bots, "+", e2-e4 by touch on the zoomed board, `box` unchanged when the turn comes back, a kill and a relaunch into
+  landscape, Resign. It scrolls the side panel by its own bounds: `Device.find` swipes the middle of an upright screen, which is the board here. 5 Player Chess online has no phone scenario of its own.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

@@ -1,7 +1,7 @@
 /**
  * A server for the ONLINE screens of the device matrix (command #93). The matrix runs no backend, so a screen that names one of `SERVERS` (its `server` key) gets the page's own WebSocket answered here:
  * a request is answered with fixed data, and what the server would send afterwards follows. Nothing leaves the browser: no port, no account, no deployed server. The data are literals, worst cases for
- * the text (long names, three seats, a player who is away); src/logic/__tests__/androidMatrixFakeServer.test.ts reads them with the app's own readers, so they stay what the real server sends.
+ * the text (long names, a player who is away) with 3, 5 and 6 seats; src/logic/__tests__/androidMatrixFakeServer.test.ts reads them with the app's own readers, so they stay what the real server sends.
  *
  * A server is { signedIn, answers: { <event>: { ack, then?: [[event, payload], ...] } } }. An event without an answer is left unanswered, as a silent server would.
  */
@@ -10,8 +10,32 @@ export const START = '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,0N,0B,0Q,0K,0B,0N,0R|8/8/1P
 export const AFTER_FOUR = '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,1,0B,0Q,0K,0B,0N,0R|6,0N,1/8/1P,1P,1P,1P,1P,1P,1,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/2,2N,5/2P,2P,2P,2P,2P,2P,2P,2P/2R,1,2B,2Q,2K,2B,2N,2R 1 0a0h1a1h2a2h - - 0';
 export const FOUR_MOVES = ['0b1-0a3', '1g2-1g4', '2b1-2c3', '0a3-1g4'];
 
+/** The same for 5 and 6 Player Chess (command #97): one round each, and with six Red's capture of a pawn; then it is Red's, and Blue's, turn. */
+export const FIVE_MOVES = ['0b1-0a3', '1g2-1g4', '2b1-2c3', '3e2-3e4', '4d2-4d4'];
+export const AFTER_FIVE =
+  '8/0N,7/0P,0P,0P,0P,0P,0P,0P,0P/0R,1,0B,0Q,0K,0B,0N,0R|6,1P,1/8/1P,1P,1P,1P,1P,1P,1,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/2,2N,5/2P,2P,2P,2P,2P,2P,2P,2P/2R,1,2B,2Q,2K,2B,2N,2R|4,3P,3/8/3P,3P,3P,3P,1,3P,3P,3P/3R,3N,3B,3Q,3K,3B,3N,3R|3,4P,4/8/4P,4P,4P,1,4P,4P,4P,4P/4R,4N,4B,4Q,4K,4B,4N,4R 0 0a0h1a1h2a2h3a3h4a4h 4d3 - 0';
+export const SIX_MOVES = ['0b1-0a3', '1g2-1g4', '2b1-2c3', '3e2-3e4', '4d2-4d4', '5g1-5f3', '0a3-1g4'];
+export const AFTER_SIX =
+  '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,1,0B,0Q,0K,0B,0N,0R|6,0N,1/8/1P,1P,1P,1P,1P,1P,1,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/2,2N,5/2P,2P,2P,2P,2P,2P,2P,2P/2R,1,2B,2Q,2K,2B,2N,2R|4,3P,3/8/3P,3P,3P,3P,1,3P,3P,3P/3R,3N,3B,3Q,3K,3B,3N,3R|3,4P,4/8/4P,4P,4P,1,4P,4P,4P,4P/4R,4N,4B,4Q,4K,4B,4N,4R|8/5,5N,2/5P,5P,5P,5P,5P,5P,5P,5P/5R,5N,5B,5Q,5K,5B,1,5R 1 0a0h1a1h2a2h3a3h4a4h5a5h - - 0';
+
 const TIME = { initialSeconds: 300, incrementSeconds: 0 };
 const human = (seat, name) => ({ seat, kind: 'human', name, connected: true });
+const bot = (seat) => ({ seat, kind: 'bot', name: 'Bot (Amateur)', elo: 1200, connected: true });
+const PEOPLE = ['magnificent_queen_47', 'grandmaster_wannabe', 'the_unbeatable_pawnstorm'];
+/** Three people (the second one away) and bots in the other seats. */
+const wideRoom = (roomId, variant, seats, moves, position) => ({
+  roomId,
+  variant,
+  seats: Array.from({ length: seats }, (_, seat) => (seat < PEOPLE.length ? { ...human(seat, PEOPLE[seat]), ...(seat === 1 ? { connected: false, graceMsLeft: 45000 } : {}) } : bot(seat))),
+  timeControl: TIME,
+  timeControlLabel: '5 min',
+  seq: moves.length,
+  position,
+  clocksMs: Array.from({ length: seats }, (_, seat) => 299000 - seat * 4000),
+  log: moves.map((text, i) => ({ seat: i % seats, text })),
+});
+const ROOM_FIVE = wideRoom('matrix-5p', 'fivePlayer', 5, FIVE_MOVES, AFTER_FIVE);
+const ROOM_SIX = wideRoom('matrix-6p', 'sixPlayer', 6, SIX_MOVES, AFTER_SIX);
 const ROOM = {
   roomId: 'matrix-3p',
   variant: 'threePlayer',
@@ -36,8 +60,25 @@ const FRIEND_ROOM = {
   expiresInMs: 600000,
 };
 const OK = { ok: true };
+const started = (room, seat) => ({ signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_match_found', { ...room, seat, playerToken: 'matrix' }]] } } });
 
 export const SERVERS = {
+  sixQueue: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_queue_update', { queued: 4, needed: 6 }]] } } },
+  sixRoom: { signedIn: true, answers: { multi_room_create: { ack: { ok: true, room: { ...FRIEND_ROOM, variant: 'sixPlayer', members: PEOPLE, maxMembers: 6 } } } } },
+  fiveGame: started(ROOM_FIVE, 0),
+  sixGame: started(ROOM_SIX, 2),
+  sixWatch: {
+    signedIn: false,
+    answers: {
+      list_active_games: { ack: { ok: true, games: [] } },
+      four_list_active_games: { ack: { ok: true, games: [] } },
+      bug_list_active_games: { ack: { ok: true, games: [] } },
+      multi_list_active_games: {
+        ack: { ok: true, games: [ROOM_FIVE, ROOM_SIX].map(({ roomId, variant, timeControlLabel, seats }) => ({ roomId, variant, timeControlLabel, seats: seats.map(({ name, kind }) => ({ name, kind })) })) },
+      },
+      multi_spectate_game: { ack: { ok: true, state: ROOM_SIX } },
+    },
+  },
   threeQueue: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_queue_update', { queued: 2, needed: 3 }]] } } },
   threeRoom: { signedIn: true, answers: { multi_room_create: { ack: { ok: true, room: FRIEND_ROOM } } } },
   threeGame: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_match_found', { ...ROOM, seat: 0, playerToken: 'matrix' }]] } } },
