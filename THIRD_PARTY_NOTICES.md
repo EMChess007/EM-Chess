@@ -434,7 +434,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | jest-worker | 29.7.0 | MIT | production | https://www.npmjs.com/package/jest-worker |
 | jimp-compact | 0.16.1 | MIT | production | https://www.npmjs.com/package/jimp-compact |
 | js-tokens | 4.0.0 | MIT | production | https://www.npmjs.com/package/js-tokens |
-| js-yaml | 4.3.2 | MIT | production | https://www.npmjs.com/package/js-yaml |
+| js-yaml | 4.3.3 | MIT | production | https://www.npmjs.com/package/js-yaml |
 | jsc-safe-url | 0.2.4 | 0BSD | production | https://www.npmjs.com/package/jsc-safe-url |
 | jsdom | 27.4.0 | MIT | development | https://www.npmjs.com/package/jsdom |
 | jsesc | 3.1.0 | MIT | production | https://www.npmjs.com/package/jsesc |

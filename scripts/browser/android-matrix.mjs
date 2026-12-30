@@ -179,7 +179,7 @@ async function applyCombo(page, cdp, combo) {
 }
 
 function checkOptions(screen, insets) {
-  return { insets, minTarget: CRITERIA.minTouchTarget, minGlyphContrast: CRITERIA.minGlyphContrast, expectGlyphs: screen.glyphs ?? 0, clipTolerance: CRITERIA.clipTolerance, minBoardCell: CRITERIA.minBoardCell, boardKind: screen.boardKind ?? null, pockets: Boolean(screen.pockets), moveList: Boolean(screen.moveList), exempt, gearZone: GEAR_ZONE };
+  return { insets, minTarget: CRITERIA.minTouchTarget, minGlyphContrast: CRITERIA.minGlyphContrast, expectGlyphs: screen.glyphs ?? 0, clipTolerance: CRITERIA.clipTolerance, minBoardCell: CRITERIA.minBoardCell, boardKind: screen.boardKind ?? null, pockets: Boolean(screen.pockets), moveList: Boolean(screen.moveList), reach: screen.reach ?? null, exempt, gearZone: GEAR_ZONE };
 }
 
 /** { settled, issues }: `settled` is false when the layout was still moving after the wait's cap (the screen is judged all the same; the run counts it). */
@@ -475,6 +475,20 @@ async function selfTest() {
     expect('text below the window with nothing to scroll is a clip', kinds(await run('<div style="position:absolute;top:700px">cut off at the bottom</div>')).has('clip'));
     expect('text far down inside a vertical scroller is NOT a clip', !kinds(await run('<div style="height:640px;overflow-y:auto"><div style="height:2000px"><div style="margin-top:1500px">reached by scrolling</div></div></div>')).has('clip'));
     expect('text scrolled out of view under a fixed bar is not an overlap', !kinds(await run('<div style="height:600px;overflow-y:auto"><div style="height:1200px"><div style="margin-top:620px">hidden below the scroller</div></div></div><div style="position:fixed;bottom:0;height:40px;width:100%">Tab bar label</div>')).has('overlap'));
+
+    // the control a screen names must be reachable with its whole box (command #97c)
+    const bar = (height, scroll, extra = '') => `<div id="s" style="height:${height}px;overflow-y:${scroll}"><div style="height:620px"></div><div role="button" tabindex="0" style="height:44px">Resign</div>${extra}</div>`;
+    const resign = { reach: { text: 'Resign' } };
+    const always = { reach: { text: 'Resign', fixed: true } };
+    const strip = { top: 0, bottom: 24, left: 0, right: 0 };
+    expect('a control 20 px below the fold of a scroll view is in reach', !kinds(await run(bar(640, 'auto'), resign)).has('reach'));
+    expect('...and the check leaves the scroll view where it was', (await page.evaluate('document.getElementById("s").scrollTop')) === 0);
+    expect('...but not when the end of the scroll lies under the bottom system bar', kinds(await run(bar(640, 'auto'), resign, strip)).has('reach'));
+    expect('...unless the content leaves room for that bar', !kinds(await run(bar(640, 'auto', '<div style="height:24px"></div>'), resign, strip)).has('reach'));
+    expect('...and not when nothing scrolls', kinds(await run(bar(640, 'hidden'), resign)).has('reach'));
+    expect('a control that must always be in view is not, below the fold', kinds(await run(bar(640, 'auto'), always)).has('reach'));
+    expect('...and is, where it stands free', !kinds(await run('<div role="button" tabindex="0" style="width:120px;height:48px">Resign</div>', always)).has('reach'));
+    expect('a named control that is not there is reported', kinds(await run('<div>nothing</div>', resign)).has('reach'));
 
     // a word cut in two by the end of a line (command #91): the phone's Play menu read "Tournamen / ts", "Three-Che / ck", "Crazyhous / e", and nothing here said so
     const narrow = (width, text) => run(`<div role="button" tabindex="0" style="width:120px;min-height:48px"><div style="width:${width}px;overflow-wrap:anywhere;white-space:pre-wrap">${text}</div></div>`);

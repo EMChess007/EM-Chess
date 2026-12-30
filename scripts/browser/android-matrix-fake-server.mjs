@@ -3,7 +3,7 @@
  * a request is answered with fixed data, and what the server would send afterwards follows. Nothing leaves the browser: no port, no account, no deployed server. The data are literals, worst cases for
  * the text (long names, a player who is away) with 3, 5 and 6 seats; src/logic/__tests__/androidMatrixFakeServer.test.ts reads them with the app's own readers, so they stay what the real server sends.
  *
- * A server is { signedIn, answers: { <event>: { ack, then?: [[event, payload], ...] } } }. An event without an answer is left unanswered, as a silent server would.
+ * A server is { signedIn, answers: { <event>: { ack, then?: [[event, payload, laterMs?], ...] } } }. An event without an answer is left unanswered, as a silent server would.
  */
 export const START = '8/8/0P,0P,0P,0P,0P,0P,0P,0P/0R,0N,0B,0Q,0K,0B,0N,0R|8/8/1P,1P,1P,1P,1P,1P,1P,1P/1R,1N,1B,1Q,1K,1B,1N,1R|8/8/2P,2P,2P,2P,2P,2P,2P,2P/2R,2N,2B,2Q,2K,2B,2N,2R 0 0a0h1a1h2a2h - - 0';
 /** After 0b1-0a3 1g2-1g4 2b1-2c3 0a3x1g4: Blue is to move. */
@@ -47,6 +47,19 @@ const ROOM = {
   clocksMs: [288000, 299000, 291000],
   log: FOUR_MOVES.map((text, i) => ({ seat: i % 3, text })),
 };
+/**
+ * Command #97c: the three people have resigned one after the other, only bots are left, so the server has ended the game. The position after FIVE_MOVES / SIX_MOVES with seats 0, 1 and 2 out.
+ */
+export const FIVE_OVER = AFTER_FIVE.replace(/ 0 0a0h1a1h2a2h3a3h4a4h 4d3 - 0$/, ' 3 3a3h4a4h 4d3 0r1r2r 0');
+export const SIX_OVER = AFTER_SIX.replace(/ 1 0a0h1a1h2a2h3a3h4a4h5a5h - - 0$/, ' 3 3a3h4a4h5a5h - 0r1r2r 0');
+const endedForBots = (room, position) => {
+  const seats = room.seats.length;
+  const bots = room.seats.filter((one) => one.kind === 'bot').map((one) => one.seat);
+  const over = { roomId: room.roomId, reason: 'onlyBots', winners: bots, places: room.seats.map(({ seat }) => (bots.includes(seat) ? 1 : seats - seat)), position };
+  const server = started({ ...room, seq: room.seq + 3, position }, 0);
+  server.answers.multi_join_queue.then.push(['multi_game_over', over, 300]); // the game's screen must be there to hear it
+  return server;
+};
 const FRIEND_ROOM = {
   code: 'K7M2PQ',
   variant: 'threePlayer',
@@ -67,6 +80,8 @@ export const SERVERS = {
   sixRoom: { signedIn: true, answers: { multi_room_create: { ack: { ok: true, room: { ...FRIEND_ROOM, variant: 'sixPlayer', members: PEOPLE, maxMembers: 6 } } } } },
   fiveGame: started(ROOM_FIVE, 0),
   sixGame: started(ROOM_SIX, 2),
+  fiveOver: endedForBots(ROOM_FIVE, FIVE_OVER),
+  sixOver: endedForBots(ROOM_SIX, SIX_OVER),
   sixWatch: {
     signedIn: false,
     answers: {
@@ -111,7 +126,11 @@ export function answerSocket(ws, current) {
     const answer = current()?.answers[event];
     if (!answer) return undefined;
     if (asked[1]) ws.send(`43${asked[1]}${JSON.stringify([answer.ack])}`);
-    for (const then of answer.then ?? []) ws.send(`42${JSON.stringify(then)}`);
+    for (const [name, payload, laterMs] of answer.then ?? []) {
+      const send = () => ws.send(`42${JSON.stringify([name, payload])}`);
+      if (laterMs) setTimeout(send, laterMs);
+      else send();
+    }
     return undefined;
   });
   // no `pingInterval` of the real server's 25 s: a screen is judged for longer than that and nobody pings

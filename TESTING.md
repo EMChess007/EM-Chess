@@ -2232,6 +2232,19 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
   The one per second is the clock. What changed: the friend stays and moves no more with 5 / 6 seats; the scenario asks the app's beacon, not a dump, whether the seat is given up (`multiSeatOut`, `gaveUp` in `lib/endGame.mjs`); a dump that
   fails this way prints the boards' renders and changes per second (`renderRateLine` in `lib/idleStateEvidence.mjs`): many renders with few changes = a render loop, as many changes = the game goes on. In the app: Resign, Chat and Rules
   never scroll away in landscape, and a move costs one commit of the board, not two. `multiSeatRenderRate.dom` holds both, and one commit per second at rest. Matrix screen: `online-six-player-resign`.
+- **The next red run of PR 84 (command #97c): 3 Player online, Resign tapped four times without effect.** Not a regression of #97b: the same page with the same server data has the same boxes on 06122d6 and 4fee03c, in all 16
+  combinations measured (seat 0 and 2, font scale 1 and 1.3, four sets of system bars). In 3-player portrait at 360x640 dp and font scale 1.3 the content is 561-597 dp high in a scroll view of 456-528 dp, so Resign begins below the
+  fold (616.8 without bars, 640.8 with 24 + 24) on both commits, and the screen's scroll brings the whole box above the bar. In the green run Resign was not in the accessibility tree, so the driver scrolled (`105x42 at 213,1207`); in
+  the red one the screen stood 10 dp higher and ONE pixel row showed (`105x1 at 213,1280`), so the driver "found" it and touched a row outside the 1280 px window.
+  - **The rule** (`scripts/android/lib/tapTarget.mjs`, `androidTapTarget.test.ts`): nothing is tapped while less than 24 px of its height shows, nor under the system bar (24 dp); it is scrolled into view inside its OWN scroll view
+    first, along the margin no board covers. A control in no scroll view (tab bar, side bar) is tapped where it stands. What cannot be brought into view is an error with its box, never a blind touch. All `tapStep`s and the
+    buttons that start a room or a judged Bughouse game go through it (`dev.findTappable`).
+  - **The matrix check `reach`** (`android-matrix-checks.mjs`; a screen's `reach: { text, fixed? }`): the named control's whole box is inside the window and above the bar after its own scroll view has scrolled; `fixed` = without any
+    scroll. 3 Player online: Resign by the scroll; 5 / 6: fixed.
+- **Only bots left (command #97c, MULTISEAT_SPEC.md Q9)**: the row "friend resigns too" of the table above is history: the server now ends that game. `backend/scripts/multiseat-only-bots.mjs` (3, 5 and 6 seats, called by `test:multiseat`
+  and `test:multiseatFiveSix`): the last human resigns, is mated, flags or stays away; one game over, no clock, no bot decision afterwards, the room cleaned, the spectator told. App: `multiSeatRules`, `multiSeatOnline`,
+  `multiSeatOnlineWide.dom` and the matrix screens `online-five-player-only-bots` / `online-six-player-only-bots`, which found two old defects of the side panel: the result table broke "shared first place" into letters, and
+  "Yellow eliminated: resigned" ran out of the move list with the largest text.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 

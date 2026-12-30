@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AFTER_FIVE, AFTER_FOUR, AFTER_SIX, FIVE_MOVES, FOUR_MOVES, SERVERS, SIX_MOVES, START, answerSocket } from '../../../scripts/browser/android-matrix-fake-server.mjs';
+import { AFTER_FIVE, AFTER_FOUR, AFTER_SIX, FIVE_MOVES, FIVE_OVER, FOUR_MOVES, SERVERS, SIX_MOVES, SIX_OVER, START, answerSocket } from '../../../scripts/browser/android-matrix-fake-server.mjs';
 import { SCREENS } from '../../../scripts/browser/android-matrix-screens.mjs';
-import { findMove, playMove, serializePosition, startGame } from '../multiSeat';
-import { viewFromMatch, viewFromRoom } from '../multiSeatOnline';
-import type { MultiMatchFoundPayload, MultiRoomState } from '../multiSeatWire';
+import { endWithOnlyBots, findMove, playMove, removeSeat, serializePosition, startGame } from '../multiSeat';
+import { applyGameOver, viewFromMatch, viewFromRoom } from '../multiSeatOnline';
+import type { MultiGameOverPayload, MultiMatchFoundPayload, MultiRoomState } from '../multiSeatWire';
 
 /** Command #93: the online screens of the device matrix are fed by scripts/browser/android-matrix-fake-server.mjs. What it says must be what the app accepts from the real server. */
-type Answer = { ack: unknown; then?: [string, unknown][] };
+type Answer = { ack: unknown; then?: [string, unknown, number?][] };
 const servers = SERVERS as unknown as Record<string, { signedIn: boolean; answers: Record<string, Answer> }>;
 
 describe('the device matrix\'s server for the online screens', () => {
@@ -66,6 +66,8 @@ describe('the device matrix\'s server for the online screens', () => {
       ['online-six-player-queue', 'sixQueue'],
       ['online-six-player-room', 'sixRoom'],
       ['online-five-player-game', 'fiveGame'],
+      ['online-five-player-only-bots', 'fiveOver'],
+      ['online-six-player-only-bots', 'sixOver'],
       ['online-six-player-game', 'sixGame'],
       ['online-six-player-chat', 'sixGame'],
       ['online-six-player-resign', 'sixGame'],
@@ -76,7 +78,28 @@ describe('the device matrix\'s server for the online screens', () => {
     ]);
     for (const { server, webOnly } of online) expect([server! in servers, webOnly]).toEqual([true, true]);
     expect(online.filter(({ boardKind }) => boardKind === 'multiSeat')).toHaveLength(2);
-    expect(online.filter(({ boardKind }) => boardKind === 'multiSeatWide')).toHaveLength(5);
+    expect(online.filter(({ boardKind }) => boardKind === 'multiSeatWide')).toHaveLength(7);
+  });
+
+  it.each([
+    [5, FIVE_MOVES, FIVE_OVER, 'fiveOver'],
+    [6, SIX_MOVES, SIX_OVER, 'sixOver'],
+  ] as const)('the game of %i whose humans have all resigned ends as the engine ends it, and the app reads that end (command #97c)', (seats, moves, over, server) => {
+    let state = startGame(seats);
+    for (const text of moves) state = playMove(state, findMove(state, text)!).state;
+    for (const seat of [0, 1, 2]) state = removeSeat(state, seat, 'resignation').state;
+    expect(serializePosition(state)).toBe(over);
+    const [[, match], [event, payload]] = servers[server].answers.multi_join_queue.then!;
+    expect(event).toBe('multi_game_over');
+    const ended = applyGameOver(viewFromMatch(match as MultiMatchFoundPayload, 0)!, payload as MultiGameOverPayload, 0);
+    expect(ended.state.result).toEqual(endWithOnlyBots(state).state.result);
+    expect(ended.state.result).toEqual({ reason: 'onlyBots', winners: seats === 5 ? [3, 4] : [3, 4, 5], places: seats === 5 ? [5, 4, 3, 1, 1] : [6, 5, 4, 1, 1, 1] });
+  });
+
+  it('Resign is reachable on the game screens: by the scroll with 3 players, without one with 5 and 6 (command #97c)', () => {
+    const reach = new Map((SCREENS as { id: string; reach?: { text: string; fixed?: boolean } }[]).map((screen) => [screen.id, screen.reach]));
+    expect(reach.get('online-three-player-game')).toEqual({ text: 'Resign' });
+    for (const id of ['online-five-player-game', 'online-six-player-game']) expect(reach.get(id)).toEqual({ text: 'Resign', fixed: true });
   });
 
   it('the runner gives every screen its server, or none', () => {

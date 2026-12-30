@@ -5,8 +5,8 @@
  *
  * When the phone's player resigns:
  *   - 3 seats: it resigns too. One bot is left, so the game is over.
- *   - 5 or 6 seats: it stays and moves no more (command #97b). If it resigned, three or four BOTS would play on, a move every ~480 ms for minutes, and the phone's screen would never stand still for the
- *     second `uiautomator dump` needs (PR 84: every dump failed after Resign). So the game stops at its turn. It leaves when the phone has left; with nobody connected the server ends the game.
+ *   - 5 or 6 seats: it stays and moves no more (command #97b), so the game stops at its turn and the phone's screen stands still, which `uiautomator dump` needs: the resigned player still watches the
+ *     others here. (If it resigned too, only bots would be left and the server would end the game at once: command #97c.) It leaves when the phone has left; with nobody connected the server ends the game.
  *
  *   node scripts/android/three-player-friend.mjs K7M2PQ        (BACKEND_URL=http://localhost:3000 by default; scripts/android/backend.sh three-friend K7M2PQ)
  */

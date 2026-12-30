@@ -114,6 +114,7 @@ const REASONS: Readonly<Record<MultiReason, true>> = {
   kingsOnly: true,
   stalemate: true,
   allStalemated: true,
+  onlyBots: true,
   abandoned: true,
 };
 

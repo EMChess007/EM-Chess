@@ -21,6 +21,7 @@ import {
   type MultiOnlineView,
 } from '../multiSeatOnline';
 import { awayText, cardWordLimit, departureText, describeMultiGame, gridWordLimit, isMatchOf, leaveMessage, multiQueueText, multiVariantTitle, onlineStatusText, panelWordLimit, playerNames } from '../multiSeatOnlineUi';
+import { resultNote } from '../multiSeatUi';
 import { classifyMultiRejoinAck } from '../onlineRejoin';
 
 /** 3 PLAYER CHESS ONLINE, THE CLIENT'S VIEW (command #93): every way a message can be late, doubled, lost or broken, against the real engine as the server (test/fakeMultiRoom.ts). */
@@ -234,6 +235,19 @@ describe('the end', () => {
     const view = take(open(room, 1), room.play('1e1-1d1'));
     const over = applyGameOver(view, room.over(), T0);
     expect(over.state.result).toEqual({ reason: 'kingsOnly', winners: [0, 1, 2], places: [1, 1, 1] });
+  });
+
+  it('only bots left (Q9): the last human goes out and the bots share first place, for the player and for a spectator', () => {
+    const bot = (seat: number) => ({ seat, kind: 'bot', name: 'Bot (Amateur)', elo: 1200, connected: true }) as const;
+    const room = new FakeMultiRoom([human(0, 'ana'), bot(1), bot(2)]);
+    const watching = viewFromRoom(room.room(), null, T0)!;
+    const out = room.out(0, 'resign');
+    for (const view of [open(room), watching]) {
+      const over = applyGameOver(take(view, out), room.over(), T0);
+      expect(over.state.result).toEqual({ reason: 'onlyBots', winners: [1, 2], places: [3, 1, 1] });
+      expect(onlineStatusText(over)).toBe('Game over — draw: Blue & Yellow share first place');
+    }
+    expect(resultNote('onlyBots')).toBe('Only bots were left, so the game ended.');
   });
 });
 

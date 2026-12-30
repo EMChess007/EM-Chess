@@ -540,7 +540,7 @@ function judgeCells(png, cells, screen) {
  * still, and the photograph is taken then. Returns the moment of the tap.
  */
 async function startJudgedBughouse(dev, step) {
-  const node = await dev.find(phoneStep(step));
+  const node = await dev.findTappable(phoneStep(step));
   dev.beacon.forgetAll(); // the boards' first reports from here on are this game's
   await dev.tapApp(node.bounds.cx, node.bounds.cy, `the tap ${JSON.stringify(step)}`);
   log(`  tap ${JSON.stringify(step)} -> ${node.cls.split('.').pop()} "${(node.text || node.desc || node.id).slice(0, 30)}" at ${node.bounds.cx},${node.bounds.cy} (the game's start: judged from the app's first reports, no wait for a settled tree)`);
@@ -1178,8 +1178,8 @@ async function threePlayerOnline(dev) {
     execFileSync('bash', ['scripts/android/backend.sh', 'three-friend', created.find((n) => n.id === 'four-room-code').text], { stdio: 'inherit' });
     const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2) ?? ''), 40_000, 1500);
     await dev.snapshot('three-room-joined');
-    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
-    if (!start) return record(name, [...issues, 'no Start button once the friend is in']);
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (!start) return record(name, issues);
     dev.tap(start.bounds.cx, start.bounds.cy);
     const mine = (s) => s.rect && s.rect.w > 50 && s.turn === s.viewSeat;
     const turn = await dev.beacon.waitFor(channel, mine, 60_000);
@@ -1243,8 +1243,8 @@ async function sixPlayerOnline(dev) {
     execFileSync('bash', ['scripts/android/backend.sh', 'three-friend', created.find((n) => n.id === 'four-room-code').text], { stdio: 'inherit' });
     const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2) ?? ''), 40_000, 1500);
     await dev.snapshot('six-room-joined');
-    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
-    if (!start) return record(name, [...issues, 'no Start button once the friend is in']);
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (!start) return record(name, issues);
     dev.tap(start.bounds.cx, start.bounds.cy);
     const mine = (s) => s.rect && s.rect.w > 50 && s.seats === 6 && s.turn === s.viewSeat;
     const turn = await dev.beacon.waitFor(channel, mine, 60_000);
@@ -2742,9 +2742,8 @@ async function friendRoom(dev) {
     const joined = await dev.waitFor('the friend in the room', (list) => /^Friend: friend/.test(slot(list, 'bughouse-room-slot-2')), 40_000, 1500);
     issues.push(...textIssues(joined, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
     await dev.snapshot('friend-room-joined');
-    const bots = joined.find((n) => n.id === 'bughouse-room-bots' && n.bounds);
-    if (!bots) issues.push('no "Start with bots" button once the friend is in');
-    else {
+    const bots = await dev.findTappable({ id: 'bughouse-room-bots' }).catch((e) => void issues.push(`no "Start with bots" button once the friend is in: ${e.message}`));
+    if (bots) {
       dev.beacon.forget('state-board-A');
       dev.beacon.forget('state-board-B');
       dev.tap(bots.bounds.cx, bots.bounds.cy);
@@ -2801,9 +2800,8 @@ async function fourFriendRoom(dev) {
     const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2)), 40_000, 1500);
     issues.push(...textIssues(joined, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
     await dev.snapshot('four-room-joined');
-    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
-    if (!start) issues.push('no Start button once the friend is in');
-    else {
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (start) {
       // (the button carries an accessibility label: on the phone its words are the node's content description, its text is empty)
       const startWords = start.text || start.desc || '';
       if (!/2 bots fill/.test(startWords)) issues.push(`Start reads "${startWords}", not "Start - 2 bots fill the empty seats"`);

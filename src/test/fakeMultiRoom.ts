@@ -1,4 +1,4 @@
-import { findMove, isActive, moveText, playMove, removeSeat, serializePosition, startGame, type Applied, type EliminationReason, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
+import { endWithOnlyBots, findMove, isActive, moveText, playMove, removeSeat, serializePosition, startGame, type Applied, type EliminationReason, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
 import type {
   MultiActor,
   MultiFriendRoomView,
@@ -50,10 +50,12 @@ export class FakeMultiRoom {
   rejoin = (seat: number): { ok: true; state: MultiRejoinState } => ({ ok: true, state: { ...this.room(), seat } });
 
   private step(applied: Applied, actor: MultiActor, move: MultiLogEntry | null): MultiStatePayload {
-    this.state = applied.state;
+    // (command #97c) as the server does: with no human left among the active seats the game ends with this step
+    const ending = this.seats.some(({ kind, seat }) => kind === 'human' && isActive(applied.state, seat)) ? null : endWithOnlyBots(applied.state);
+    this.state = ending?.state ?? applied.state;
     this.seq++;
     if (move) this.log.push(move);
-    return { roomId: ROOM_ID, seq: this.seq, actor, move, events: applied.events, position: serializePosition(applied.state), clocksMs: [...this.clocksMs] };
+    return { roomId: ROOM_ID, seq: this.seq, actor, move, events: [...applied.events, ...(ending?.events ?? [])], position: serializePosition(this.state), clocksMs: [...this.clocksMs] };
   }
   /** The seat to move plays `text`; `spentMs` leaves its clock. */
   play(text: string, spentMs = 1000): MultiStatePayload {

@@ -245,6 +245,45 @@ describe.each([5, 6])('a player among %i', (seats) => {
   });
 });
 
+describe('only bots left (command #97c)', () => {
+  const bot = (seat: number): MultiSeatInfo => ({ seat, kind: 'bot', name: 'Bot (Amateur)', elo: 1200, connected: true });
+  /** The last human goes out: the server sends the position, then the end, once. */
+  const lastHumanOut = (seat: number) => {
+    fire('multi_state', room.out(seat, 'resign'));
+    fire('multi_game_over', room.over());
+  };
+  const card = () => within(screen.getByTestId('result-card'));
+
+  it.each([
+    [3, 'Blue & Yellow'],
+    [5, 'Blue & Yellow & Green & Purple'],
+    [6, 'Blue & Yellow & Green & Purple & Cyan'],
+  ] as const)('%i seats: the card says why the game ended and that the bots share first place; no bot is thinking, Resign is over', (seats, first) => {
+    room = new FakeMultiRoom([human(0, 'ana'), ...Array.from({ length: seats - 1 }, (_, i) => bot(i + 1))]);
+    const { onGameEnded } = play(0);
+    lastHumanOut(0);
+    expect(text('game-status')).toBe(`Game over — draw: ${first} share first place`);
+    expect(card().getByText('Only bots were left, so the game ended.')).toBeTruthy();
+    expect(card().getAllByText('shared first place')).toHaveLength(seats - 1);
+    expect(text('result-row-0')).toBe(`${seats}.Red (ana (you))eliminated first: resigned`);
+    expect(screen.queryByText(/thinking/)).toBeNull();
+    expect(screen.getByTestId('play-again')).toBeTruthy();
+    expect(onGameEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('a spectator sees the same card', () => {
+    room = new FakeMultiRoom([human(0, 'ana'), human(1, 'ben'), bot(2), bot(3), bot(4), bot(5)]);
+    render(<MultiSeatOnlineGameScreen authToken={null} watch={ROOM_ID} onExit={vi.fn()} />);
+    answer('multi_spectate_game', { ok: true, state: room.room() });
+    fire('multi_state', room.out(1, 'resign'));
+    expect(screen.queryByTestId('result-card')).toBeNull(); // ana still plays
+    lastHumanOut(0);
+    expect(text('game-status')).toBe('Game over — draw: Yellow & Green & Purple & Cyan share first place');
+    expect(card().getByText('Only bots were left, so the game ended.')).toBeTruthy();
+    expect(text('result-row-0')).toContain('eliminated second: resigned');
+  });
+});
+
 describe('a player among six', () => {
   it('after an app restart: straight into landscape; nothing is played until the server answers, then the board is the server\'s', async () => {
     const saved = room.match(0);

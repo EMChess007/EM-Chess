@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activeSeats,
   cellName,
+  endWithOnlyBots,
   findMove,
   gameFrom,
   geometryForSeats,
@@ -412,6 +413,21 @@ describe('grey pieces (Q3), resigning and time', () => {
     expect(removeSeat(won, 0, 'timeout')).toEqual({ state: won, events: [] });
     expect(removeSeat(onTurn.state, 1, 'timeout').state).toBe(onTurn.state);
     for (const nobody of [3, -1]) expect(removeSeat(state, nobody, 'timeout').state).toBe(state);
+  });
+
+  it('Q9, only bots left: the game ends as it stands, the seats still active share first place, the others keep the order they went out in; nothing after a result', () => {
+    const outcome = (seats: SeatCount, ...gone: number[]) => {
+      const state = gone.reduce((now, seat) => removeSeat(now, seat, 'resignation').state, startGame(seats));
+      const ended = endWithOnlyBots(state);
+      expect([happened(ended), ended.state.cells, ended.state.turn]).toEqual([['over onlyBots'], state.cells, state.turn]);
+      expect(endWithOnlyBots(ended.state)).toEqual({ state: ended.state, events: [] });
+      return ended.state.result;
+    };
+    expect(outcome(3, 1)).toEqual({ reason: 'onlyBots', winners: [0, 2], places: [1, 3, 1] });
+    expect(outcome(5, 4, 0)).toEqual({ reason: 'onlyBots', winners: [1, 2, 3], places: [4, 1, 1, 1, 5] });
+    expect(outcome(6, 2)).toEqual({ reason: 'onlyBots', winners: [0, 1, 3, 4, 5], places: [1, 1, 6, 1, 1, 1] });
+    const won = removeSeat(removeSeat(startGame(3), 0, 'timeout').state, 1, 'resignation').state;
+    expect(endWithOnlyBots(won)).toEqual({ state: won, events: [] });
   });
 
   it('with two players left the game goes on under the same rules, and a mate ends it', () => {
