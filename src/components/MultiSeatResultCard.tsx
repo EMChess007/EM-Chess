@@ -15,11 +15,13 @@ export default function MultiSeatResultCard({ state, players, narrow = false }: 
         <View key={row.seat} testID={`result-row-${row.seat}`} style={styles.row}>
           <Text style={styles.place}>{row.place}.</Text>
           <View style={[styles.seatDot, { backgroundColor: MULTI_SEAT_COLORS[row.seat] }]} />
-          <Text style={[styles.name, row.winner && styles.winner]}>
-            {MULTI_SEAT_NAMES[row.seat]}
-            {players ? ` (${players[row.seat]})` : ''}
-          </Text>
-          <Text style={styles.text}>{row.text}</Text>
+          <View style={styles.words}>
+            <Text style={[styles.name, row.winner && styles.winner]}>
+              {MULTI_SEAT_NAMES[row.seat]}
+              {players ? ` (${players[row.seat]})` : ''}
+            </Text>
+            <Text style={styles.text}>{row.text}</Text>
+          </View>
         </View>
       ))}
       <Text style={styles.note}>{resultNote(state.result.reason)}</Text>
@@ -34,9 +36,11 @@ function createStyles(colors: AppColors) {
     row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     place: { width: 20, fontSize: 14, color: colors.textSecondary },
     seatDot: { width: 10, height: 10, borderRadius: 5 },
-    name: { flexShrink: 1, fontSize: 14, color: colors.text },
+    // name left, outcome right; in the narrow side panel (or with large text) the outcome goes under the name: side by side it was squeezed to a letter per line (command #97c)
+    words: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 8 },
+    name: { maxWidth: '100%', fontSize: 14, color: colors.text },
     winner: { fontWeight: '800' },
-    text: { flex: 1, fontSize: 13, color: colors.textSecondary, textAlign: 'right' },
+    text: { maxWidth: '100%', fontSize: 13, color: colors.textSecondary },
     note: { fontSize: 11, color: colors.textSecondary, textAlign: 'center', marginTop: 2 },
   });
 }

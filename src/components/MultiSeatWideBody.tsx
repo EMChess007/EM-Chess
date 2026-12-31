@@ -16,16 +16,20 @@ interface MultiSeatWideBodyProps {
   title: string;
   subtitle: string;
   onExit: () => void;
+  /** What the button above the panel says: a spectator goes back to the list, not to the menu. */
+  backLabel?: string;
   board: ReactNode;
   /** The side panel under its title; the move list in it takes the room that is left. */
   panel: ReactNode;
+  /** The game's buttons, under the panel and never scrolled away (command #97b: online, Resign was below the fold of a 360 dp high window). Omitted: the panel holds them. */
+  bar?: ReactNode;
 }
 
 /**
  * The game screen of 5 and 6 players (command #94, decision Q7 (b)): the window is locked to LANDSCAPE while this is mounted and portrait comes back after it, as in Capablanca. The zoom buttons, the
  * board at full height, a side panel that scrolls. The three keep their order and identity in a portrait window (a refused lock, the moment before the rotation), only one under the other.
  */
-export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt, panelWidth }, topInset, zoom, title, subtitle, onExit, board, panel }: MultiSeatWideBodyProps) {
+export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt, panelWidth }, topInset, zoom, title, subtitle, onExit, backLabel = '‹ Menu', board, panel, bar }: MultiSeatWideBodyProps) {
   useLandscapeLock(title);
   const styles = createStyles(useAppColors());
   const button = (label: string, name: string, onPress: () => void, enabled: boolean) => (
@@ -41,20 +45,27 @@ export default function MultiSeatWideBody({ layout: { landscape, frame, frameAt,
         {button('Fit', 'Show the whole board', zoom.fit, zoom.canZoomOut)}
       </View>
       <View style={{ width: frame.width, height: frame.height }}>{board}</View>
-      <ScrollView testID="side-panel" style={landscape ? { width: panelWidth, flexGrow: 0 } : styles.panelBelow} contentContainerStyle={styles.panel}>
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" style={styles.menuButton} onPress={onExit}>
-            <Text style={styles.menuText}>‹ Menu</Text>
-          </Pressable>
-          <View style={styles.titleBlock}>
-            <FitText style={styles.title} floor={0.6}>
-              {title}
-            </FitText>
-            <DenseText style={styles.subtitle}>{subtitle}</DenseText>
+      <View style={landscape ? { width: panelWidth } : styles.panelBelow}>
+        <ScrollView testID="side-panel" style={styles.panelScroll} contentContainerStyle={styles.panel}>
+          <View style={styles.header}>
+            <Pressable accessibilityRole="button" style={styles.menuButton} onPress={onExit}>
+              <Text style={styles.menuText}>{backLabel}</Text>
+            </Pressable>
+            <View style={styles.titleBlock}>
+              <FitText style={styles.title} floor={0.6}>
+                {title}
+              </FitText>
+              <DenseText style={styles.subtitle}>{subtitle}</DenseText>
+            </View>
           </View>
-        </View>
-        {panel}
-      </ScrollView>
+          {panel}
+        </ScrollView>
+        {bar && (
+          <View testID="side-bar" style={styles.bar}>
+            {bar}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -76,7 +87,9 @@ function createStyles(colors: AppColors) {
     disabled: { opacity: 0.4 },
     zoomText: { fontSize: 16, fontWeight: '700', color: colors.text },
     panelBelow: { flex: 1, alignSelf: 'stretch' },
+    panelScroll: { flex: 1 },
     panel: { flexGrow: 1, gap: 6 },
+    bar: { paddingTop: 6 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     menuButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
     menuText: { fontSize: 15, color: colors.text },

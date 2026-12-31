@@ -11,20 +11,24 @@ import MultiSeatBoard from '../components/MultiSeatBoard';
 import MultiSeatMoveList from '../components/MultiSeatMoveList';
 import MultiSeatResultCard from '../components/MultiSeatResultCard';
 import MultiSeatSeatStrip from '../components/MultiSeatSeatStrip';
+import MultiSeatWideBody from '../components/MultiSeatWideBody';
 import { NowProvider } from '../components/NowClock';
 import RulesSheet from '../components/RulesSheet';
 import ScreenHeader from '../components/ScreenHeader';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import { keepsRecordOnLoadingExit } from '../logic/leaveSeat';
 import { isActive, type Move } from '../logic/multiSeat';
-import { boardWidthFor, positionEpoch } from '../logic/multiSeatBoardView';
+import { MULTI_SEAT_COLORS, boardWidthFor, positionEpoch } from '../logic/multiSeatBoardView';
 import { canMove, displayLastMove, displayState, isLiveSeat } from '../logic/multiSeatOnline';
 import { RESIGN_WAITING } from '../logic/multiSeatOnlineSession';
-import { LEAVE_TITLE, RESIGN_MESSAGE, departureText, leaveMessage, multiVariantTitle, onlineStatusText, playerNames } from '../logic/multiSeatOnlineUi';
+import { LEAVE_TITLE, RESIGN_MESSAGE, departureText, gridWordLimit, leaveMessage, multiVariantTitle, onlineStatusText, panelWordLimit, playerNames } from '../logic/multiSeatOnlineUi';
 import { describePremove, resolvePremove, type MultiSeatPremove } from '../logic/multiSeatPremove';
-import { THREE_PLAYER_TITLE, multiSeatRules } from '../logic/multiSeatUi';
-import type { MultiMatchFoundPayload } from '../logic/multiSeatWire';
+import { multiSeatRules, multiSeatTitle } from '../logic/multiSeatUi';
+import { MULTI_SEATS, type MultiMatchFoundPayload } from '../logic/multiSeatWire';
+import { wideLayout } from '../logic/multiSeatZoom';
+import { shortenWords } from '../logic/wordFit';
 import { describePremoveCancel } from '../logic/premove';
+import { useBoardZoom } from '../logic/useBoardZoom';
 import { useMultiSeatOnlineGame } from '../logic/useMultiSeatOnlineGame';
 import { usePremove } from '../logic/usePremove';
 import { useExpiringNotice, useTransientNotice } from '../logic/useTransientNotice';
@@ -45,8 +49,8 @@ type MultiSeatOnlineGameScreenProps =
     };
 
 /**
- * Online 3 Player Chess (command #93, MULTISEAT_SPEC.md section 17), played (`match`) or watched (`watch`: the room). The board, the seat cards, the move list and the result table are the local
- * game's (MultiSeatGameScreen); the server is the authority for all of them (useMultiSeatOnlineGame / multiSeatOnline.ts). The player's seat is always at the bottom; the own move is shown at once
+ * Online 3, 5 or 6 Player Chess (commands #93, #97; MULTISEAT_SPEC.md sections 17, 20), played (`match`) or watched (`watch`: the room). The board, the seat cards, the move list, the result table
+ * and the two layouts (3 players in portrait; 5 and 6 in landscape with zoom, MultiSeatWideBody) are the local game's (MultiSeatGameScreen); the server is the authority for all of them (useMultiSeatOnlineGame / multiSeatOnline.ts). The player's seat is always at the bottom; the own move is shown at once
  * and taken back if the server refuses it; on the others' turns one premove may wait. A spectator turns the board (Rotate), reads the chat and can send nothing.
  */
 export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScreenProps) {
@@ -120,11 +124,19 @@ export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScre
       },
     ]);
 
-  const header = (subtitle?: string) => <ScreenHeader title={player ? THREE_PLAYER_TITLE : 'Spectating'} subtitle={subtitle} onBack={back} backLabel={player ? '‹ Menu' : '‹ Back'} />;
+  // A spectator learns with the first snapshot how many seats the room has.
+  const seats = view?.state.seats ?? (player ? MULTI_SEATS[player.match.variant] : 3);
+  const wide = seats !== 3;
+  const layout = wideLayout(seats, window, insets);
+  // The camera is this screen's, not the board's: a move from the server, a resync or a refused move (`boardKey`) leaves the zoom and the place where they are.
+  const zoom = useBoardZoom(seats, layout.frame);
+
+  const title = player ? multiSeatTitle(seats) : 'Spectating';
+  const backLabel = player ? '‹ Menu' : '‹ Back';
   if (!view) {
     return (
       <View style={styles.container} testID="multi-seat-online">
-        {header(player ? 'Online' : undefined)}
+        <ScreenHeader title={title} subtitle={player ? 'Online' : undefined} onBack={back} backLabel={backLabel} />
         <Text testID="online-problem" style={styles.problem}>
           {problem ?? 'Loading…'}
         </Text>
@@ -135,99 +147,156 @@ export default function MultiSeatOnlineGameScreen(props: MultiSeatOnlineGameScre
   const { state } = view;
   const names = playerNames(view);
   const departure = departureText(view);
-  const width = boardWidthFor(state.seats, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom);
+  const statusText = onlineStatusText(view);
+  // The side panel is narrow: a word too long for its lines (an account's name) ends with "…"; the accessibility label has it whole.
+  const inPanel = (text: string) => (wide ? shortenWords(text, panelWordLimit(layout.panelWidth), 2) : text);
+  const subtitle = `${player ? 'Online' : multiVariantTitle(view.variant)} · ${view.timeControlLabel}`;
+  const controls = (
+    <GameControlBar
+      items={[
+        player
+          ? { key: 'resign', label: 'Resign', onPress: askResign, disabled: !isLiveSeat(view) || connection === 'unavailable' }
+          : { key: 'rotate', label: 'Rotate', onPress: () => setRotation((rotation + 1) % seats) },
+        { key: 'chat', label: chatUnread > 0 ? `Chat (${chatUnread})` : 'Chat', onPress: () => setChatOpen(!chatOpen), active: chatOpen },
+        { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
+      ]}
+    />
+  );
+  const afterGame = player && over && (
+    <View style={styles.footer}>
+      <Pressable testID="play-again" style={styles.button} onPress={player.onPlayAgain}>
+        <Text style={styles.buttonText}>Play again</Text>
+      </Pressable>
+      <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={() => exit(false)}>
+        <Text style={styles.buttonText}>Back to menu</Text>
+      </Pressable>
+    </View>
+  );
+  const seatCards = (
+    <NowProvider value={now}>
+      <MultiSeatSeatStrip game={view} players={names} online={view} grid={wide} panelWidth={wide ? layout.panelWidth : undefined} />
+    </NowProvider>
+  );
+  const status = (
+    <Text testID="game-status" accessibilityLabel={wide ? statusText : undefined} style={[styles.status, over && styles.statusOver]}>
+      {inPanel(statusText)}
+    </Text>
+  );
+  const connectionLines = (
+    <>
+      {connection === 'reconnecting' && (
+        <Text testID="connection-lost" style={styles.warning}>
+          Connection lost — trying to reconnect...
+        </Text>
+      )}
+      {connection === 'unavailable' && (
+        <Text testID="online-problem" style={styles.problem}>
+          {problem ?? 'This game is no longer available.'}
+        </Text>
+      )}
+      {connected && view.resyncing && <Text style={styles.warning}>Catching up with the game...</Text>}
+    </>
+  );
+  const board = (
+    <MultiSeatBoard
+      key={boardKey}
+      state={displayState(view)}
+      viewSeat={mySeat ?? rotation}
+      width={wide ? zoom.area.fit.width : boardWidthFor(seats, window.width - insets.left - insets.right, window.height - insets.top - insets.bottom)}
+      zoom={wide ? zoom : undefined}
+      lastMove={displayLastMove(view)}
+      onMove={sendMove}
+      enableAnnotations
+      ownSeat={mySeat ?? undefined}
+      interactive={ready}
+      premove={premove}
+      onPremove={player && !over && connection !== 'unavailable' ? queue : undefined}
+    />
+  );
+  const notes = (
+    <>
+      {departure && (
+        <Text testID="departure" accessibilityLabel={wide ? departure : undefined} style={styles.warning}>
+          {inPanel(departure)}
+        </Text>
+      )}
+      {moveError && (
+        <Text testID="move-error" style={styles.errorText}>
+          {moveError}
+        </Text>
+      )}
+      {resignNote && (
+        <Text testID="resign-note" style={styles.errorText}>
+          {resignNote}
+        </Text>
+      )}
+      {cancelReason && (
+        <Text testID="premove-cancelled" style={styles.errorText}>
+          {describePremoveCancel(cancelReason)}
+        </Text>
+      )}
+      {premove && !ready && !over && (
+        <View testID="premove-queued" style={styles.premoveRow}>
+          <Text style={styles.premoveText}>Premove queued: {describePremove(premove)}</Text>
+          <Pressable accessibilityLabel="Cancel premove" style={styles.premoveCancel} onPress={cancel}>
+            <Text style={styles.premoveCancelText}>Cancel</Text>
+          </Pressable>
+        </View>
+      )}
+    </>
+  );
+  const chatPanel = chatOpen && <FourPlayerChatPanel messages={chat} onSend={player ? sendChat : undefined} seatColors={MULTI_SEAT_COLORS} />;
+  const result = <MultiSeatResultCard state={state} players={wide ? names.map((name) => shortenWords(name, gridWordLimit(layout.panelWidth), 2)) : names} narrow={wide} />;
   return (
     <View style={styles.container} testID="multi-seat-online">
-      {header(`${player ? 'Online' : multiVariantTitle(view.variant)} · ${view.timeControlLabel}`)}
-      <MultiSeatMoveList log={view.log} />
-      <GameScreenBody
-        resultShown={over}
-        bottomBar={
-          <>
-            <GameControlBar
-              items={[
-                player
-                  ? { key: 'resign', label: 'Resign', onPress: askResign, disabled: !isLiveSeat(view) || connection === 'unavailable' }
-                  : { key: 'rotate', label: 'Rotate', onPress: () => setRotation((rotation + 1) % state.seats) },
-                { key: 'chat', label: chatUnread > 0 ? `Chat (${chatUnread})` : 'Chat', onPress: () => setChatOpen(!chatOpen), active: chatOpen },
-                { key: 'rules', label: 'Rules', onPress: () => setRulesOpen(true) },
-              ]}
-            />
-            {player && over && (
-              <View style={styles.footer}>
-                <Pressable testID="play-again" style={styles.button} onPress={player.onPlayAgain}>
-                  <Text style={styles.buttonText}>Play again</Text>
-                </Pressable>
-                <Pressable testID="back-to-menu" style={[styles.button, styles.menuButton]} onPress={() => exit(false)}>
-                  <Text style={styles.buttonText}>Back to menu</Text>
-                </Pressable>
-              </View>
-            )}
-          </>
-        }
-      >
-        <NowProvider value={now}>
-          <MultiSeatSeatStrip game={view} players={names} online={view} />
-        </NowProvider>
-        <Text testID="game-status" style={[styles.status, over && styles.statusOver]}>
-          {onlineStatusText(view)}
-        </Text>
-        {connection === 'reconnecting' && (
-          <Text testID="connection-lost" style={styles.warning}>
-            Connection lost — trying to reconnect...
-          </Text>
-        )}
-        {connection === 'unavailable' && (
-          <Text testID="online-problem" style={styles.problem}>
-            {problem ?? 'This game is no longer available.'}
-          </Text>
-        )}
-        {connected && view.resyncing && <Text style={styles.warning}>Catching up with the game...</Text>}
-        <MultiSeatBoard
-          key={boardKey}
-          state={displayState(view)}
-          viewSeat={mySeat ?? rotation}
-          width={width}
-          lastMove={displayLastMove(view)}
-          onMove={sendMove}
-          enableAnnotations
-          ownSeat={mySeat ?? undefined}
-          interactive={ready}
-          premove={premove}
-          onPremove={player && !over && connection !== 'unavailable' ? queue : undefined}
+      {wide ? (
+        <MultiSeatWideBody
+          layout={layout}
+          topInset={insets.top}
+          zoom={zoom}
+          title={title}
+          subtitle={subtitle}
+          onExit={back}
+          backLabel={backLabel}
+          board={board}
+          panel={
+            <>
+              {status}
+              {connectionLines}
+              {result}
+              {seatCards}
+              {notes}
+              {chatPanel}
+              <MultiSeatMoveList log={view.log} block />
+              {afterGame}
+            </>
+          }
+          bar={controls}
         />
-        {departure && (
-          <Text testID="departure" style={styles.warning}>
-            {departure}
-          </Text>
-        )}
-        {moveError && (
-          <Text testID="move-error" style={styles.errorText}>
-            {moveError}
-          </Text>
-        )}
-        {resignNote && (
-          <Text testID="resign-note" style={styles.errorText}>
-            {resignNote}
-          </Text>
-        )}
-        {cancelReason && (
-          <Text testID="premove-cancelled" style={styles.errorText}>
-            {describePremoveCancel(cancelReason)}
-          </Text>
-        )}
-        {premove && !ready && !over && (
-          <View testID="premove-queued" style={styles.premoveRow}>
-            <Text style={styles.premoveText}>Premove queued: {describePremove(premove)}</Text>
-            <Pressable accessibilityLabel="Cancel premove" style={styles.premoveCancel} onPress={cancel}>
-              <Text style={styles.premoveCancelText}>Cancel</Text>
-            </Pressable>
-          </View>
-        )}
-        {chatOpen && <FourPlayerChatPanel messages={chat} onSend={player ? sendChat : undefined} />}
-        <MultiSeatResultCard state={state} players={names} />
-      </GameScreenBody>
-      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={THREE_PLAYER_TITLE} sections={multiSeatRules(3)} />
+      ) : (
+        <>
+          <ScreenHeader title={title} subtitle={subtitle} onBack={back} backLabel={backLabel} />
+          <MultiSeatMoveList log={view.log} />
+          <GameScreenBody
+            resultShown={over}
+            bottomBar={
+              <>
+                {controls}
+                {afterGame}
+              </>
+            }
+          >
+            {seatCards}
+            {status}
+            {connectionLines}
+            {board}
+            {notes}
+            {chatPanel}
+            {result}
+          </GameScreenBody>
+        </>
+      )}
+      <RulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} game={multiSeatTitle(seats)} sections={multiSeatRules(seats)} />
     </View>
   );
 }

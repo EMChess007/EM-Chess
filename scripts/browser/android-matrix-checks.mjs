@@ -15,10 +15,11 @@
  *   inset        text or a control inside a system bar / display cutout (the insets are emulated with CDP, see android-matrix-def.mjs);
  *   contrast     an icon marked data-matrix-glyph (the tab bar's) whose ink has less than CRITERIA.minGlyphContrast : 1 against what is behind it, or is not drawn as a vector path.
  *   gear         a control that intersects the zone of the host's floating gear button (top right; android-matrix-def.mjs GEAR_ZONE) - the button would hide part of it;
+ *   reach        (a screen that declares `reach`) the named control's whole box cannot be brought between the system bars, or (`fixed`) is not there without a scroll;
  *   movelist     (a screen that declares `moveList`) a move number whose text is not on the same line as its move: the vertical centres of the two texts differ by more than 1 dp.
  */
 export function pageChecks(opts) {
-  const { insets, minTarget, clipTolerance, minBoardCell, boardKind, exempt, minGlyphContrast, expectGlyphs, gearZone } = opts;
+  const { insets, minTarget, clipTolerance, minBoardCell, boardKind, exempt, minGlyphContrast, expectGlyphs, gearZone, reach } = opts;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const issues = [];
@@ -242,6 +243,29 @@ export function pageChecks(opts) {
     if (isHidden(frame) || r.width === 0 || vScroller(frame)) continue;
     const inside = r.left >= insets.left - clipTolerance && r.top >= insets.top - clipTolerance && r.right <= vw - insets.right + clipTolerance && r.bottom <= vh - insets.bottom + clipTolerance;
     if (!inside) add('offscreen', frame, 'the pannable frame ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',') + ' leaves the free part of the window ' + vw + 'x' + vh);
+  }
+  // Command #97c: the control a screen names (`reach: { text, fixed }`) can be pressed: its WHOLE box comes above the bottom system bar and below the top one - where it stands (`fixed`), or after its
+  // own scroll view is scrolled. (`offscreen` is content with a scroll view being there; it does not ask whether the scroll view goes far enough.)
+  if (reach) {
+    const named = Array.from(document.querySelectorAll('*')).filter((el) => el.childElementCount === 0 && (el.textContent || '').trim() === reach.text && !isHidden(el))[0];
+    const el = named && (named.closest('[role="button"],[tabindex]') || named);
+    if (!el) add('reach', document.body, '"' + reach.text + '" is not on the screen');
+    else {
+      const scroller = vScroller(el);
+      const before = scroller ? scroller.scrollTop : 0;
+      if (scroller && !reach.fixed) {
+        const r = el.getBoundingClientRect();
+        const s = scroller.getBoundingClientRect();
+        scroller.scrollTop = before + (r.top + r.bottom - s.top - s.bottom) / 2;
+      }
+      const r = el.getBoundingClientRect();
+      const s = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: vh };
+      const top = Math.max(insets.top, s.top);
+      const bottom = Math.min(vh - insets.bottom, s.bottom);
+      if (scroller) scroller.scrollTop = before;
+      if (r.top < top - clipTolerance || r.bottom > bottom + clipTolerance) add('reach', el, Math.round(r.top) + '..' + Math.round(r.bottom) + (reach.fixed ? ' without a scroll' : ' at the end of the scroll') + ', free is ' + Math.round(top) + '..' + Math.round(bottom));
+      else if (reach.fixed && scroller) add('reach', el, 'must not scroll away, but stands inside a scroll view');
+    }
   }
   // The floating gear button (command #34, android-matrix-def.mjs GEAR_ZONE): the host draws a round button over the top right corner; no control of ours may reach under it.
   // The same rectangle as `gearZoneRect` (this function cannot import).

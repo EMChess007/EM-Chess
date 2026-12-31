@@ -1,4 +1,4 @@
-import { findMove, isActive, moveText, playMove, removeSeat, serializePosition, startGame, type Applied, type EliminationReason, type MultiSeatState } from '../logic/multiSeat';
+import { endWithOnlyBots, findMove, isActive, moveText, playMove, removeSeat, serializePosition, startGame, type Applied, type EliminationReason, type MultiSeatState, type SeatCount } from '../logic/multiSeat';
 import type {
   MultiActor,
   MultiFriendRoomView,
@@ -11,6 +11,7 @@ import type {
   MultiSeatUpdatePayload,
   MultiStatePayload,
   MultiTimeControl,
+  MultiVariant,
 } from '../logic/multiSeatWire';
 
 export const FIVE_MINUTES: MultiTimeControl = { initialSeconds: 300, incrementSeconds: 0 };
@@ -20,8 +21,10 @@ export const TOKEN = 'token-of-the-seat';
 export const human = (seat: number, name: string): MultiSeatInfo => ({ seat, kind: 'human', name, connected: true });
 const THREE_HUMANS = [human(0, 'ana'), human(1, 'ben'), human(2, 'cy')];
 
+const VARIANT_OF: Readonly<Record<number, MultiVariant>> = { 3: 'threePlayer', 5: 'fivePlayer', 6: 'sixPlayer' };
+
 /**
- * The server's side of ONE 3 Player Chess room for the client's tests (command #93): the real engine, and the payloads backend/src/game/multiSeatRooms.ts sends (one `seq` per change, a log of moves
+ * The server's side of ONE 3, 5 or 6 Player Chess room, as many as it is given seats, for the client's tests (commands #93, #97): the real engine, and the payloads backend/src/game/multiSeatRooms.ts sends (one `seq` per change, a log of moves
  * only, a player who stays away goes out with the actor `abandon` and the engine's reason `resignation`). Nothing is delivered by itself: a test takes a payload and fires it, late, twice or never.
  */
 export class FakeMultiRoom {
@@ -33,24 +36,26 @@ export class FakeMultiRoom {
     readonly seats: MultiSeatInfo[] = THREE_HUMANS,
     readonly timeControl: MultiTimeControl = FIVE_MINUTES,
     /** A test seam: begin from this position. */
-    from: MultiSeatState = startGame(3),
+    from: MultiSeatState = startGame(seats.length as SeatCount),
   ) {
     this.state = from;
-    this.clocksMs = [0, 1, 2].map(() => timeControl.initialSeconds * 1000);
+    this.clocksMs = seats.map(() => timeControl.initialSeconds * 1000);
   }
 
   room(): MultiRoomState {
     const { seats, timeControl, seq, clocksMs, log, state } = this;
-    return { roomId: ROOM_ID, variant: 'threePlayer', seats, timeControl, timeControlLabel: '5 min', seq, position: serializePosition(state), clocksMs: [...clocksMs], log: [...log] };
+    return { roomId: ROOM_ID, variant: VARIANT_OF[seats.length], seats, timeControl, timeControlLabel: '5 min', seq, position: serializePosition(state), clocksMs: [...clocksMs], log: [...log] };
   }
   match = (seat: number): MultiMatchFoundPayload => ({ ...this.room(), seat, playerToken: TOKEN });
   rejoin = (seat: number): { ok: true; state: MultiRejoinState } => ({ ok: true, state: { ...this.room(), seat } });
 
   private step(applied: Applied, actor: MultiActor, move: MultiLogEntry | null): MultiStatePayload {
-    this.state = applied.state;
+    // (command #97c) as the server does: with no human left among the active seats the game ends with this step
+    const ending = this.seats.some(({ kind, seat }) => kind === 'human' && isActive(applied.state, seat)) ? null : endWithOnlyBots(applied.state);
+    this.state = ending?.state ?? applied.state;
     this.seq++;
     if (move) this.log.push(move);
-    return { roomId: ROOM_ID, seq: this.seq, actor, move, events: applied.events, position: serializePosition(applied.state), clocksMs: [...this.clocksMs] };
+    return { roomId: ROOM_ID, seq: this.seq, actor, move, events: [...applied.events, ...(ending?.events ?? [])], position: serializePosition(this.state), clocksMs: [...this.clocksMs] };
   }
   /** The seat to move plays `text`; `spentMs` leaves its clock. */
   play(text: string, spentMs = 1000): MultiStatePayload {

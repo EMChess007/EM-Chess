@@ -37,8 +37,29 @@ export function bughouseClockLine(entry, nowMs) {
   return `bughouse clocks: ${where}${state.over ? ', game over' : ''}; ms left ${left} (${shown}); report #${entry.seq ?? '?'}, ${age}`;
 }
 
+/**
+ * How busy the boards were in the app's last ~10 s (command #97b), from the "perf" reports the beacon kept, oldest first; '' when there are not two of ONE app process. A board that renders far more often
+ * than its state changes renders for ever (a defect of the app); as many changes as renders = the game itself goes on, e.g. bots play. Only a board that rendered in that time is named.
+ * Example: "boards in the app's last 10.0 s: board-3p 2.1 renders/s, 2.1 changes/s; JavaScript thread busy 12%, last report 0.4 s old"
+ */
+export function renderRateLine(history, nowMs) {
+  const last = history?.at?.(-1);
+  const first = last && history.find((report) => report.startedAt === last.startedAt);
+  const seconds = first ? (last.now - first.now) / 1000 : 0;
+  if (!(seconds > 0)) return '';
+  const rates = Object.entries(last.boards ?? {}).flatMap(([channel, { renders, changes }]) => {
+    const before = first.boards?.[channel] ?? { renders: 0, changes: 0 };
+    if (renders === before.renders) return [];
+    return `${channel} ${((renders - before.renders) / seconds).toFixed(1)} renders/s, ${((changes - before.changes) / seconds).toFixed(1)} changes/s`;
+  });
+  const busy = Math.round(((last.lateMs - first.lateMs) / (seconds * 1000)) * 100);
+  return `boards in the app's last ${seconds.toFixed(1)} s: ${rates.join('; ') || 'none rendered'}; JavaScript thread busy ${busy}%, last report ${Math.max(0, (nowMs - last.now) / 1000).toFixed(1)} s old`;
+}
+
 /** The line to print next to a failed dump, or null when the failure is not "could not get idle state". */
 export function idleStateEvidence(message, beacon, nowMs) {
   if (!isIdleStateFailure(message)) return null;
-  return bughouseClockLine(beacon?.channels?.get?.(BUGHOUSE_CLOCKS_CHANNEL) ?? null, nowMs);
+  const clocks = bughouseClockLine(beacon?.channels?.get?.(BUGHOUSE_CLOCKS_CHANNEL) ?? null, nowMs);
+  const rates = renderRateLine(beacon?.perfHistory, nowMs);
+  return rates ? `${rates} | ${clocks}` : clocks;
 }

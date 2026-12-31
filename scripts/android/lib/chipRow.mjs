@@ -8,7 +8,7 @@
 import { findNodes } from './hierarchy.mjs';
 
 /** The chips of the games that are not 2-player variants, in the app's order (src/components/VariantSelector.tsx, `includeFourSeat`; `multiSeatOnline.dom.test.tsx` compares the two). */
-export const SEAT_GAME_CHIPS = ['3 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse'];
+export const SEAT_GAME_CHIPS = ['3 Player Chess', '5 Player Chess', '6 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse'];
 
 /**
  * Reads the page from where it stands, a swipe at a time, until every label of `labels` has been on the screen or `maxSwipes` is reached: a label that is really absent is reported only after

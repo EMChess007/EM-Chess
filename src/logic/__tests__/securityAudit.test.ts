@@ -81,15 +81,16 @@ describe('Dependabot', () => {
 
 describe('what the zero depends on', () => {
   it('pins the transitive packages whose fixed versions the parents do not ask for yet (glob, minimatch, css-what), at a fixed major', () => {
-    // command #71b: the floors are the first versions the advisories published during the suspension call fixed (glob <= 14.0.5, minimatch 7.4.0 - 11.0.7, css-what 2.0.0 - 8.0.0)
-    expect(pkg.overrides?.glob).toBe('^14.0.6');
+    // command #97d: GHSA-w4g8-mp59-hhc3 (glob 9.2.0 - 15.0.13) and GHSA-ph72-6qx5-m2gq (10.4.0 - 15.0.4); no fixed 14.x exists
+    expect(pkg.overrides?.glob).toBe('^15.0.14');
+    // command #71b: the floors are the first versions the advisories published during the suspension call fixed (minimatch 7.4.0 - 11.0.7, css-what 2.0.0 - 8.0.0)
     // command #95: GHSA-p9q2-3w37-w9wr (minimatch 11.0.0 - 11.0.24) raised the floor again
     expect(pkg.overrides?.minimatch).toBe('^11.0.25');
     expect(pkg.overrides?.['css-what']).toBe('^8.1.0');
     // the lock really holds them, and no vulnerable copy of any of them remains next to them
     let cssWhat = 0;
     for (const [path, entry] of Object.entries(lock.packages)) {
-      if (/(^|\/)node_modules\/glob$/.test(path)) expect(entry.version, path).toMatch(/^14\.(0\.[6-9]|0\.\d\d+|[1-9]\d*\.\d+)/);
+      if (/(^|\/)node_modules\/glob$/.test(path)) expect(entry.version, path).toMatch(/^15\.(0\.(1[4-9]|[2-9]\d|\d{3,})|[1-9]\d*\.\d+)$/);
       if (/(^|\/)node_modules\/minimatch$/.test(path)) expect(entry.version, path).toMatch(/^11\.(0\.(2[5-9]|[3-9]\d|\d{3,})|[1-9]\d*\.\d+)$/);
       if (/(^|\/)node_modules\/css-what$/.test(path)) {
         cssWhat += 1;

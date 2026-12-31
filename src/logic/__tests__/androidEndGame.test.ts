@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { endOnlineGame, RESIGN_TITLE, resignDialogButton, seatGivenUp } from '../../../scripts/android/lib/endGame.mjs';
+import { endOnlineGame, multiSeatOut, RESIGN_TITLE, resignDialogButton, seatGivenUp } from '../../../scripts/android/lib/endGame.mjs';
 
 /**
  * Command #70b (PR #54, job 137106215992 "emulator (online)"): "online: friend room" started a Bughouse match with bots and moved on; one account holds one seat, so
@@ -66,6 +66,34 @@ describe('every online scenario that starts a game ends it (lib/endGame.mjs)', (
     expect(phone.steps).toBe(2);
     expect(problem).toMatch(/could not be ended through Resign/);
     expect(problem).toMatch(/the next scenario would find this account seated/);
+  });
+
+  it('the app itself names a multi-seat seat that is out (command #97b): the fifth field of its position, or a result', () => {
+    const at = (out: string, result: unknown = null) => ({ position: `8/8 1 KQkq - ${out} 0`, result });
+    expect(multiSeatOut(at('-'), 0)).toBe(false);
+    expect(multiSeatOut(at('0r'), 0)).toBe(true);
+    expect(multiSeatOut(at('0r4r'), 4)).toBe(true);
+    expect(multiSeatOut(at('0r4m'), 1)).toBe(false);
+    expect(multiSeatOut(at('2t'), 2)).toBe(true);
+    expect(multiSeatOut(at('-', { reason: 'lastStanding' }), 3)).toBe(true);
+    expect([multiSeatOut(null, 0), multiSeatOut({}, 0)]).toEqual([false, false]);
+  });
+
+  it('with `gaveUp` the app judges the result: every dump after the tap may fail (the others play on)', async () => {
+    let out = false;
+    const phone = fakePhone(() => { out = true; return [[]]; });
+    const waits: number[] = [];
+    const gaveUp = async (ms: number) => { waits.push(ms); return out; };
+    phone.dump = async () => { throw new Error('ERROR: could not get idle state.'); };
+    expect(await endOnlineGame(phone, { text: 'Resign' }, { gaveUp, resultMs: 7000 })).toBe('');
+    expect([phone.steps, phone.taps.length, waits]).toEqual([1, 1, [0, 7000]]);
+  });
+
+  it('with `gaveUp` a seat the app never calls given up is reported, whatever the tree shows', async () => {
+    const phone = fakePhone(() => [OVER()]);
+    const problem = await endOnlineGame(phone, { text: 'Resign' }, { gaveUp: async () => false, resultMs: 7000, attempts: 2 });
+    expect(phone.steps).toBe(2);
+    expect(problem).toContain('the app did not say within 7000 ms that the seat is given up');
   });
 
   it('pins the scenarios: "online: friend room" and "online: 4-seat friend room" end their game, "online: premove notice" leaves through "‹ Menu"', () => {

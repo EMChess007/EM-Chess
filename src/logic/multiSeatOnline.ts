@@ -1,5 +1,5 @@
 /**
- * 3 Player Chess ONLINE - the client's view of one room, and the pure functions that move it forward (command #93, MULTISEAT_SPEC.md section 17). The twin of fourPlayerOnline.ts: no React, no
+ * 3, 5 and 6 Player Chess ONLINE - the client's view of one room, and the pure functions that move it forward (commands #93, #97; MULTISEAT_SPEC.md sections 17, 20). The twin of fourPlayerOnline.ts: no React, no
  * socket, no clock of its own (`now` is passed in), so every way a message can be lost, doubled or refused is tested without a screen.
  *
  * THE MODEL. The AUTHORITY is the last snapshot the server sent (`state`, `seq`, `clock`). A move the player makes is shown at once BESIDE it (`pending.state`: the piece moved, the turn not passed),
@@ -114,6 +114,7 @@ const REASONS: Readonly<Record<MultiReason, true>> = {
   kingsOnly: true,
   stalemate: true,
   allStalemated: true,
+  onlyBots: true,
   abandoned: true,
 };
 

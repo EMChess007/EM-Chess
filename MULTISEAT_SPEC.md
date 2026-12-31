@@ -5,7 +5,7 @@ T2 = the drawn board and its touches, in a Diagnostics preview (section 13), com
 T4 = bots, and premoves against them (section 15), command #90. T5 = the server: engine mirror, rooms, queue, friend rooms, wire (section 16), command #92.
 T6 = the online screens: queue, friend room, game, spectator, rejoin (section 17), command #93.
 T7a = 5 and 6 Player Chess at one device (section 18), command #94. T7b = bots and premoves for 5 and 6 (section 19), command #96.**
-The choices are in section 10, all decided: Q1-Q6 and Q8 (USER DECISION 2026-12-23), Q7 (USER DECISION 2026-12-28). Written per CHECKLIST.md section 1 ("spec before code").
+The choices are in section 10, all decided: Q1-Q6 and Q8 (USER DECISION 2026-12-23), Q7 (USER DECISION 2026-12-28), Q9 (USER DECISION 2026-12-31). Written per CHECKLIST.md section 1 ("spec before code").
 
 ## 0. Summary
 
@@ -161,6 +161,8 @@ King on `0d4`: 0c3 0d3 0e3 0c4 0e4 1d4 1e4 1f4 2d4 (nine cells).
    - *Everybody stalemated*: all active players pass one after the other.
    - *Stalemate with two players left* (section 5.6).
 4. No draw offers between three players in the first version. OUR CHOICE.
+5. **Online, only bots left: the game ends at once** and they share first place: USER DECISION 2026-12-31 (Q9). The server decides it (section 16), the engine only writes the result (`endWithOnlyBots`, reason `onlyBots`); a game at one
+   device is not touched by it: there the bots play on (section 15).
 
 ## 8. Geometry module (built in T0)
 
@@ -200,6 +202,7 @@ cells. The rules do not depend on the drawing, so this does not touch T1. -> Q7 
 | Q6 | En passant | Only the player who moves immediately after the double step, as in our 4 Player. | USER DECISION 2026-12-23 | Every opponent may do it until the pawn's owner moves again |
 | Q7 | 5 and 6 players on a phone (not needed for T1) | Played in LANDSCAPE with ZOOM: the board fills the height, clocks / seat cards / move list in a side panel, pinch to zoom and drag to pan, taps right at any zoom, a button for the whole board. 3 players stay in portrait. | USER DECISION 2026-12-28 | A stretched, not regular drawing; tablet / web only |
 | Q8 | A third player's move exposes a king, and the attacker moves before its owner | The king is not captured; its owner must answer the check on their turn (mate if they cannot), as in our 4 Player (`isCapturable`: "a king can never be captured"). | USER DECISION 2026-12-23 | The attacker captures the king and its owner is eliminated on the spot (Green Chess) |
+| Q9 | ONLINE, 3 / 5 / 6 players: no human seat is active any more (resigned, timed out, abandoned or mated) and bots still are | The game ends at once. The bots that are still active share first place (the words of Q5), the others keep the order they went out in. One bot left has simply won (section 7.1). | USER DECISION 2026-12-31 | The bots play on to the end for whoever watches (as built in T7c) |
 
 ## 11. Steps after T0 (a proposal; each is its own command)
 
@@ -298,6 +301,9 @@ USER RULE 2026-12-25: every multi-seat variant follows the 4 Player pattern. Thi
   server's one thread.
 - **Leaving.** Resign puts the seat out; sent twice, it is answered `ok` twice and happens once. A lost connection has 45 s to come back, then the seat is out. DIFFERENCE: no bot takes the seat over. While nobody at all is connected
   no seat is put out; after 45 s of that the game ends with no winner. Daily controls have no such countdown: their clock decides. A player who is out can still rejoin, to watch.
+- **Only bots left (Q9, USER DECISION 2026-12-31).** The step that puts the last active human out (a resignation, a flag, 45 s away, a mate) also ends the game: one `multi_state` with the final position, one `multi_game_over` with the
+  reason `onlyBots`, the bots still active in `winners` and in place 1. The clocks stop, no bot decides any more, and the room is kept and dropped like any finished game's; a spectator gets the same two messages. A human who is active but
+  away still counts as a human until the 45 s are over. The card says "Only bots were left, so the game ended."
 - **Not saved, not rated**, as 4 Player Online (its spec, C1): rooms live in the server's memory and a restart ends them. A result is kept 5 minutes for a player who comes back late.
 - **Proof** (backend): `npm run test:multiseat` (mirror, whole games in lockstep with the app's engine, rooms, clocks, grace, bots, lobby; fake timers) and `npm run test:multiseatHandlers` (real sockets). App: `multiSeatWire.test.ts`.
 
@@ -312,6 +318,8 @@ As section 16: the 4 Player pattern, with every difference listed. No server cha
 - **Game** (`MultiSeatOnlineGameScreen`): the board, the seat cards, the move list and the result card of the local game. My seat is always at the bottom. The clocks are the server's.
   - *My move* is drawn at once beside the server's position (`pending`) and dropped when the server refuses it. An answer that does not come in 6 s takes it back and reads the room again.
   - *Order*: `seq` goes up by one; a gap asks for the whole room once.
+  - *The start* (command #97d): the server's start is heard by the room or queue screen, and this screen listens only once it is open. A first move made in between was lost, and with my own turn next nothing else came
+    to show the gap: the app waited for Red, the server for me. So a fresh game reads the room once (`multi_rejoin` on the same connection), without holding me up; an answer with nothing newer changes nothing.
   - *Premoves and arrows* as against bots (section 15): one premove, played when my turn comes, cancelled with a sentence when it is no longer legal.
   - *Resign* waits for a connection that holds the seat and is sent again until the server has it (the server counts it once).
   - *A player who is away*: "offline · 32s" on the card and above the board. A seat that is out turns grey, with the reason. There are no draw offers: 4 Player has none.
@@ -328,7 +336,7 @@ Play > card **"Multi Player Variations"** (USER DECISION 2026-12-28: one card, t
 seats is the length of the setup; nothing else says which game it is.
 
 - **The engine needed no change.** `multiSeatFiveSix.test.ts` proves sections 2, 3, 5 - 7 and every position of section 9 on 5 and 6 seats, and plays seeded random games to their end. No mirrored file changed.
-- **People only until T7b**, which added the bots and the premoves against them (section 19). No online play.
+- **People only until T7b**, which added the bots and the premoves against them (section 19). Online play came with T7c (section 20).
 - **Colours.** Purple `#6a1b9a` and Cyan `#26c6da` (a light disc, so it takes the black pieces of a theme, like Yellow). The first purple and teal were 9 apart from the others for a colour-blind eye; now no two of the six are closer than
   the closest two of the 4 Player palette (CIE Lab, simulated for three kinds of colour blindness: `multiSeatBoardView.test.ts`).
 - **Landscape** (`MultiSeatWideBody`): the window is locked while the game is open and portrait comes back after it (`useLandscapeLock`, Capablanca's). From left to right: zoom buttons, the board at full height, a side panel that scrolls:
@@ -381,3 +389,27 @@ Depth 0 = the budget ended inside the first ply: the bot plays the best of the m
 - **On the screen**: the zoom and the pan stay while bots move, also in the middle of a pinch; a bot's move is shown by the last-move colours. With one human the board never turns; with several it turns to the next human to move. Premoves,
   Undo, resigning and the end are section 15's.
 - **Proof**: TESTING.md section 66.
+
+## 20. 5 and 6 players online (built in T7c)
+
+Sections 16 and 17 hold for five and six seats; this section lists only what a number of seats changes. The variant ids are `threePlayer`, `fivePlayer`, `sixPlayer`, and `MULTI_SEATS` (`multiSeatWire.ts`) says how many seats each has.
+
+- **One server, not three.** One room class, one lobby and one friend-room manager serve the three games. A lobby is a time control AND a variant, so people who wait for different games never meet. A code opens the game it was made
+  for. One account still has one seat, one queue or one room at a time across every mode of the app.
+- **Queue.** Five or six humans with the same time control ("4 of 6 players"); bots never fill it. That many people may take long to come together: a friend room starts with two.
+- **Friend room.** The same screen with five or six numbered seats, portrait; the page scrolls. The host needs one friend, bots of 1200 take the rest.
+- **What a server bot costs** (compiled code, seeded games, three processes at once on a 4-core cloud VM; mean / p99 / longest decision in ms):
+
+| Level | 3 seats | 5 seats | 6 seats |
+|---|---|---|---|
+| 1200 | 10 / 31 / 59 | 17 / 51 / 69 | 23 / 72 / 103 |
+| 1500 | 11 / 36 / 55 | 18 / 61 / 71 | 23 / 71 / 76 |
+| 1700 | 47 / 90 / 92 | 78 / 130 / 158 | 89 / 149 / 197 |
+
+  Single readings of 102 and 103 ms were noise: each position decided three times costs at most 83 ms by its own best time, up to 1500. Decision: the ceiling of 1500 stays and rooms use 1200. With 6 seats that is close to the limit of
+  100 ms per decision. The production server's processor was NOT measured.
+- **The game in landscape.** Three players stay upright; five and six get section 18's screen (`MultiSeatWideBody`): the window is locked in landscape, also after a rejoin and for a spectator, and portrait comes back after it. The side
+  panel holds the status, the connection, the result, the seat cards, the notes, the chat and the move list. Resign (a spectator: Rotate), Chat and Rules stand under it and never scroll away (command #97b).
+- **Zoom.** The camera belongs to the screen, not to the board, so a move of another player, a premove, a refused move or a whole new snapshot leaves the zoom and the place alone.
+- **One defect found and mended**: the app threw away a chat line from any seat after the third.
+- **Proof**: TESTING.md section 67.

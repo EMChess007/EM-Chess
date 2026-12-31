@@ -205,6 +205,13 @@ describe('spectate list', () => {
     expect(buildSpectateRows([two('a')], null).map((r) => r.key)).toStrictEqual(['two:a']);
   });
 
+  it('3, 5 and 6 Player Chess: a section of its own for each that has a game, in that order (commands #93, #97)', () => {
+    const multi = (roomId: string, variant: string) => ({ roomId, variant, timeControlLabel: '5 min', seats: [] }) as never;
+    const rows = buildSpectateRows([two('a')], [], null, [multi('m6', 'sixPlayer'), multi('m3', 'threePlayer'), multi('n6', 'sixPlayer')]);
+    expect(rows.map((r) => r.key)).toStrictEqual(['header:threePlayer', 'multiSeat:m3', 'header:sixPlayer', 'multiSeat:m6', 'multiSeat:n6', 'header:two', 'two:a']);
+    expect(rows.flatMap((r) => (r.kind === 'header' ? [r.title] : []))).toStrictEqual(['3 Player Chess', '6 Player Chess', 'Head to head']);
+  });
+
   it('keys are unique even when a 2-player and a 4 Player room share an id', () => {
     const keys = buildSpectateRows([two('same')], [four('same')]).map((r) => r.key);
     expect(new Set(keys).size).toBe(keys.length);

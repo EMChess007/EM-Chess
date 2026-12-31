@@ -43,10 +43,10 @@ function MultiSeatMoveList({ log, block = false }: { log: readonly LogEntry[]; b
         if (opensRound) round++;
         if (turn) previous = entry.seat;
         return (
-          <View key={i} style={styles.entry}>
+          <View key={i} style={[styles.entry, block && styles.blockEntry]}>
             {opensRound && <Text style={styles.number}>{round}.</Text>}
             <View style={[styles.dot, { backgroundColor: MULTI_SEAT_COLORS[entry.seat] }]} />
-            <Text style={[styles.text, entry.kind !== 'move' && styles.event]}>{textOf(entry)}</Text>
+            <Text style={[styles.text, block && styles.blockText, entry.kind !== 'move' && styles.event]}>{textOf(entry)}</Text>
           </View>
         );
       })}
@@ -64,6 +64,9 @@ function createStyles(colors: AppColors) {
     blockContent: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 2 },
     empty: { fontSize: 13, color: colors.textSecondary },
     entry: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    // "Yellow eliminated: resigned" is wider than the narrowest panel with the largest text: it wraps inside the list (command #97c).
+    blockEntry: { maxWidth: '100%' },
+    blockText: { flexShrink: 1 },
     number: { fontSize: 13, color: colors.textSecondary },
     dot: { width: 8, height: 8, borderRadius: 4 },
     text: { fontSize: 13, color: colors.text },

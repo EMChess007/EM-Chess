@@ -7,6 +7,8 @@
 import { createServer } from 'node:http';
 
 export const BEACON_PORT = 8765;
+/** The app reports "perf" every 500 ms: these are its last 10 seconds, the time one failing `uiautomator dump` takes. */
+export const PERF_HISTORY = 21;
 
 export class Beacon {
   constructor() {
@@ -18,6 +20,8 @@ export class Beacon {
     this.newest = new Map();
     /** channel -> how many late reports were dropped. */
     this.dropped = new Map();
+    /** The last PERF_HISTORY reports of the channel "perf", oldest first (command #97b): two of them give the rate at which a board renders (idleStateEvidence.mjs). */
+    this.perfHistory = [];
     this.seq = 0;
     this.server = null;
   }
@@ -56,6 +60,10 @@ export class Beacon {
       return;
     }
     this.channels.set(channel, { state: this.withKnownRect(channel, state), seq: ++this.seq, n: n ?? null, at: Date.now() });
+    if (channel === 'perf') {
+      this.perfHistory.push(state);
+      if (this.perfHistory.length > PERF_HISTORY) this.perfHistory.shift();
+    }
   }
 
   /**

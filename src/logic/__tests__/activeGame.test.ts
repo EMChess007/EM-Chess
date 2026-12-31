@@ -8,7 +8,7 @@ import {
   serializeActiveGame,
   type ActiveOnlineGame,
 } from '../activeGame';
-import { FakeMultiRoom } from '../../test/fakeMultiRoom';
+import { FakeMultiRoom, human } from '../../test/fakeMultiRoom';
 
 // The online game the player is in survives a page reload / app kill: App.tsx saves it, refreshes a heartbeat, restores it on start and the
 // game screens rejoin the seat with the saved token. Server twin: backend/scripts/test-rejoin-persist.mjs (real sockets, a genuinely new process).
@@ -80,6 +80,16 @@ describe('the record', () => {
       expect(parseActiveGame(serializeActiveGame({ ...three, match: { ...three.match, ...broken } } as never)), JSON.stringify(broken)).toBeNull();
     }
     expect(parseActiveGame(serializeActiveGame({ ...three, timeControl: null } as never))).toBeNull();
+  });
+
+  it.each([['fivePlayer', 5], ['sixPlayer', 6]] as const)('a %s game (command #97): the same record with its own number of seats; the seats of another variant are no record', (variant, seats) => {
+    const room = new FakeMultiRoom(Array.from({ length: seats }, (_, seat) => human(seat, `p${seat}`)));
+    const saved = { ...three, match: { ...room.match(seats - 1), playerToken: TOKEN } } as typeof three;
+    expect(saved.match.variant).toBe(variant);
+    expect(parseActiveGame(serializeActiveGame(saved))).toEqual(saved);
+    for (const broken of [{ variant: 'threePlayer' }, { variant: seats === 5 ? 'sixPlayer' : 'fivePlayer' }, { seat: seats }, { seat: -1 }, { seats: saved.match.seats.slice(1) }]) {
+      expect(parseActiveGame(serializeActiveGame({ ...saved, match: { ...saved.match, ...broken } } as never)), JSON.stringify(broken)).toBeNull();
+    }
   });
 
   it('round-trips all three kinds, token included', () => {

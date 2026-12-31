@@ -9,7 +9,7 @@ import { MULTI_SEAT_COLORS, MULTI_SEAT_NAMES } from '../logic/multiSeatBoardView
 import { isRunning, remainingMs } from '../logic/multiSeatClock';
 import { capturedBy, materialOf, seatStatus, type CapturedPiece, type LocalGame } from '../logic/multiSeatGame';
 import type { MultiOnlineView } from '../logic/multiSeatOnline';
-import { awayText, cardWordLimit } from '../logic/multiSeatOnlineUi';
+import { awayText, cardWordLimit, gridWordLimit } from '../logic/multiSeatOnlineUi';
 import { seatStatusText } from '../logic/multiSeatUi';
 import { CLOCK_TENTHS_BELOW_MS, formatClock, shownClockMs } from '../logic/time';
 import { shortenWords } from '../logic/wordFit';
@@ -60,8 +60,11 @@ function MultiSeatSeatStrip({
   players,
   online,
   grid = false,
+  panelWidth,
 }: {
   grid?: boolean;
+  /** Online with `grid`: the panel's width, dp, for how long a word of an account's name may be. */
+  panelWidth?: number;
   game: SeatGame;
   /** Who plays each seat, against bots ("You", "Club Player") and online. */
   players?: readonly string[];
@@ -72,6 +75,7 @@ function MultiSeatSeatStrip({
   const styles = createStyles(colors);
   const window = useWindowDimensions();
   const { state, clock, log } = game;
+  const wordLimit = panelWidth === undefined ? cardWordLimit(window.width, state.seats) : gridWordLimit(panelWidth);
   return (
     <View style={[styles.strip, grid && styles.grid]}>
       {Array.from({ length: state.seats }, (_, seat) => {
@@ -101,7 +105,7 @@ function MultiSeatSeatStrip({
             </View>
             {players && (
               <Text testID={`seat-player-${seat}`} style={[styles.player, grid && styles.gridPlayer]}>
-                {online ? shortenWords(players[seat], cardWordLimit(window.width, state.seats)) : players[seat]}
+                {online ? shortenWords(players[seat], wordLimit, grid ? 2 : 1) : players[seat]}
               </Text>
             )}
             {away && <SeatAway online={online} seat={seat} style={styles.away} />}

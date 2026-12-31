@@ -20,7 +20,8 @@ import {
   wireMove,
   type MultiOnlineView,
 } from '../multiSeatOnline';
-import { awayText, cardWordLimit, departureText, isMatchOf, leaveMessage, multiQueueText, onlineStatusText, playerNames } from '../multiSeatOnlineUi';
+import { awayText, cardWordLimit, departureText, describeMultiGame, gridWordLimit, isMatchOf, leaveMessage, multiQueueText, multiVariantTitle, onlineStatusText, panelWordLimit, playerNames } from '../multiSeatOnlineUi';
+import { resultNote } from '../multiSeatUi';
 import { classifyMultiRejoinAck } from '../onlineRejoin';
 
 /** 3 PLAYER CHESS ONLINE, THE CLIENT'S VIEW (command #93): every way a message can be late, doubled, lost or broken, against the real engine as the server (test/fakeMultiRoom.ts). */
@@ -235,6 +236,19 @@ describe('the end', () => {
     const over = applyGameOver(view, room.over(), T0);
     expect(over.state.result).toEqual({ reason: 'kingsOnly', winners: [0, 1, 2], places: [1, 1, 1] });
   });
+
+  it('only bots left (Q9): the last human goes out and the bots share first place, for the player and for a spectator', () => {
+    const bot = (seat: number) => ({ seat, kind: 'bot', name: 'Bot (Amateur)', elo: 1200, connected: true }) as const;
+    const room = new FakeMultiRoom([human(0, 'ana'), bot(1), bot(2)]);
+    const watching = viewFromRoom(room.room(), null, T0)!;
+    const out = room.out(0, 'resign');
+    for (const view of [open(room), watching]) {
+      const over = applyGameOver(take(view, out), room.over(), T0);
+      expect(over.state.result).toEqual({ reason: 'onlyBots', winners: [1, 2], places: [3, 1, 1] });
+      expect(onlineStatusText(over)).toBe('Game over — draw: Blue & Yellow share first place');
+    }
+    expect(resultNote('onlyBots')).toBe('Only bots were left, so the game ended.');
+  });
 });
 
 describe('the words', () => {
@@ -257,11 +271,21 @@ describe('the words', () => {
   it('how long a word of a name a seat card shows: by the window and the seats, never under 6', () => {
     expect([320, 360, 412, 600].map((width) => cardWordLimit(width, 3))).toEqual([9, 11, 12, 19]);
     expect(cardWordLimit(200, 6)).toBe(6);
+    // the small cards of the side panel of 5 and 6 players (command #97): its narrowest, a phone's, its widest
+    expect([100, 260, 300, 360].map(gridWordLimit)).toEqual([6, 10, 11, 14]);
+    // its sentences; the list of live games
+    expect([100, 260, 300, 360].map(panelWordLimit)).toEqual([9, 16, 19, 24]);
+    const seats = ['the_unbeatable_pawnstorm', 'exactly_eighteen_c'].map((name) => ({ name, kind: 'human' as const }));
+    expect(describeMultiGame({ roomId: 'r', variant: 'fivePlayer', timeControlLabel: '10 min', seats })).toBe('the_unbeatable_pa… · exactly_eighteen_c');
   });
 
   it('the queue, the leave dialog, whose match it is', () => {
     expect(multiQueueText(null).title).toBe('Looking for a game…');
     expect(multiQueueText({ queued: 2, needed: 3 }).title).toBe('2 of 3 players');
+    expect(multiQueueText({ queued: 4, needed: 6 }).title).toBe('4 of 6 players');
+    for (const [needed, word] of [[3, 'three'], [5, 'five'], [6, 'six']] as const) expect(multiQueueText({ queued: 1, needed }).detail).toContain(`when ${word} players are here`);
+    expect(['threePlayer', 'fivePlayer', 'sixPlayer'].map((variant) => multiVariantTitle(variant as never))).toEqual(['3 Player Chess', '5 Player Chess', '6 Player Chess']);
+    expect([isMatchOf('sixPlayer', { variant: 'sixPlayer' }), isMatchOf('sixPlayer', { variant: 'fivePlayer' }), isMatchOf('fivePlayer', { variant: 'threePlayer' })]).toEqual([true, false, false]);
     expect(leaveMessage({ initialSeconds: 300 })).toContain('45s');
     expect(leaveMessage({ initialSeconds: 86_400 })).not.toContain('45s');
     expect([isMatchOf('threePlayer', { variant: 'threePlayer' }), isMatchOf('threePlayer', { variant: 'ffa' as never })]).toEqual([true, false]);

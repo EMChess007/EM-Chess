@@ -56,7 +56,7 @@
     "prepare": "node scripts/install-hooks.mjs"
   },
   "overrides": {
-    "glob": "^14.0.6",
+    "glob": "^15.0.14",
     "minimatch": "^11.0.25",
     "css-what": "^8.1.0",
     "css-select": "^7.0.0",

@@ -37,7 +37,8 @@ function fakePhone(page: ReturnType<typeof chip>[]) {
   return { dev, state };
 }
 const now = { sleep: async () => {} };
-const WANTED = [...SEAT_GAME_CHIPS, 'Daily 1 day'];
+/** What was looked for on that page. */
+const WANTED = ['3 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse', 'Daily 1 day'];
 
 describe('the chips of Quick Match are looked for by scrolling', () => {
   it('the red run: the first screenful has the other four chips and not 3 Player Chess; one swipe finds it, and the page goes on to Daily', async () => {
@@ -69,6 +70,7 @@ describe('the chips of Quick Match are looked for by scrolling', () => {
     const e2e = readFileSync(join(__dirname, '../../../scripts/android/e2e.mjs'), 'utf8');
     const start = e2e.indexOf("await scenario(dev, 'online: Quick Match chips and controls'");
     const body = e2e.slice(start, e2e.indexOf("record('online: Quick Match chips and controls', issues)", start));
+    expect(SEAT_GAME_CHIPS).toEqual(['3 Player Chess', '5 Player Chess', '6 Player Chess', '4 Player Chess', '4 Player Giveaway', 'Chaturaji', 'Crazy Bughouse']);
     expect(body).toContain("const wanted = [...SEAT_GAME_CHIPS, 'Daily 1 day'];");
     expect(body).toContain('await readByScrolling(dev, wanted, { sleep })');
     expect(body).toContain('EVIDENCE online: Quick Match chips and controls: ${placesLine(wanted, found, dev.display)}');

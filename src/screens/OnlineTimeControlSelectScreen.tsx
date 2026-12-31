@@ -11,7 +11,7 @@ import type { TimeControl } from '../types/timeControl';
 type OnlineGame = GameVariant | SeatGame;
 
 interface OnlineTimeControlSelectScreenProps {
-  /** `game` is a 2-player variant, one of the four 4 Player Variations (command #35) or 3 Player Chess (command #93): App routes the last two kinds to their own queues. */
+  /** `game` is a 2-player variant, one of the four 4 Player Variations (command #35) or 3, 5 or 6 Player Chess (commands #93, #97): App routes the last two kinds to their own queues. */
   onSelect: (timeControl: TimeControl, game: OnlineGame) => void;
   onBack: () => void;
 }

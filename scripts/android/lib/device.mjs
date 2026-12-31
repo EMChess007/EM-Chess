@@ -13,7 +13,8 @@ import { decodePng } from './png.mjs';
 import { extractXml, findNodes, findOne, fingerprint, locateBelow, parseHierarchy, turnedDisplay, visibleWords } from './hierarchy.mjs';
 import { gearIssues, PACKAGE, SCROLL_SWIPE_SHARE } from './checks.mjs';
 import { ANR_CLOSE_BUTTON, IN_FRONT_PROBE, applyNoErrorDialogs, nextFocusState, waitInFront } from './foreground.mjs';
-import { tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
+import { locate, tapAndVerify, waitBudgets, waitSettled } from './settledTap.mjs';
+import { reachTarget, tapTrouble } from './tapTarget.mjs';
 import { idleStateEvidence } from './idleStateEvidence.mjs';
 
 /** How many "could not get idle state" failures print the Bughouse clock evidence next to them (command #69). */
@@ -477,15 +478,46 @@ export class Device {
     return node;
   }
 
+  /** The window as it was turned when the last tree was read. */
+  window() {
+    return turnedDisplay(this.display, this.last?.xml);
+  }
+
+  /** `find`, and the node is brought into view when only a sliver of it shows or it lies under the system bar (command #97c, lib/tapTarget.mjs): what a step taps, always. */
+  async findTappable(step) {
+    const node = await this.find(step);
+    return reachTarget({
+      nodes: this.last.nodes,
+      // `find` may hand back a node of an earlier tree (a list that moved in between): the one of the last tree is judged when it has one
+      node: this.last.nodes.includes(node) ? node : (locate(this.last.nodes, step) ?? node),
+      name: JSON.stringify(step),
+      display: () => this.window(),
+      locate: (nodes, before) => (step.below === undefined ? locate(nodes, step) : locateBelow(nodes, step, before)),
+      tree: () => this.stable(),
+      swipe: (...line) => this.swipe(...line),
+      sleep,
+      log: (m) => this.log(m),
+    });
+  }
+
   async tapStep(step, settleMs = 700) {
     if (step.wait) return sleep(step.wait);
     if (step.fill) throw new Error('fill steps are not used on the phone');
-    const found = await this.find(step);
+    const found = await this.findTappable(step);
     // SETTLED TAP (command #61): the target's bounds and the screen's words must be the same in two dumps in a row before the touch (a list still flinging takes it on whatever passes
     // under the finger). Bounded by the runner's dump time. `step.noRetap`: a step whose screen may legitimately stay the same is never repeated.
     const budgets = waitBudgets(this.runnerDumpMs);
-    const waited = await waitSettled({ dump: () => this.dump(), step, budgetMs: budgets.settleMs, previous: this.fresh ? this.last.nodes : null, sleep });
-    const node = waited.node ?? found;
+    const settle = () => waitSettled({ dump: () => this.dump(), step, budgetMs: budgets.settleMs, previous: this.fresh ? this.last.nodes : null, sleep });
+    let waited = await settle();
+    let node = waited.node ?? found;
+    // (command #97c) what settled may stand elsewhere than what was found (a row above it grew): the rule holds for the box that is touched
+    const troubled = () => (waited.nodes?.includes(node) ? tapTrouble(waited.nodes, node, this.window()) : null);
+    if (troubled()) {
+      const reached = await this.findTappable(step);
+      waited = await settle();
+      node = waited.node ?? reached;
+      if (troubled()) throw new Error(`${JSON.stringify(step)} does not stay in view (${node.bounds.w}x${node.bounds.h} at ${node.bounds.cx},${node.bounds.cy}): not tapped`);
+    }
     if (!waited.settled) this.log(`  (the screen was still moving after ${budgets.settleMs} ms: tapping anyway, and a lost tap will not be repeated)`);
     this.log(`  tap ${JSON.stringify(step)} -> ${node.cls.split('.').pop()} "${(node.text || node.desc || node.id).slice(0, 30)}" ${node.bounds.w}x${node.bounds.h} at ${node.bounds.cx},${node.bounds.cy}`);
     // A development build fetches a screen's code from Metro the first time it is opened (lazy bundling), which can take many seconds: the next step must not look at the OLD screen (the first

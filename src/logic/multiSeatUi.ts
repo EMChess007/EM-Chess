@@ -60,6 +60,7 @@ const RESULT_NOTES: Readonly<Record<ResultReason, string>> = {
   kingsOnly: 'Draw: only kings are left.',
   stalemate: 'Draw: stalemate with two players left.',
   allStalemated: 'Draw: nobody has a legal move.',
+  onlyBots: 'Only bots were left, so the game ended.',
 };
 
 export const resultNote = (reason: ResultReason): string => RESULT_NOTES[reason];

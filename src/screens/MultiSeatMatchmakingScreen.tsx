@@ -22,7 +22,7 @@ interface MultiSeatMatchmakingScreenProps {
 }
 
 /**
- * The queue for an online 3 Player Chess game (command #93, MULTISEAT_SPEC.md section 17), as FourPlayerMatchmakingScreen, with one difference that is the server's rule: a human in every seat, no
+ * The queue for an online 3, 5 or 6 Player Chess game (commands #93, #97; MULTISEAT_SPEC.md sections 17, 20), as FourPlayerMatchmakingScreen, with one difference that is the server's rule: a human in every seat, no
  * bots, so there is no countdown. A lost connection drops the player out of the server's queue; the reconnect joins again.
  */
 export default function MultiSeatMatchmakingScreen({ variant, authToken, timeControl, onMatchFound, onCancel, findSavedGame }: MultiSeatMatchmakingScreenProps) {
@@ -40,7 +40,7 @@ export default function MultiSeatMatchmakingScreen({ variant, authToken, timeCon
     const join = () =>
       emitWithin<MultiAck>(socket, 'multi_join_queue', { variant, timeControl: { initialSeconds, incrementSeconds }, timeControlLabel: label }, (result) => {
         if (!queuedRef.current) return;
-        if (result.unreachable) return setError('The server did not answer. Online 3 Player Chess may not be available on this server yet.');
+        if (result.unreachable) return setError(`The server did not answer. Online ${multiVariantTitle(variant)} may not be available on this server yet.`);
         if (result.ack.ok) return setError(null);
         queuedRef.current = false;
         setError(result.ack.error);

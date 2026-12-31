@@ -2208,6 +2208,52 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
 - **Phone** (`multiPlayerBots` in `scripts/android/e2e.mjs`, 5 and 6 players, large-touch): "+", one move on the zoomed board, every bot answers from the WebView (`EVIDENCE multi-seat-bot (N seats)` prints depth, nodes and nodes/s),
   `box` unchanged. Only logcat rows newer than the last one before the move count. `multiPlayerLandscape` sets the other seats to Human first. A premove and a pinch while bots think are a manual check.
 
+## 67. Command #97: 5 and 6 Player Chess online (branch `paired/five-six-online`, both repos)
+
+- **Backend**: `npm run test:multiseatFiveSix` (every scenario once with 5 and once with 6 seats, on fake timers: turns and a skipped seat, mate, resigning twice, flags, grace, draws, rejoin, spectator, bots, one lobby for the three
+  games) and `npm run test:multiseatFiveSixHandlers` (real sockets on a free port: queues of 5 and 6, friend rooms full and with bots, the games never mix). The scripts of 3 Player Chess are unchanged.
+- **App**: `npx vitest run --project logic multiSeat` and `npx vitest run --project dom multiSeatOnline`. `multiSeatOnlineWide.dom` = the queue, the room of six, landscape, the zoom kept on a remote move, a premove, a seat that goes out,
+  the rejoin, the resign, chat from every seat, the spectator. `src/test/fakeMultiRoom.ts` is a room of any size: the number of seats gives the variant.
+- **Device matrix**: `online-six-player-queue`, `-room`, `-game`, `-chat`, `-list`, `-watch` and `online-five-player-game`. The positions in `android-matrix-fake-server.mjs` come from the engine; a logic test replays them.
+- **Phone** (`sixPlayerOnline` in `scripts/android/e2e.mjs`, slice `online`): a friend room with one friend and four server bots, "+", e2-e4 by touch on the zoomed board, `box` unchanged when the turn comes back, a kill and a relaunch into
+  landscape, Resign (always in view under the side panel, no scroll). 5 Player Chess online has no phone scenario of its own.
+- **The red run of PR 84 (command #97b): "could not get idle state" on every dump after Resign.** Not a render loop. The scenario's friend resigned right after the phone, which left four BOTS playing on: 291 positions in 140 s on a real
+  local backend (2.08 per second, one every 478 ms), and `uiautomator dump` needs a second without a change. With 3 seats the same two resignations end the game, so that scenario passed. The "eliminated" seat 4 is that friend, not a
+  server error. React commits per second, web build in Chromium at 640x360 (360x640 for three), against the same backend:
+
+| | 6 online | 3 online | 6 local |
+|---|---|---|---|
+| at rest on the own turn; zoomed in | 1.00; 1.00 | 1.00; - | 1.13; 1.00 |
+| after a reload (the rejoin) | 1.13 | 1.13 | - |
+| the "Resign?" dialog open | 1.00 | 1.00 | - |
+| after the resignation, friend resigns too | 2.42 (board 2.08) | 0.00 (game over) | - |
+| after the resignation, friend stays | 1.00 (board 0.00) | - | - |
+
+  The one per second is the clock. What changed: the friend stays and moves no more with 5 / 6 seats; the scenario asks the app's beacon, not a dump, whether the seat is given up (`multiSeatOut`, `gaveUp` in `lib/endGame.mjs`); a dump that
+  fails this way prints the boards' renders and changes per second (`renderRateLine` in `lib/idleStateEvidence.mjs`): many renders with few changes = a render loop, as many changes = the game goes on. In the app: Resign, Chat and Rules
+  never scroll away in landscape, and a move costs one commit of the board, not two. `multiSeatRenderRate.dom` holds both, and one commit per second at rest. Matrix screen: `online-six-player-resign`.
+- **The next red run of PR 84 (command #97c): 3 Player online, Resign tapped four times without effect.** Not a regression of #97b: the same page with the same server data has the same boxes on 06122d6 and 4fee03c, in all 16
+  combinations measured (seat 0 and 2, font scale 1 and 1.3, four sets of system bars). In 3-player portrait at 360x640 dp and font scale 1.3 the content is 561-597 dp high in a scroll view of 456-528 dp, so Resign begins below the
+  fold (616.8 without bars, 640.8 with 24 + 24) on both commits, and the screen's scroll brings the whole box above the bar. In the green run Resign was not in the accessibility tree, so the driver scrolled (`105x42 at 213,1207`); in
+  the red one the screen stood 10 dp higher and ONE pixel row showed (`105x1 at 213,1280`), so the driver "found" it and touched a row outside the 1280 px window.
+  - **The rule** (`scripts/android/lib/tapTarget.mjs`, `androidTapTarget.test.ts`): nothing is tapped while less than 24 px of its height shows, nor under the system bar (24 dp); it is scrolled into view inside its OWN scroll view
+    first, along the margin no board covers. A control in no scroll view (tab bar, side bar) is tapped where it stands. What cannot be brought into view is an error with its box, never a blind touch. All `tapStep`s and the
+    buttons that start a room or a judged Bughouse game go through it (`dev.findTappable`).
+  - **The matrix check `reach`** (`android-matrix-checks.mjs`; a screen's `reach: { text, fixed? }`): the named control's whole box is inside the window and above the bar after its own scroll view has scrolled; `fixed` = without any
+    scroll. 3 Player online: Resign by the scroll; 5 / 6: fixed.
+- **Only bots left (command #97c, MULTISEAT_SPEC.md Q9)**: the row "friend resigns too" of the table above is history: the server now ends that game. `backend/scripts/multiseat-only-bots.mjs` (3, 5 and 6 seats, called by `test:multiseat`
+  and `test:multiseatFiveSix`): the last human resigns, is mated, flags or stays away; one game over, no clock, no bot decision afterwards, the room cleaned, the spectator told. App: `multiSeatRules`, `multiSeatOnline`,
+  `multiSeatOnlineWide.dom` and the matrix screens `online-five-player-only-bots` / `online-six-player-only-bots`, which found two old defects of the side panel: the result table broke "shared first place" into letters, and
+  "Yellow eliminated: resigned" ran out of the move list with the largest text.
+- **The third red run of PR 84 (command #97d): 3 Player online, "the phone's turn did not come". A REAL BUG OF THE APP, not of the harness.** The friend (Red) had moved: on the last screen `0a2` is empty and a pawn stands on `0a3`, and
+  the app logged `gap at seq 2 (have 0)`. The server sent that move as seq 1 while the game screen was still opening; nobody listened, and as it was the phone's turn no other message came. "eliminated Red" is only the friend
+  resigning after the driver's own Resign, as it must with 3 seats. Measured on a real local backend with the friend's script and the app's own session as the phone, whose screen "opens" N ms after the start: 0 ms 0 of 8 games
+  stuck, 300 ms 3 of 12, 1200 ms 5 of 8 (then a server bot's move, sent after 450 ms, is lost too: people were hit, not only the harness).
+  - **The fix**: a fresh game reads the room once (MULTISEAT_SPEC.md section 17, "The start"). `multiSeatOnlineSession` ("a move made while the game screen was opening", 3 / 5 / 6 seats), `multiSeatOnline.dom`, and in the backend
+    `test:multiseatHandlers` / `test:multiseatFiveSixHandlers` (a rejoin on the seated connection).
+  - **The friend** is a pure module now (`scripts/android/lib/multiSeatFriend.mjs`); `androidMultiSeatFriend.test.ts` plays it against the engine with 3, 5 and 6 seats. It still moves at once, on purpose: that is what found this.
+- **glob (command #97d)**: GHSA-w4g8-mp59-hhc3 (9.2.0 - 15.0.13) and GHSA-ph72-6qx5-m2gq (10.4.0 - 15.0.4), dev tooling only (section 47): the override is `^15.0.14`, there is no fixed 14.x.
+
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 
 Every change below is a pure module under `scripts/android/lib/` (the phone's verbs are passed in) with its own `src/logic/__tests__/android*.test.ts`, plus source-scan pins of the wiring in `e2e.mjs` / `device.mjs`. Rule behind all of them: a step waits on a CONDITION read from the phone (a bound only turns a hang into a failure), every retry is bounded and printed as an `EVIDENCE` line, and a harness problem is never reported as an app failure.

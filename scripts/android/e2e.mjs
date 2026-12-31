@@ -41,7 +41,8 @@ import { INPUT_LINES_PATTERN, WINDOW_LINES_PATTERN, judgeRotation, parseInputRot
 import { landscapeBoardVerdict, touchEvidence } from './lib/landscapeBoard.mjs';
 import { FOCUS_PROBE, IN_FRONT_PROBE, focusedPackage, inFrontState, isSliceStop } from './lib/foreground.mjs';
 import { ensureSignedIn, retrySetup } from './lib/onlineSession.mjs';
-import { endOnlineGame } from './lib/endGame.mjs';
+import { endOnlineGame, multiSeatOut } from './lib/endGame.mjs';
+import { renderRateLine } from './lib/idleStateEvidence.mjs';
 import { jsThreadAtTap } from './lib/settledTap.mjs';
 import { fillForm } from './lib/keyboardForm.mjs';
 import { JUDGED_BUGHOUSE_SCREENS, bughouseStartVerdict } from './lib/bughouseJudge.mjs';
@@ -539,7 +540,7 @@ function judgeCells(png, cells, screen) {
  * still, and the photograph is taken then. Returns the moment of the tap.
  */
 async function startJudgedBughouse(dev, step) {
-  const node = await dev.find(phoneStep(step));
+  const node = await dev.findTappable(phoneStep(step));
   dev.beacon.forgetAll(); // the boards' first reports from here on are this game's
   await dev.tapApp(node.bounds.cx, node.bounds.cy, `the tap ${JSON.stringify(step)}`);
   log(`  tap ${JSON.stringify(step)} -> ${node.cls.split('.').pop()} "${(node.text || node.desc || node.id).slice(0, 30)}" at ${node.bounds.cx},${node.bounds.cy} (the game's start: judged from the app's first reports, no wait for a settled tree)`);
@@ -1177,8 +1178,8 @@ async function threePlayerOnline(dev) {
     execFileSync('bash', ['scripts/android/backend.sh', 'three-friend', created.find((n) => n.id === 'four-room-code').text], { stdio: 'inherit' });
     const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2) ?? ''), 40_000, 1500);
     await dev.snapshot('three-room-joined');
-    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
-    if (!start) return record(name, [...issues, 'no Start button once the friend is in']);
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (!start) return record(name, issues);
     dev.tap(start.bounds.cx, start.bounds.cy);
     const mine = (s) => s.rect && s.rect.w > 50 && s.turn === s.viewSeat;
     const turn = await dev.beacon.waitFor(channel, mine, 60_000);
@@ -1216,6 +1217,88 @@ async function threePlayerOnline(dev) {
     // (one account, one seat: lib/endGame.mjs)
     const notEnded = await endOnlineGame(dev, { text: 'Resign' });
     if (notEnded) issues.push(notEnded);
+    record(name, issues, `the phone's seat was ${turn?.viewSeat ?? '?'}`);
+  });
+}
+
+/**
+ * 6 PLAYER CHESS ONLINE (command #97): threePlayerOnline with six seats, so in LANDSCAPE. The same friend joins and plays; Start, and server bots take the other four seats. The phone's own seat is at
+ * the bottom whichever it is, so `wideCellCentre` finds its e2 and e4. It zooms in once and plays e2-e4 by real touches when its turn comes; the turn must come back after the friend and the bots, with
+ * the board still where it was in its frame (`box`: a remote move must not move the zoom). Then the app is killed and relaunched: landscape again, and the same position. Resigned at the end; back on
+ * Home the screen is portrait. Every wait ends on its condition.
+ */
+async function sixPlayerOnline(dev) {
+  const name = 'online: 6 Player Chess, friend room, a move and a rejoin';
+  await scenario(dev, name, async () => {
+    await toHome(dev);
+    const issues = [];
+    const channel = 'state-board-3p';
+    const said = () => dev.beacon.get(channel) ?? null;
+    dev.beacon.forget(channel);
+    await dev.runSteps([{ text: 'Play' }, { text: 'Challenge Friend' }, { text: 'Create Challenge' }, { label: '6 Player Chess' }, { label: 'Rapid 10 min' }]);
+    const created = await dev.waitFor('the room code', (list) => list.some((n) => n.id === 'four-room-code' && /^[A-HJKMNP-Z2-9]{6}$/.test(n.text)), 40_000, 1200);
+    const slot = (list, n) => list.find((x) => x.id === `four-room-slot-${n}`)?.text ?? null;
+    issues.push(...crashIssues(created), ...textIssues(created, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
+    if (slot(created, 6) !== 'Bot fills this seat' || slot(created, 7) !== null) issues.push(`the room's seats are not six: 6 = "${slot(created, 6)}", 7 = "${slot(created, 7)}"`);
+    execFileSync('bash', ['scripts/android/backend.sh', 'three-friend', created.find((n) => n.id === 'four-room-code').text], { stdio: 'inherit' });
+    const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2) ?? ''), 40_000, 1500);
+    await dev.snapshot('six-room-joined');
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (!start) return record(name, issues);
+    dev.tap(start.bounds.cx, start.bounds.cy);
+    const mine = (s) => s.rect && s.rect.w > 50 && s.seats === 6 && s.turn === s.viewSeat;
+    const turn = await dev.beacon.waitFor(channel, mine, 60_000);
+    if (!turn) issues.push(`the phone's turn did not come within the bound; the app says ${JSON.stringify(said())}`);
+    else {
+      const during = await waitForRotation(dev, 'landscape', channel, name);
+      if (!during.verdict.ok) issues.push(`with the game open the screen is not landscape: ${during.verdict.why}`);
+      const ready = await waitLandscapeBoard(dev, channel, name);
+      if (!ready.ok) issues.push(`the landscape board never settled for touches: ${ready.why}`);
+      const seat = turn.viewSeat;
+      const move = `${seat}e2-${seat}e4`;
+      const whole = said()?.box?.[2] ?? 0;
+      await dev.runSteps([{ label: 'Zoom in' }]);
+      const zoomed = await dev.beacon.waitFor(channel, (s) => Array.isArray(s.box) && s.box[2] > whole * 1.4, 10_000);
+      if (!zoomed) issues.push(`"+" did not zoom the board; the app says ${JSON.stringify(said())}`);
+      const touch = async (square, understood) => {
+        const tap = wideCellCentre(said() ?? turn, square);
+        dev.tap(tap.x, tap.y);
+        if (await understood(1800)) return 'tap';
+        const press = wideCellCentre(said() ?? turn, square);
+        dev.press(press.x, press.y, 90);
+        return (await understood(2500)) ? 'press' : null;
+      };
+      const first = await touch('e2', (ms) => waitSelected(dev, channel, `${seat}e2`, ms));
+      const box = JSON.stringify(said()?.box ?? null);
+      // the next players may have answered already: any new last move counts
+      const second = first && (await touch('e4', (ms) => dev.beacon.waitFor(channel, (s) => s.selected === null && s.lastMove !== turn.lastMove, ms)));
+      if (!second) issues.push(`touched ${seat}e2 (${first ?? 'not understood'}) then ${seat}e4: the app says ${JSON.stringify(said())}`);
+      else {
+        const back = await dev.beacon.waitFor(channel, (s) => mine(s) && s.lastMove !== turn.lastMove && s.lastMove !== move, 90_000);
+        if (!back) issues.push(`after ${move} the turn did not come back; the app says ${JSON.stringify(said())}`);
+        else {
+          if (JSON.stringify(back.box) !== box) issues.push(`the others' moves changed the zoom: the board lay at ${box}, now at ${JSON.stringify(back.box)}`);
+          await dev.snapshot('six-player-online-move');
+          // KILL and RELAUNCH: it is the phone's turn, so the server's position stands still
+          dev.stop();
+          dev.beacon.forget(channel);
+          dev.launch({ timeoutMs: 60_000 });
+          const again = await dev.beacon.waitFor(channel, (s) => mine(s) && s.position === back.position, 90_000);
+          if (!again) issues.push(`after a kill and a relaunch the board is not the server's "${back.position}"; the app says ${JSON.stringify(said())}`);
+          const rejoined = await waitForRotation(dev, 'landscape', channel, `${name}, after the rejoin`);
+          if (!rejoined.verdict.ok) issues.push(`after the rejoin the screen is not landscape: ${rejoined.verdict.why}`);
+          await dev.snapshot('six-player-online-rejoined');
+        }
+      }
+    }
+    // (one account, one seat: lib/endGame.mjs) Resign stands under the side panel, always in view. The others play on, so the APP says that the seat is given up, not a dump (command #97b); the friend
+    // stays and moves no more, so the game stops at its turn and the way Home is read from trees as usual.
+    const gaveUp = turn ? async (ms) => (await dev.beacon.waitFor(channel, (s) => multiSeatOut(s, turn.viewSeat), ms)) !== null : null;
+    const notEnded = await endOnlineGame(dev, { text: 'Resign' }, { gaveUp });
+    if (notEnded) issues.push(`${notEnded}; ${renderRateLine(dev.beacon.perfHistory, Date.now()) || 'no render report'}`);
+    await toHome(dev);
+    const after = await waitForRotation(dev, 'portrait', null, name);
+    if (!after.verdict.ok) issues.push(`back on Home the screen is not portrait: ${after.verdict.why}`);
     record(name, issues, `the phone's seat was ${turn?.viewSeat ?? '?'}`);
   });
 }
@@ -2216,6 +2299,8 @@ async function onlineSignedIn(dev, account) {
   await freshSignedIn(dev, account, 'after the 4-seat friend room');
   await threePlayerOnline(dev);
   await freshSignedIn(dev, account, 'after the 3 Player Chess room');
+  await sixPlayerOnline(dev);
+  await freshSignedIn(dev, account, 'after the 6 Player Chess room');
   await premoveNotice(dev);
   await freshSignedIn(dev, account, 'after the premove notice');
   await capablancaOnline(dev, account);
@@ -2657,9 +2742,8 @@ async function friendRoom(dev) {
     const joined = await dev.waitFor('the friend in the room', (list) => /^Friend: friend/.test(slot(list, 'bughouse-room-slot-2')), 40_000, 1500);
     issues.push(...textIssues(joined, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
     await dev.snapshot('friend-room-joined');
-    const bots = joined.find((n) => n.id === 'bughouse-room-bots' && n.bounds);
-    if (!bots) issues.push('no "Start with bots" button once the friend is in');
-    else {
+    const bots = await dev.findTappable({ id: 'bughouse-room-bots' }).catch((e) => void issues.push(`no "Start with bots" button once the friend is in: ${e.message}`));
+    if (bots) {
       dev.beacon.forget('state-board-A');
       dev.beacon.forget('state-board-B');
       dev.tap(bots.bounds.cx, bots.bounds.cy);
@@ -2716,9 +2800,8 @@ async function fourFriendRoom(dev) {
     const joined = await dev.waitFor('the friend in the room', (list) => /^friend/.test(slot(list, 2)), 40_000, 1500);
     issues.push(...textIssues(joined, dev.display).map((i) => `${i.kind}: "${i.text}" - ${i.detail}`));
     await dev.snapshot('four-room-joined');
-    const start = joined.find((n) => n.id === 'four-room-start' && n.bounds);
-    if (!start) issues.push('no Start button once the friend is in');
-    else {
+    const start = await dev.findTappable({ id: 'four-room-start' }).catch((e) => void issues.push(`no Start button once the friend is in: ${e.message}`));
+    if (start) {
       // (the button carries an accessibility label: on the phone its words are the node's content description, its text is empty)
       const startWords = start.text || start.desc || '';
       if (!/2 bots fill/.test(startWords)) issues.push(`Start reads "${startWords}", not "Start - 2 bots fill the empty seats"`);

@@ -20,6 +20,12 @@ export default function E2eStateProbe({ channel, state, rectOf }: E2eStateProbeP
   useEffect(() => {
     getE2ePerf()?.end(channel);
   }, [channel, json]);
+  // Command #97b: no dependencies on purpose - it runs after EVERY commit of the board, so the driver can tell a board that renders for ever from one whose game goes on.
+  const committed = useRef('');
+  useEffect(() => {
+    getE2ePerf()?.rendered(channel, committed.current !== json);
+    committed.current = json;
+  });
   useEffect(() => {
     // (command #78b) `win`: the app's OWN window in dp at the time of the report (what useWindowDimensions gives the screen). The 1.5 s re-measure below reports it again
     // when it changes, so a rotation shows here even when the board's rectangle stays: the Capablanca landscape scenario judges the app's window together with Android's rotation.

@@ -45,6 +45,8 @@ export function getE2eStateProbe(): ComponentType<E2eStateProbeProps> | null {
 export interface E2ePerfHook {
   start: (kind: string, channel: string) => void;
   end: (channel: string) => void;
+  /** The board of the channel was rendered and committed (command #97b); `changed`: with another state. Counted, so a failed accessibility dump can say how busy the screen was. */
+  rendered: (channel: string, changed: boolean) => void;
 }
 let registeredPerf: E2ePerfHook | null = null;
 

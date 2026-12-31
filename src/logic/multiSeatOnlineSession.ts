@@ -1,5 +1,5 @@
 /**
- * 3 Player Chess ONLINE - one client session with one room, as a plain class around a socket (command #93, MULTISEAT_SPEC.md section 17): the twin of fourPlayerOnlineSession.ts. The rules are in
+ * 3, 5 and 6 Player Chess ONLINE - one client session with one room, as a plain class around a socket (commands #93, #97; MULTISEAT_SPEC.md sections 17, 20): the twin of fourPlayerOnlineSession.ts. The rules are in
  * the pure view (multiSeatOnline.ts); this decides WHEN to send what. Free of React, of the real socket (a `MultiSocket` is what Socket.IO's client satisfies) and of the sounds (`effects`).
  *
  * EVERY WAIT HAS A LIMIT (`emitWithin`, 6 s): a move that is not answered is taken back and the room is read again; a resignation is kept until the server has it, as in Bughouse (command #90b):
@@ -166,6 +166,7 @@ export class MultiSeatOnlineSession {
     listen('disconnect', () => this.onDisconnect());
     this.socket.io.on('reconnect', this.reconnectHandler);
     if (!this.synced) this.startResync();
+    else this.readMissedStart();
   }
 
   stop(): void {
@@ -238,7 +239,8 @@ export class MultiSeatOnlineSession {
 
   private onChat(payload: MultiChatMessagePayload): void {
     if (!payload || typeof payload !== 'object' || typeof payload.text !== 'string' || typeof payload.name !== 'string') return;
-    const fromSeat = payload.fromSeat === 0 || payload.fromSeat === 1 || payload.fromSeat === 2 ? payload.fromSeat : null;
+    const seats = this.current.view?.state.seats ?? 0;
+    const fromSeat = Number.isInteger(payload.fromSeat) && payload.fromSeat >= 0 && payload.fromSeat < seats ? payload.fromSeat : null;
     this.patch({ chat: appendChat(this.current.chat, { fromSeat, name: payload.name, text: payload.text, mine: false }), chatUnread: this.current.chatUnread + 1 });
   }
 
@@ -268,6 +270,26 @@ export class MultiSeatOnlineSession {
   }
 
   // --- The whole room again (rejoin / spectate) -----------------------------------------------------------------------------------------------------------
+
+  /**
+   * A fresh game (command #97d). Whatever the server sent between `multi_match_found`, which the room or queue screen hears, and this moment had no listener. A first move lost there shows as a gap only
+   * when another message comes, and none does when it is this player's turn: the game stood still for good. So the room is read once, WITHOUT holding the player up; an answer with nothing newer changes
+   * nothing, and one that finds a gap already seen leaves it to that question's own answer.
+   */
+  private readMissedStart(): void {
+    if (this.role.kind !== 'player' || !this.current.view) return;
+    this.within<MultiRejoinAck>('multi_rejoin', { roomId: this.roomId, playerToken: this.role.match.playerToken }, (result) => {
+      const view = this.current.view;
+      if (!view || view.resyncing) return;
+      if (result.unreachable) {
+        if (this.socket.connected) this.startResync(); // (without a connection the reconnect asks)
+        return;
+      }
+      const outcome = classifyMultiRejoinAck(result.ack);
+      if (outcome.kind === 'state' && outcome.state.seq <= view.seq) return;
+      this.onRejoinAnswer(result);
+    });
+  }
 
   private startResync(): void {
     const view = this.current.view;

@@ -10,6 +10,8 @@ import ScreenHeader from '../components/ScreenHeader';
 import { type AppColors, useAppColors } from '../logic/colorSchemeHooks';
 import type { FourVariant } from '../logic/fourPlayer';
 import { variantTitle } from '../logic/fourPlayerVariant';
+import { multiVariantTitle } from '../logic/multiSeatOnlineUi';
+import type { MultiVariant } from '../logic/multiSeatWire';
 import type { AuthUser } from '../types/auth';
 
 interface PlayModeSelectScreenProps {
@@ -56,8 +58,10 @@ interface PlayModeSelectScreenProps {
   onBughouse: () => void;
   /** THE "MULTI PLAYER VARIATIONS" CARD (commands #91, #94), as the 4 Player one: 3, 5 or 6 Player Chess opens its LOCAL setup (a human or a bot per seat); online play is in the Online card. */
   onMultiSeat: (seats: 3 | 5 | 6) => void;
-  /** Set while the player has left an online 3 Player Chess game that is still going: offers "Return to your game". */
-  onThreePlayerResume?: () => void;
+  /** Set while the player has left an online 3, 5 or 6 Player Chess game that is still going: offers "Return to your game". */
+  onMultiSeatResume?: () => void;
+  /** Which of the three that game is (the link names it). */
+  multiSeatResumeVariant?: MultiVariant;
   /** Set while the player has left an online 4 Player game that is still going: offers "Return to your game". */
   onFourPlayerResume?: () => void;
   /** Which game that left online game is (the link names it). */
@@ -125,7 +129,8 @@ export default function PlayModeSelectScreen({
   onChaturaji,
   onBughouse,
   onMultiSeat,
-  onThreePlayerResume,
+  onMultiSeatResume,
+  multiSeatResumeVariant,
   onFourPlayerResume,
   fourPlayerResumeVariant = 'ffa',
   onBughouseResume,
@@ -174,7 +179,7 @@ export default function PlayModeSelectScreen({
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={[styles.categoryCard, styles.onlineCard]}>
           <Text style={styles.categoryTitle}>Online</Text>
-          <Text style={styles.categorySubtitle}>Play live against another player - or in a room with up to four friends (4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse, 3 Player Chess)</Text>
+          <Text style={styles.categorySubtitle}>Play live against another player - or with friends in a room (3, 5 or 6 Player Chess, 4 Player Chess, 4 Player Giveaway, Chaturaji, Crazy Bughouse)</Text>
           <View style={styles.subButtonRow}>
             <FitButton label="Quick Match" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleOnline} />
             <FitButton label="Challenge Friend" style={[styles.subButton, styles.onlineSubButton]} textStyle={styles.subButtonText} onPress={handleChallengeFriend} />
@@ -278,15 +283,15 @@ export default function PlayModeSelectScreen({
 
         <View style={styles.categoryCard} testID="multi-player-variations-card">
           <Text style={styles.categoryTitle}>Multi Player Variations</Text>
-          <Text style={styles.categorySubtitle}>Three, five or six armies on one many-sided board - the last player standing wins. Bots and online play (in the Online card above): 3 players for now</Text>
+          <Text style={styles.categorySubtitle}>Three, five or six armies on one many-sided board - the last player standing wins. With bots or friends on this phone; to play online, use the Online card above</Text>
           <View style={styles.subButtonRow}>
             <FitButton accessibilityLabel="3 Player Chess" testID="three-player-chess-button" label="3 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(3)} />
             <FitButton accessibilityLabel="5 Player Chess" testID="five-player-chess-button" label="5 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(5)} />
             <FitButton accessibilityLabel="6 Player Chess" testID="six-player-chess-button" label="6 Player Chess" style={[styles.subButton, styles.multiPlayerSubButton]} textStyle={styles.subButtonText} onPress={() => onMultiSeat(6)} />
           </View>
-          {onThreePlayerResume && (
-            <Pressable accessibilityLabel="Return to your 3 Player Chess game" testID="three-player-resume" style={styles.spectateLink} onPress={onThreePlayerResume}>
-              <Text style={styles.spectateLinkText}>Return to your 3 Player Chess game ›</Text>
+          {onMultiSeatResume && multiSeatResumeVariant !== undefined && (
+            <Pressable accessibilityLabel={`Return to your ${multiVariantTitle(multiSeatResumeVariant)} game`} testID="multi-seat-resume" style={styles.spectateLink} onPress={onMultiSeatResume}>
+              <Text style={styles.spectateLinkText}>Return to your {multiVariantTitle(multiSeatResumeVariant)} game ›</Text>
             </Pressable>
           )}
         </View>
