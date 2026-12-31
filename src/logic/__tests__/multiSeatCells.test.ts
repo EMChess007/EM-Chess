@@ -71,12 +71,12 @@ describe('the emulator driver and the 3-player board', () => {
     expect(body.indexOf("'portrait'")).toBeGreaterThan(end);
   });
 
-  it('the friend lets the game stand still once the phone is out (command #97b): bots alone would play on, and no accessibility dump works while the board moves', () => {
+  it('the friend\'s script does what lib/multiSeatFriend.mjs says (tested by playing: androidMultiSeatFriend.test.ts), and nothing else', () => {
     const friend = read('scripts/android/three-player-friend.mjs');
-    expect(friend).toContain("if (game.seats === 3) await ask('multi_resign', { roomId: game.roomId });");
+    expect(friend).toContain('if (busy || !friend?.toMove) return;');
+    expect(friend).toContain("if (next === 'resign') {");
     expect(friend.match(/'multi_resign'/g)).toHaveLength(1);
-    expect(friend).toContain('if (busy || !game || phoneSeat !== null || turnOf(game.position) !== game.seat) return;');
-    expect(friend).toContain("phoneSeat !== null && !seats[phoneSeat].connected) stop(0, 'the phone has left');");
+    expect(friend).toContain("if (friend?.phoneHasLeft(update)) stop(0, 'the phone has left');");
   });
 
   it('a cell without a centre is an error, not a touch somewhere', () => {

@@ -73,7 +73,13 @@ const FRIEND_ROOM = {
   expiresInMs: 600000,
 };
 const OK = { ok: true };
-const started = (room, seat) => ({ signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_match_found', { ...room, seat, playerToken: 'matrix' }]] } } });
+const started = (room, seat) => ({
+  signedIn: true,
+  answers: {
+    multi_join_queue: { ack: OK, then: [['multi_match_found', { ...room, seat, playerToken: 'matrix' }]] },
+    multi_rejoin: { ack: { ok: true, state: { ...room, seat } } }, // the game's screen reads the room once when it opens (command #97d)
+  },
+});
 
 export const SERVERS = {
   sixQueue: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_queue_update', { queued: 4, needed: 6 }]] } } },
@@ -96,7 +102,7 @@ export const SERVERS = {
   },
   threeQueue: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_queue_update', { queued: 2, needed: 3 }]] } } },
   threeRoom: { signedIn: true, answers: { multi_room_create: { ack: { ok: true, room: FRIEND_ROOM } } } },
-  threeGame: { signedIn: true, answers: { multi_join_queue: { ack: OK, then: [['multi_match_found', { ...ROOM, seat: 0, playerToken: 'matrix' }]] } } },
+  threeGame: started(ROOM, 0),
   threeWatch: {
     signedIn: false,
     answers: {

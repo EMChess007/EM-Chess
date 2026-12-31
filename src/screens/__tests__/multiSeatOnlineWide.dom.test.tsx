@@ -95,6 +95,8 @@ function play(seat = 0, props: Partial<PlayerProps> = {}) {
       <AppAlertHost />
     </>,
   );
+  // a fresh game reads the room once, for what was sent while the screen was opening (command #97d): here that was nothing
+  if (!props.match && !props.resume) answer('multi_rejoin', room.rejoin(seat));
   return { ...calls, unmount };
 }
 

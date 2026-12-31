@@ -318,6 +318,8 @@ As section 16: the 4 Player pattern, with every difference listed. No server cha
 - **Game** (`MultiSeatOnlineGameScreen`): the board, the seat cards, the move list and the result card of the local game. My seat is always at the bottom. The clocks are the server's.
   - *My move* is drawn at once beside the server's position (`pending`) and dropped when the server refuses it. An answer that does not come in 6 s takes it back and reads the room again.
   - *Order*: `seq` goes up by one; a gap asks for the whole room once.
+  - *The start* (command #97d): the server's start is heard by the room or queue screen, and this screen listens only once it is open. A first move made in between was lost, and with my own turn next nothing else came
+    to show the gap: the app waited for Red, the server for me. So a fresh game reads the room once (`multi_rejoin` on the same connection), without holding me up; an answer with nothing newer changes nothing.
   - *Premoves and arrows* as against bots (section 15): one premove, played when my turn comes, cancelled with a sentence when it is no longer legal.
   - *Resign* waits for a connection that holds the seat and is sent again until the server has it (the server counts it once).
   - *A player who is away*: "offline · 32s" on the card and above the board. A seat that is out turns grey, with the reason. There are no draw offers: 4 Player has none.

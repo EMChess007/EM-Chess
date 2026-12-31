@@ -40,6 +40,17 @@ describe('the device matrix\'s server for the online screens', () => {
     }
   });
 
+  it('every game it starts answers the question a fresh game asks (command #97d), with nothing newer than the match, so the screen judged stands still', () => {
+    const games = Object.values(servers).filter(({ answers }) => answers.multi_join_queue?.then?.[0][0] === 'multi_match_found');
+    expect(games).toHaveLength(5);
+    for (const { answers } of games) {
+      const match = answers.multi_join_queue.then![0][1] as MultiMatchFoundPayload;
+      const { playerToken, ...state } = match;
+      expect(playerToken).toBe('matrix');
+      expect(answers.multi_rejoin).toEqual({ ack: { ok: true, state } });
+    }
+  });
+
   it('speaks the client\'s protocol: opens, connects, answers a request by its number, sends what follows; an unknown request is left alone; no server = closed', () => {
     const sent: string[] = [];
     let heard: (message: string) => void = () => undefined;

@@ -2245,6 +2245,14 @@ PR 76's online slice (job 159590115286): Resign after the airplane-mode drop, no
   and `test:multiseatFiveSix`): the last human resigns, is mated, flags or stays away; one game over, no clock, no bot decision afterwards, the room cleaned, the spectator told. App: `multiSeatRules`, `multiSeatOnline`,
   `multiSeatOnlineWide.dom` and the matrix screens `online-five-player-only-bots` / `online-six-player-only-bots`, which found two old defects of the side panel: the result table broke "shared first place" into letters, and
   "Yellow eliminated: resigned" ran out of the move list with the largest text.
+- **The third red run of PR 84 (command #97d): 3 Player online, "the phone's turn did not come". A REAL BUG OF THE APP, not of the harness.** The friend (Red) had moved: on the last screen `0a2` is empty and a pawn stands on `0a3`, and
+  the app logged `gap at seq 2 (have 0)`. The server sent that move as seq 1 while the game screen was still opening; nobody listened, and as it was the phone's turn no other message came. "eliminated Red" is only the friend
+  resigning after the driver's own Resign, as it must with 3 seats. Measured on a real local backend with the friend's script and the app's own session as the phone, whose screen "opens" N ms after the start: 0 ms 0 of 8 games
+  stuck, 300 ms 3 of 12, 1200 ms 5 of 8 (then a server bot's move, sent after 450 ms, is lost too: people were hit, not only the harness).
+  - **The fix**: a fresh game reads the room once (MULTISEAT_SPEC.md section 17, "The start"). `multiSeatOnlineSession` ("a move made while the game screen was opening", 3 / 5 / 6 seats), `multiSeatOnline.dom`, and in the backend
+    `test:multiseatHandlers` / `test:multiseatFiveSixHandlers` (a rejoin on the seated connection).
+  - **The friend** is a pure module now (`scripts/android/lib/multiSeatFriend.mjs`); `androidMultiSeatFriend.test.ts` plays it against the engine with 3, 5 and 6 seats. It still moves at once, on purpose: that is what found this.
+- **glob (command #97d)**: GHSA-w4g8-mp59-hhc3 (9.2.0 - 15.0.13) and GHSA-ph72-6qx5-m2gq (10.4.0 - 15.0.4), dev tooling only (section 47): the override is `^15.0.14`, there is no fixed 14.x.
 
 ## 54. Commands #66 - #68b: the android-e2e harness steps only on what it has READ (branch `paired/small-closeout`, both repos)
 

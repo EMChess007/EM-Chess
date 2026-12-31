@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FakeBugSocket } from '../../test/fakeBugSocket';
-import { FakeMultiRoom, ROOM_ID, TOKEN } from '../../test/fakeMultiRoom';
+import { FakeMultiRoom, ROOM_ID, TOKEN, human } from '../../test/fakeMultiRoom';
 import { findMove } from '../multiSeat';
 import { displayState } from '../multiSeatOnline';
 import { MultiSeatOnlineSession, type MultiOnlineRole } from '../multiSeatOnlineSession';
@@ -47,7 +47,14 @@ const start = (role: MultiOnlineRole): MultiSeatOnlineSession => {
   session.start();
   return session;
 };
-const play = (seat = 0) => start({ kind: 'player', match: room.match(seat), resume: false });
+/** A fresh game whose screen has just begun to listen: the room it asks for (command #97d) has not been answered. */
+const opening = (seat = 0, match = room.match(seat)) => start({ kind: 'player', match, resume: false });
+/** A fresh game, the answer in: nothing was missed. */
+const play = (seat = 0) => {
+  const session = opening(seat);
+  socket.answer('multi_rejoin', room.rejoin(seat));
+  return session;
+};
 const resume = (seat = 0) => start({ kind: 'player', match: new FakeMultiRoom().match(seat), resume: true });
 const watch = () => start({ kind: 'spectator', roomId: ROOM_ID });
 const move = (session: MultiSeatOnlineSession, text: string) => session.sendMove(findMove(session.state.view!.state, text)!);
@@ -83,6 +90,84 @@ describe('a move', () => {
     expect(session.state.view).toMatchObject({ pending: null, resyncing: true, moveError: 'The move was not confirmed by the server.' });
     socket.answer('multi_rejoin', room.rejoin(0));
     expect(session.state.view).toMatchObject({ seq: 1, resyncing: false, moveError: null });
+  });
+});
+
+/**
+ * COMMAND #97d. The server starts the game with `multi_match_found`, which the room (or queue) screen hears; the game screen listens to `multi_state` only once it is open. A move made in between has no
+ * listener, and when it is the player's own turn after it, no later message comes that would show the gap: the app said "Red to move", the server waited for Blue, for ever.
+ */
+describe('a move made while the game screen was opening', () => {
+  it.each([3, 5, 6])('%i seats: Red moved before the screen listened; the room is read, and it is Blue\'s turn', (seats) => {
+    room = new FakeMultiRoom(Array.from({ length: seats }, (_, seat) => human(seat, `player ${seat}`)));
+    const match = room.match(1);
+    room.play('0a2-0a3');
+    const session = opening(1, match);
+    expect(session.state.view).toMatchObject({ seq: 0, state: { turn: 0 } });
+    expect(socket.pending('multi_rejoin')).toMatchObject([{ ms: 6000, payload: { roomId: ROOM_ID, playerToken: TOKEN } }]);
+    socket.answer('multi_rejoin', room.rejoin(1));
+    expect(session.state).toMatchObject({ connection: 'connected', problem: null, view: { seq: 1, resyncing: false, state: { turn: 1 } } });
+    expect(session.state.view!.log).toHaveLength(1);
+    move(session, '1e2-1e4');
+    expect(socket.pending('multi_make_move')).toMatchObject([{ payload: { move: '1e2-1e4' } }]);
+  });
+
+  it('nothing was missed: the player is not held up while the question is out, and the answer disturbs nothing', () => {
+    const session = opening(0);
+    move(session, '0g2-0g4');
+    expect(socket.pending('multi_make_move')).toHaveLength(1);
+    const before = session.state;
+    expect(before.view).toMatchObject({ resyncing: false, pending: { id: 1 } });
+    socket.answer('multi_rejoin', room.rejoin(0)); // read before the move arrived
+    expect(session.state).toBe(before);
+  });
+
+  it('an answer older than what has come since is dropped', () => {
+    const session = opening(0);
+    const early = room.rejoin(0);
+    socket.fire('multi_state', room.play('0g2-0g4'));
+    const before = session.state;
+    socket.answer('multi_rejoin', early);
+    expect(session.state).toBe(before);
+  });
+
+  it('a gap was seen first: its own question settles it, and the first answer does not end that wait', () => {
+    const match = room.match(2);
+    room.play('0g2-0g4');
+    const session = opening(2, match);
+    socket.fire('multi_state', room.play('1c2-1c4'));
+    expect(socket.pending('multi_rejoin')).toHaveLength(2);
+    socket.answer('multi_rejoin', room.rejoin(2));
+    expect(session.state).toMatchObject({ boardKey: 0, view: { seq: 0, resyncing: true } });
+    socket.answer('multi_rejoin', room.rejoin(2));
+    expect(session.state).toMatchObject({ boardKey: 1, view: { seq: 2, resyncing: false, state: { turn: 2 } } });
+  });
+
+  it('not answered: asked again with the player held up; without a connection the reconnect asks', () => {
+    const match = room.match(1);
+    room.play('0g2-0g4');
+    const session = opening(1, match);
+    socket.silence('multi_rejoin');
+    expect(session.state.view).toMatchObject({ resyncing: true });
+    socket.answer('multi_rejoin', room.rejoin(1));
+    expect(session.state.view).toMatchObject({ seq: 1, resyncing: false });
+    const offline = opening(1, match);
+    disconnect();
+    socket.silence('multi_rejoin');
+    expect(socket.asked).toEqual([]);
+    reconnect();
+    socket.answer('multi_rejoin', room.rejoin(1)); // (the first session asks too)
+    socket.answer('multi_rejoin', room.rejoin(1));
+    expect(offline.state.view).toMatchObject({ seq: 1, resyncing: false });
+  });
+
+  it('everybody left while the screen was opening: it shows the result', () => {
+    const match = room.match(0);
+    room.out(1, 'resign');
+    room.out(2, 'resign');
+    const session = opening(0, match);
+    socket.answer('multi_rejoin', { ok: true, finished: true, gameOver: room.over() });
+    expect(session.state).toMatchObject({ connection: 'connected', view: { state: { result: { winners: [0] } } } });
   });
 });
 

@@ -86,6 +86,8 @@ function play(seat = 0, props: Partial<PlayerProps> = {}) {
       <AppAlertHost />
     </>,
   );
+  // a fresh game reads the room once, for what was sent while the screen was opening (command #97d): here that was nothing
+  if (!props.match && !props.resume) answer('multi_rejoin', room.rejoin(seat));
   return calls;
 }
 function watch() {
@@ -260,6 +262,17 @@ describe('a player', () => {
     expect(text('game-status')).toBe(seat === 0 ? 'Your move' : 'Red (ana) to move');
     expect(screen.queryByText('Rotate')).toBeNull();
     expect(screen.queryByText(/draw/i)).toBeNull(); // no draw offers, as in 4 Player
+  });
+
+  it('Red moved while this screen was opening (command #97d: the game stood still for good): the move is on the board, it is my turn, and I can play', () => {
+    const match = room.match(1);
+    room.play('0a2-0a3');
+    play(1, { match });
+    expect([pieceOn('0a3'), text('game-status')]).toEqual([null, 'Red (ana) to move']);
+    answer('multi_rejoin', room.rejoin(1));
+    expect([pieceOn('0a2'), pieceOn('0a3'), text('game-status')]).toEqual([null, '0:p', 'Your move']);
+    tap('1e2', '1e4');
+    expect(socket.pending('multi_make_move')).toMatchObject([{ payload: { roomId: ROOM_ID, move: '1e2-1e4' } }]);
   });
 
   it('a move is on the board at once and sent; the others answer; only the running clock runs', () => {

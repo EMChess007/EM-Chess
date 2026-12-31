@@ -402,7 +402,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | gensync | 1.0.0-beta.2 | MIT | production | https://www.npmjs.com/package/gensync |
 | get-caller-file | 2.0.5 | ISC | production | https://www.npmjs.com/package/get-caller-file |
 | getenv | 2.0.0 | MIT | production | https://www.npmjs.com/package/getenv |
-| glob | 14.0.9 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/glob |
+| glob | 15.0.20 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/glob |
 | graceful-fs | 4.2.11 | ISC | production | https://www.npmjs.com/package/graceful-fs |
 | has-flag | 4.0.0 | MIT | production | https://www.npmjs.com/package/has-flag |
 | has-flag | 3.0.0 | MIT | production | https://www.npmjs.com/package/has-flag |
@@ -462,7 +462,6 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | lru-cache | 11.6.6 | BlueOak-1.0.0 | development | https://www.npmjs.com/package/lru-cache |
 | lru-cache | 10.4.3 | ISC | production | https://www.npmjs.com/package/lru-cache |
 | lru-cache | 5.1.1 | ISC | production | https://www.npmjs.com/package/lru-cache |
-| lru-cache | 11.5.3 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/lru-cache |
 | lz-string | 1.5.0 | MIT | development | https://www.npmjs.com/package/lz-string |
 | magic-string | 1.4.5 | MIT | development | https://www.npmjs.com/package/magic-string |
 | magic-string | 0.30.21 | MIT | production | https://www.npmjs.com/package/magic-string |
@@ -495,7 +494,6 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | mime-types | 3.0.2 | MIT | production | https://www.npmjs.com/package/mime-types |
 | mimic-fn | 1.2.0 | MIT | production | https://www.npmjs.com/package/mimic-fn |
 | minimatch | 11.0.31 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/minimatch |
-| minipass | 7.1.3 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/minipass |
 | ms | 2.0.0 | MIT | production | https://www.npmjs.com/package/ms |
 | ms | 2.1.3 | MIT | production | https://www.npmjs.com/package/ms |
 | multitars | 1.0.2 | MIT | production | https://www.npmjs.com/package/multitars |
@@ -529,7 +527,7 @@ Versions are those of `package-lock.json`; after a dependency change run `npm ru
 | path-exists | 4.0.0 | MIT | production | https://www.npmjs.com/package/path-exists |
 | path-key | 3.1.1 | MIT | production | https://www.npmjs.com/package/path-key |
 | path-parse | 1.0.7 | MIT | production | https://www.npmjs.com/package/path-parse |
-| path-scurry | 3.0.0 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/path-scurry |
+| path-scurry | 4.1.8 | BlueOak-1.0.0 | production | https://www.npmjs.com/package/path-scurry |
 | picocolors | 1.1.1 | ISC | production | https://www.npmjs.com/package/picocolors |
 | picomatch | 2.3.2 | MIT | production | https://www.npmjs.com/package/picomatch |
 | picomatch | 4.0.7 | MIT | production | https://www.npmjs.com/package/picomatch |
